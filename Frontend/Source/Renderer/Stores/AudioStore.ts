@@ -1,7 +1,6 @@
 import { defineStore } from 'pinia'
 import type { AudioChannelInfo, AudioDeviceInfo, AudioLevel } from '@Protocol/ProtocolTypes'
 import type { Unsubscribe } from '@Renderer/Services/IIpcClient'
-import { useSettingsStore } from './SettingsStore'
 import { useUiStore } from './UiStore'
 
 interface AudioStoreState {
@@ -40,7 +39,6 @@ export const useAudioStore = defineStore('audio', {
       try {
         this.channels = (await this.services.ipcClient.request('Audio.List', {})).channels
         await this.loadDevices()
-        await this.restoreSavedDevices()
       } catch (error) {
         useUiStore().reportError(error)
       }
@@ -73,23 +71,6 @@ export const useAudioStore = defineStore('audio', {
         useUiStore().reportError(error)
       }
     },
-    async restoreSavedDevices(): Promise<void> {
-      const saved = useSettingsStore().current.audio.devices
-      for (const channel of this.channels) {
-        const options = this.devices.filter((device) => device.kind === channel.kind)
-        const remembered = options.find((device) => device.id === saved[channel.name])
-        const needsConcreteDevice =
-          channel.kind === 'Output' && !options.some((device) => device.id === channel.deviceId)
-        const target = remembered ?? (needsConcreteDevice ? options[0] : undefined)
-        if (target !== undefined && target.id !== channel.deviceId) {
-          await this.services.ipcClient.request('Audio.SetDevice', {
-            name: channel.name,
-            deviceId: target.id
-          })
-          channel.deviceId = target.id
-        }
-      }
-    },
     async setDevice(name: string, deviceId: string): Promise<void> {
       const channel = this.channels.find((candidate) => candidate.name === name)
       if (channel === undefined) {
@@ -99,10 +80,6 @@ export const useAudioStore = defineStore('audio', {
       channel.deviceId = deviceId
       try {
         await this.services.ipcClient.request('Audio.SetDevice', { name, deviceId })
-        const settings = useSettingsStore()
-        const next = settings.snapshot()
-        next.audio.devices[name] = deviceId
-        settings.replace(next)
       } catch (error) {
         channel.deviceId = previous
         useUiStore().reportError(error)

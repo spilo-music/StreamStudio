@@ -35,7 +35,6 @@ export interface OutputSettings {
 export interface AudioSettings {
   sampleRate: number
   channels: string
-  devices: Record<string, string>
 }
 
 export interface VideoSettings {
@@ -95,8 +94,7 @@ export function createDefaultSettings(): AppSettings {
     },
     audio: {
       sampleRate: 48000,
-      channels: 'Stereo',
-      devices: {}
+      channels: 'Stereo'
     },
     video: {
       baseResolution: '1920x1080',

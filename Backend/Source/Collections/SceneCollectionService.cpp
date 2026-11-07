@@ -9,14 +9,15 @@ namespace StreamStudio {
 namespace {
 
 constexpr int FormatVersion = 1;
+constexpr int AudioSchema = 2;
 constexpr std::size_t MaximumScenes = 200;
 constexpr std::size_t MaximumSourcesPerScene = 500;
 constexpr std::size_t MaximumNameBytes = 256;
 
-constexpr std::array<std::string_view, 12> MutatingCommands = {
+constexpr std::array<std::string_view, 13> MutatingCommands = {
     "Scene.Create",       "Scene.Remove",        "Scene.Activate",   "Source.Add",
     "Source.Remove",      "Source.SetProperties", "Source.SetFlags",  "Source.SetGeometry",
-    "Source.SetOrder",    "Audio.SetVolume",     "Audio.SetMuted",   "Audio.SetMonitoring"};
+    "Source.SetOrder",    "Audio.SetVolume",     "Audio.SetMuted",   "Audio.SetMonitoring", "Audio.SetDevice"};
 
 bool ValidName(const nlohmann::json& value) {
     return value.is_string() && !value.get_ref<const std::string&>().empty() &&
@@ -122,6 +123,7 @@ nlohmann::json SceneCollectionService::Snapshot() const {
     return {{"version", FormatVersion},
             {"activeScene", active},
             {"scenes", std::move(scenes)},
+            {"audioSchema", AudioSchema},
             {"audioDevices", std::move(devices)},
             {"audioProfiles", profiles_.Export()}};
 }
@@ -206,7 +208,17 @@ Status SceneCollectionService::Apply(const nlohmann::json& document) {
     }
 
     if (document.contains("audioDevices") && document["audioDevices"].is_object()) {
+        const bool legacy = document.value("audioSchema", 1) < AudioSchema;
+        std::set<std::string> outputs;
+        for (const auto& channel : gateway_.ListAudioChannels()) {
+            if (channel.kind == Protocol::AudioDeviceKind::Output) {
+                outputs.insert(channel.name);
+            }
+        }
         for (const auto& [channel, device] : document["audioDevices"].items()) {
+            if (legacy && outputs.contains(channel)) {
+                continue;
+            }
             if (device.is_string()) {
                 static_cast<void>(gateway_.SetAudioDevice(channel, device.get<std::string>()));
             }

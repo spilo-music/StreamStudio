@@ -128,6 +128,36 @@ void CollectEndpoints(IMMDeviceEnumerator& enumerator, EDataFlow flow, Protocol:
 
 }
 
+std::string WindowsAudioDeviceEnumerator::DefaultName(Protocol::AudioDeviceKind kind) const {
+    const ComScope com;
+    if (!com.Usable()) {
+        return {};
+    }
+    ComPointer<IMMDeviceEnumerator> enumerator;
+    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator),
+                                reinterpret_cast<void**>(enumerator.Out()))) ||
+        !enumerator) {
+        return {};
+    }
+    ComPointer<IMMDevice> device;
+    const EDataFlow flow = kind == Protocol::AudioDeviceKind::Input ? eCapture : eRender;
+    if (FAILED(enumerator->GetDefaultAudioEndpoint(flow, eConsole, device.Out())) || !device) {
+        return {};
+    }
+    ComPointer<IPropertyStore> store;
+    if (FAILED(device->OpenPropertyStore(STGM_READ, store.Out()))) {
+        return {};
+    }
+    std::string name;
+    PROPVARIANT value;
+    PropVariantInit(&value);
+    if (SUCCEEDED(store->GetValue(FriendlyNameKey, &value)) && value.vt == VT_LPWSTR) {
+        name = ToUtf8(value.pwszVal);
+    }
+    PropVariantClear(&value);
+    return name;
+}
+
 Result<std::vector<Protocol::AudioDeviceInfo>> WindowsAudioDeviceEnumerator::Enumerate() const {
     const ComScope com;
     if (!com.Usable()) {

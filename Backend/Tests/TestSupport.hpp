@@ -47,6 +47,10 @@ public:
             AudioDeviceInfo{"monitor-hdmi", "LC34G55T (AMD High Definition Audio Device)",
                             AudioDeviceKind::Output, true}};
     }
+
+    std::string DefaultName(StreamStudio::Protocol::AudioDeviceKind kind) const override {
+        return kind == StreamStudio::Protocol::AudioDeviceKind::Output ? "Fake Speakers" : "Fake Microphone";
+    }
 };
 
 class FakeSourceChoiceProvider final : public StreamStudio::ISourceChoiceProvider {

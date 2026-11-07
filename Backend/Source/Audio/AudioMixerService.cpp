@@ -1,6 +1,7 @@
 #include "StreamStudio/Audio/AudioMixerService.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <iterator>
 
 namespace StreamStudio {
@@ -9,8 +10,20 @@ namespace {
 
 constexpr const char* DefaultDeviceId = "default";
 
+bool MentionsMicrophone(const std::string& name) {
+    std::string lowered(name);
+    std::transform(lowered.begin(), lowered.end(), lowered.begin(),
+                   [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
+    return lowered.find("microphone") != std::string::npos || lowered.find("mikrofon") != std::string::npos;
+}
+
 bool IsSelectable(const Protocol::AudioDeviceInfo& device) {
-    return device.kind == Protocol::AudioDeviceKind::Input || device.isMonitor;
+    return device.kind == Protocol::AudioDeviceKind::Input || !MentionsMicrophone(device.name);
+}
+
+std::string DefaultLabel(const IAudioDeviceEnumerator& devices, Protocol::AudioDeviceKind kind) {
+    const std::string name = devices.DefaultName(kind);
+    return name.empty() ? "System default" : name + " (system default)";
 }
 
 }
@@ -60,8 +73,10 @@ Result<std::vector<Protocol::AudioDeviceInfo>> AudioMixerService::ListDevices() 
         return std::unexpected(enumerated.error());
     }
     std::vector<Protocol::AudioDeviceInfo> result;
-    result.push_back(
-        Protocol::AudioDeviceInfo{DefaultDeviceId, "Default", Protocol::AudioDeviceKind::Input, false});
+    result.push_back(Protocol::AudioDeviceInfo{DefaultDeviceId, DefaultLabel(devices_, Protocol::AudioDeviceKind::Input),
+                                               Protocol::AudioDeviceKind::Input, false});
+    result.push_back(Protocol::AudioDeviceInfo{DefaultDeviceId, DefaultLabel(devices_, Protocol::AudioDeviceKind::Output),
+                                               Protocol::AudioDeviceKind::Output, false});
     std::copy_if(enumerated->begin(), enumerated->end(), std::back_inserter(result), IsSelectable);
     return result;
 }
@@ -75,7 +90,7 @@ Status AudioMixerService::SetDevice(const std::string& name, const std::string& 
     if (channel == channels.end()) {
         return Fail(Protocol::ErrorCode::NotFound, "audio channel not found: " + name);
     }
-    const bool systemDefault = deviceId == DefaultDeviceId && channel->kind == Protocol::AudioDeviceKind::Input;
+    const bool systemDefault = deviceId == DefaultDeviceId;
     if (!systemDefault) {
         const auto available = devices_.Enumerate();
         if (!available) {

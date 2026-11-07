@@ -9,7 +9,7 @@ Only the shell of the frontend exists (one demo view with connection state and l
 | Area | State |
 | --- | --- |
 | Protocol schema and TS/C++ generator | Built and used by both sides |
-| C++ backend | Compiled with MSVC against both the simulated gateway and a real libobs 33 build; 106 GoogleTest tests pass (they use the simulated gateway) |
+| C++ backend | Compiled with MSVC against both the simulated gateway and a real libobs 33 build; 109 GoogleTest tests pass (they use the simulated gateway) |
 | Frontend (Electron, Vue, Pinia, Tailwind) | Typecheck, ESLint and Prettier clean, 48 `bun test` tests pass, production build works |
 | End to end | Electron launches, supervises the backend, UI shows live stats, backend crash is recovered, killing Electron leaves no orphaned backend |
 | `bun run dev`, `bun run package` | Run once; Vite, Electron and backend start; `win-unpacked` output launches and connects |
@@ -142,6 +142,8 @@ Layout: the Stream Preview takes the space and is always shown at the canvas asp
 Performance: the preview encodes at the size it is shown at (the displayed width times the pixel ratio, in 160 px steps, 640 to 1920) and pauses completely while the window is hidden or covered; the x264 preview is limited to two threads and the backend runs at above normal priority. Recordings use constant quality (CRF for x264, CQP for AMF and NVENC, 20 or 16) instead of a fixed bitrate. On the 4 core development machine this took the stuttering recording case (x264 recording plus preview) from a 99% CPU load with 64 ms draw gaps to about 77% with 29 ms gaps, and the preview alone from 0.74 to 0.46 backend cores.
 
 Scenes, sources (settings, transform, flags, order), audio devices and the per-scene mixer are saved automatically (1 s after the last change and on exit) and restored at startup by `SceneCollectionService`. The file lives in the Electron user data folder (`--data-dir`), is encrypted with Windows DPAPI for the current user (plus app specific entropy, a tamper check built into the blob), written atomically with a `.bak` copy, and the folder is limited to the owner and SYSTEM. Loading treats the file as untrusted: size, version, counts and name lengths are validated, and anything unreadable is ignored. The stream key is never saved. DPAPI protects against other users, other machines and copied files, not against malware running as the same Windows user.
+
+Audio devices: the Desktop Audio list shows every playback device (speakers, headphones, virtual Sonar or Arctis outputs, HDMI), except virtual microphone outputs, and starts with the system default labelled with its real name. The system default is what normally carries the sound you hear, so it is the default choice; the earlier monitor-only list left Desktop Audio on an HDMI output that carried nothing. The device choice is saved with the scene collection only (collections written before this change ignore the saved playback device).
 
 New sources start in the centre of the canvas. The Sources list reorders by drag and drop (or Move Up/Down/Top/Bottom in the context menu) through `Source.SetOrder`. The Audio Mixer has a headphone button per channel (`Audio.SetMonitoring`, libobs monitoring on the default device) and keeps volume, mute and monitoring per scene (`SceneAudioProfiles`): a new scene starts from the active scene's levels and switching scenes restores each scene's own mix.
 

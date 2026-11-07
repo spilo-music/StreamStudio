@@ -252,3 +252,38 @@ TEST(SecureFileStorageTests, ForeignFilesAreRejected) {
     EXPECT_FALSE(storage.Read().has_value());
     std::filesystem::remove_all(directory);
 }
+
+TEST(SceneCollectionTests, LegacyCollectionsDoNotRestoreThePlaybackDevice) {
+    MemoryStorage storage;
+    storage.contents = R"({
+        "version": 1,
+        "activeScene": "Main Scene",
+        "scenes": [{"name": "Main Scene", "sources": []}],
+        "audioDevices": {"Desktop Audio": "monitor-hdmi", "Microphone": "mic-usb"}
+    })";
+    Session session(storage);
+    ASSERT_TRUE(session.collections.Restore().has_value());
+    for (const auto& channel : session.mixer.List()) {
+        if (channel.name == "Desktop Audio") {
+            EXPECT_EQ(channel.deviceId, "default");
+        } else if (channel.name == "Microphone") {
+            EXPECT_EQ(channel.deviceId, "mic-usb");
+        }
+    }
+}
+
+TEST(SceneCollectionTests, CurrentCollectionsRestoreThePlaybackDevice) {
+    MemoryStorage storage;
+    {
+        Session first(storage);
+        ASSERT_TRUE(first.mixer.SetDevice("Desktop Audio", "speakers").has_value());
+        ASSERT_TRUE(first.collections.SaveNow().has_value());
+    }
+    Session second(storage);
+    ASSERT_TRUE(second.collections.Restore().has_value());
+    for (const auto& channel : second.mixer.List()) {
+        if (channel.name == "Desktop Audio") {
+            EXPECT_EQ(channel.deviceId, "speakers");
+        }
+    }
+}

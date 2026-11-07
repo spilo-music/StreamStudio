@@ -35,8 +35,8 @@ protected:
 TEST_F(AudioDeviceTests, ListsDefaultEntriesBeforeSystemDevices) {
     const auto listed = mixer.ListDevices();
     ASSERT_TRUE(listed.has_value());
-    EXPECT_EQ(listed->size(), 4u);
     EXPECT_EQ(listed->front().id, "default");
+    EXPECT_EQ((*listed)[1].id, "default");
     const auto inputs = std::count_if(listed->begin(), listed->end(), [](const Protocol::AudioDeviceInfo& device) {
         return device.kind == Protocol::AudioDeviceKind::Input;
     });
@@ -68,32 +68,39 @@ TEST_F(AudioDeviceTests, RejectsOutputDeviceOnInputChannel) {
     EXPECT_EQ(status.error().code, Protocol::ErrorCode::InvalidPayload);
 }
 
-TEST_F(AudioDeviceTests, DesktopAudioListsOnlyMonitorOutputs) {
+TEST_F(AudioDeviceTests, DesktopAudioListsEveryPlaybackDeviceExceptVirtualMicrophones) {
     const auto listed = mixer.ListDevices();
     ASSERT_TRUE(listed.has_value());
-    int outputs = 0;
+    std::vector<std::string> outputs;
     for (const auto& device : *listed) {
         if (device.kind == Protocol::AudioDeviceKind::Output) {
-            ++outputs;
-            EXPECT_TRUE(device.isMonitor);
-            EXPECT_NE(device.id, "default");
+            outputs.push_back(device.id);
         }
     }
-    EXPECT_EQ(outputs, 1);
+    EXPECT_EQ(outputs, (std::vector<std::string>{"default", "speakers", "monitor-hdmi"}));
 }
 
-TEST_F(AudioDeviceTests, RejectsNonMonitorOutputsOnDesktopChannel) {
-    for (const char* id : {"virtual-mic-out", "speakers"}) {
-        const auto status = mixer.SetDevice("Desktop Audio", id);
-        ASSERT_FALSE(status.has_value());
-        EXPECT_EQ(status.error().code, Protocol::ErrorCode::InvalidPayload);
+TEST_F(AudioDeviceTests, SystemDefaultIsLabelledWithTheRealDeviceName) {
+    const auto listed = mixer.ListDevices();
+    ASSERT_TRUE(listed.has_value());
+    for (const auto& device : *listed) {
+        if (device.id == "default" && device.kind == Protocol::AudioDeviceKind::Output) {
+            EXPECT_EQ(device.name, "Fake Speakers (system default)");
+        }
     }
 }
 
-TEST_F(AudioDeviceTests, RejectsSystemDefaultOnDesktopChannel) {
-    const auto status = mixer.SetDevice("Desktop Audio", "default");
+TEST_F(AudioDeviceTests, RejectsVirtualMicrophonesOnDesktopChannel) {
+    const auto status = mixer.SetDevice("Desktop Audio", "virtual-mic-out");
     ASSERT_FALSE(status.has_value());
     EXPECT_EQ(status.error().code, Protocol::ErrorCode::InvalidPayload);
+}
+
+TEST_F(AudioDeviceTests, AcceptsSpeakersAndTheSystemDefaultOnDesktopChannel) {
+    ASSERT_TRUE(mixer.SetDevice("Desktop Audio", "speakers").has_value());
+    EXPECT_EQ(DeviceOf("Desktop Audio"), "speakers");
+    ASSERT_TRUE(mixer.SetDevice("Desktop Audio", "default").has_value());
+    EXPECT_EQ(DeviceOf("Desktop Audio"), "default");
 }
 
 TEST_F(AudioDeviceTests, AcceptsMonitorOutputOnDesktopChannel) {
