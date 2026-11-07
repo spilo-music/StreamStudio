@@ -56,6 +56,8 @@ public:
 
     OutputCounters ReadCounters() const override;
 
+    Status ConfigureOutput(const OutputConfiguration& configuration) override;
+    Result<Protocol::VideoConfigureResponse> ConfigureVideo(const VideoConfiguration& configuration) override;
     Result<PreviewSize> StartPreviewCapture(int width, int framesPerSecond, PreviewFrameHandler handler) override;
     void StopPreviewCapture() override;
 

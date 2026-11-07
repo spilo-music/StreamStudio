@@ -61,6 +61,12 @@ Status StreamOutputManager::Stop() {
     return status;
 }
 
+void StreamOutputManager::SetReconnect(bool enabled, const ReconnectSettings& settings) {
+    std::lock_guard lock(mutex_);
+    reconnectEnabled_ = enabled;
+    policy_ = ReconnectPolicy(settings);
+}
+
 Protocol::StreamState StreamOutputManager::State() const {
     std::lock_guard lock(mutex_);
     return state_;
@@ -75,14 +81,20 @@ std::chrono::seconds StreamOutputManager::LiveDuration() const {
 }
 
 void StreamOutputManager::OnStreamStopped(const StreamStopEvent& event) {
+    bool reconnect = true;
     {
         std::lock_guard lock(mutex_);
         if (event.requested || state_ != Protocol::StreamState::Live) {
             return;
         }
-        connectionLost_ = true;
+        reconnect = reconnectEnabled_;
+        connectionLost_ = reconnect;
     }
     logger_.Warning("Stream", "connection lost: " + event.reason);
+    if (!reconnect) {
+        Transition(Protocol::StreamState::Failed, event.reason);
+        return;
+    }
     Transition(Protocol::StreamState::Reconnecting, event.reason);
     wake_.notify_all();
 }
@@ -105,7 +117,11 @@ void StreamOutputManager::RunReconnectWorker(std::stop_token stopToken) {
 
 bool StreamOutputManager::Reconnect(std::stop_token stopToken) {
     for (int attempt = 1;; ++attempt) {
-        const auto delay = policy_.DelayForAttempt(attempt);
+        std::optional<std::chrono::milliseconds> delay;
+        {
+            std::lock_guard lock(mutex_);
+            delay = policy_.DelayForAttempt(attempt);
+        }
         if (!delay) {
             Transition(Protocol::StreamState::Failed, "reconnect attempts exhausted");
             return false;

@@ -4,6 +4,8 @@
 
 #include "StreamStudio/Audio/AudioMixerService.hpp"
 #include "StreamStudio/Audio/SceneAudioProfiles.hpp"
+#include "StreamStudio/Ipc/Handlers/OutputCommandHandler.hpp"
+#include "StreamStudio/Streaming/OutputSettingsService.hpp"
 #include "StreamStudio/Collections/SceneCollectionService.hpp"
 #include "StreamStudio/Storage/SecureFileStorage.hpp"
 #include "StreamStudio/Audio/WindowsAudioDeviceEnumerator.hpp"
@@ -89,6 +91,7 @@ int Application::Run() {
         static_cast<void>(collections->Restore());
         dispatcher.SetObserver([&collections](std::string_view command) { collections->Observe(command); });
     }
+    OutputSettingsService outputSettings(gateway, stream);
     FrameServer frameServer(configuration_.framePort, configuration_.authToken, logger_);
     FrameBroadcaster frames(frameServer);
     FrameStreamPreviewService preview(gateway, frames, logger_);
@@ -102,7 +105,8 @@ int Application::Run() {
         dispatcher.Register(std::make_unique<StreamCommandHandler>(stream)).has_value() &&
         dispatcher.Register(std::make_unique<RecordingCommandHandler>(recording)).has_value() &&
         dispatcher.Register(std::make_unique<AudioCommandHandler>(audio)).has_value() &&
-        dispatcher.Register(std::make_unique<PreviewCommandHandler>(preview)).has_value();
+        dispatcher.Register(std::make_unique<PreviewCommandHandler>(preview)).has_value() &&
+        dispatcher.Register(std::make_unique<OutputCommandHandler>(outputSettings)).has_value();
     if (!registered) {
         logger_.Error("Application", "command registration failed");
         return 4;

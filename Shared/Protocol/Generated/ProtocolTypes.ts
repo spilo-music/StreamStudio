@@ -20,6 +20,12 @@ export type AudioDeviceKind = (typeof AudioDeviceKindValues)[number]
 export const PropertyTypeValues = ['Bool', 'Int', 'Float', 'Text', 'Multiline', 'Path', 'Color', 'List'] as const
 export type PropertyType = (typeof PropertyTypeValues)[number]
 
+export const VideoEncoderValues = ['Auto', 'X264', 'Nvenc', 'Amf'] as const
+export type VideoEncoder = (typeof VideoEncoderValues)[number]
+
+export const ScaleFilterValues = ['Bilinear', 'Bicubic', 'Lanczos', 'Area'] as const
+export type ScaleFilter = (typeof ScaleFilterValues)[number]
+
 export interface SceneInfo {
   name: string
   isActive: boolean
@@ -321,6 +327,33 @@ export interface SourceSetOrderRequest {
 
 export type SourceSetOrderResponse = Record<string, never>
 
+export interface OutputConfigureRequest {
+  encoder: VideoEncoder
+  audioBitrateKbps: number
+  keyframeSeconds: number
+  recordingFormat: string
+  recordingBitrateKbps: number
+  reconnectEnabled: boolean
+  reconnectDelaySeconds: number
+  reconnectMaxAttempts: number
+}
+
+export type OutputConfigureResponse = Record<string, never>
+
+export interface VideoConfigureRequest {
+  baseWidth: number
+  baseHeight: number
+  outputWidth: number
+  outputHeight: number
+  fps: number
+  downscaleFilter: ScaleFilter
+}
+
+export interface VideoConfigureResponse {
+  canvasWidth: number
+  canvasHeight: number
+}
+
 export interface CommandMap {
   'System.Ping': { request: SystemPingRequest; response: SystemPingResponse }
   'System.GetInfo': { request: SystemGetInfoRequest; response: SystemGetInfoResponse }
@@ -351,6 +384,8 @@ export interface CommandMap {
   'Source.SetGeometry': { request: SourceSetGeometryRequest; response: SourceSetGeometryResponse }
   'Audio.SetMonitoring': { request: AudioSetMonitoringRequest; response: AudioSetMonitoringResponse }
   'Source.SetOrder': { request: SourceSetOrderRequest; response: SourceSetOrderResponse }
+  'Output.Configure': { request: OutputConfigureRequest; response: OutputConfigureResponse }
+  'Video.Configure': { request: VideoConfigureRequest; response: VideoConfigureResponse }
 }
 
 export type CommandName = keyof CommandMap

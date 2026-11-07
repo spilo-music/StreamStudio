@@ -72,7 +72,7 @@ endif()
 
 add_library(StreamStudioCore STATIC ${STREAMSTUDIO_SOURCES})
 target_include_directories(StreamStudioCore PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/Include")
-target_link_libraries(StreamStudioCore PUBLIC nlohmann_json::nlohmann_json ixwebsocket pdh ole32 setupapi crypt32 advapi32)
+target_link_libraries(StreamStudioCore PUBLIC nlohmann_json::nlohmann_json ixwebsocket pdh ole32 setupapi crypt32 advapi32 shell32)
 target_compile_definitions(StreamStudioCore PUBLIC
     NOMINMAX
     WIN32_LEAN_AND_MEAN

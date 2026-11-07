@@ -2,6 +2,7 @@
 
 #include <chrono>
 
+#include "StreamStudio/Core/Configuration.hpp"
 #include "StreamStudio/Core/Error.hpp"
 #include "StreamStudio/Obs/IObsGateway.hpp"
 
@@ -15,6 +16,7 @@ public:
     virtual Status Stop() = 0;
     virtual Protocol::StreamState State() const = 0;
     virtual std::chrono::seconds LiveDuration() const = 0;
+    virtual void SetReconnect(bool enabled, const ReconnectSettings& settings) = 0;
 };
 
 }

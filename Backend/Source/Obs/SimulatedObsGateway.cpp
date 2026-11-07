@@ -171,7 +171,7 @@ Result<Protocol::SourceGetLayoutResponse> SimulatedObsGateway::GetSceneLayout(co
     if (scene == scenes_.end()) {
         return Fail(Protocol::ErrorCode::NotFound, "scene not found: " + sceneName);
     }
-    Protocol::SourceGetLayoutResponse layout{1920, 1080, {}};
+    Protocol::SourceGetLayoutResponse layout{videoConfiguration_.baseWidth, videoConfiguration_.baseHeight, {}};
     for (const auto& source : scene->second) {
         layout.items.push_back(Protocol::SourceLayoutItem{source.name, source.x, source.y, source.width,
                                                           source.height, 0.0, source.visible, source.locked});
@@ -203,6 +203,21 @@ Status SimulatedObsGateway::SetSourceFlags(const std::string& sceneName, const s
     source->visible = visible;
     source->locked = locked;
     return {};
+}
+
+Status SimulatedObsGateway::ConfigureOutput(const OutputConfiguration& configuration) {
+    std::lock_guard lock(mutex_);
+    outputConfiguration_ = configuration;
+    return {};
+}
+
+Result<Protocol::VideoConfigureResponse> SimulatedObsGateway::ConfigureVideo(const VideoConfiguration& configuration) {
+    std::lock_guard lock(mutex_);
+    if (activeStream_ || recording_) {
+        return Fail(Protocol::ErrorCode::InvalidState, "stop streaming and recording before changing the video settings");
+    }
+    videoConfiguration_ = configuration;
+    return Protocol::VideoConfigureResponse{configuration.baseWidth, configuration.baseHeight};
 }
 
 Status SimulatedObsGateway::StartStream(const StreamTarget& target) {

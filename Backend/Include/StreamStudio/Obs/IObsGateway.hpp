@@ -50,6 +50,23 @@ struct PreviewSize {
     int height{0};
 };
 
+struct OutputConfiguration {
+    Protocol::VideoEncoder encoder{Protocol::VideoEncoder::Auto};
+    int audioBitrateKbps{160};
+    int keyframeSeconds{2};
+    std::string recordingFormat{"mkv"};
+    int recordingBitrateKbps{8000};
+};
+
+struct VideoConfiguration {
+    int baseWidth{1920};
+    int baseHeight{1080};
+    int outputWidth{1920};
+    int outputHeight{1080};
+    int fps{60};
+    Protocol::ScaleFilter downscaleFilter{Protocol::ScaleFilter::Bicubic};
+};
+
 using PreviewFrameHandler = std::function<void(const PreviewFrame&)>;
 
 using StreamStopHandler = std::function<void(const StreamStopEvent&)>;
@@ -101,6 +118,9 @@ public:
     virtual std::vector<Protocol::AudioLevel> ReadAudioLevels() const = 0;
 
     virtual OutputCounters ReadCounters() const = 0;
+
+    virtual Status ConfigureOutput(const OutputConfiguration& configuration) = 0;
+    virtual Result<Protocol::VideoConfigureResponse> ConfigureVideo(const VideoConfiguration& configuration) = 0;
 
     virtual Result<PreviewSize> StartPreviewCapture(int width, int framesPerSecond, PreviewFrameHandler handler) = 0;
     virtual void StopPreviewCapture() = 0;

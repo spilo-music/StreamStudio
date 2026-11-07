@@ -25,6 +25,7 @@ public:
     Status Stop() override;
     Protocol::StreamState State() const override;
     std::chrono::seconds LiveDuration() const override;
+    void SetReconnect(bool enabled, const ReconnectSettings& settings) override;
 
 private:
     void OnStreamStopped(const StreamStopEvent& event);
@@ -36,6 +37,7 @@ private:
     IEventSink& events_;
     Logger& logger_;
     ReconnectPolicy policy_;
+    bool reconnectEnabled_{true};
 
     mutable std::mutex mutex_;
     std::condition_variable_any wake_;

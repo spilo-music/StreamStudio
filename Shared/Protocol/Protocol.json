@@ -41,6 +41,18 @@
       "Path",
       "Color",
       "List"
+    ],
+    "VideoEncoder": [
+      "Auto",
+      "X264",
+      "Nvenc",
+      "Amf"
+    ],
+    "ScaleFilter": [
+      "Bilinear",
+      "Bicubic",
+      "Lanczos",
+      "Area"
     ]
   },
   "structs": {
@@ -324,6 +336,33 @@
         "sourceNames": "string[]"
       },
       "response": {}
+    },
+    "Output.Configure": {
+      "request": {
+        "encoder": "VideoEncoder",
+        "audioBitrateKbps": "int",
+        "keyframeSeconds": "int",
+        "recordingFormat": "string",
+        "recordingBitrateKbps": "int",
+        "reconnectEnabled": "bool",
+        "reconnectDelaySeconds": "int",
+        "reconnectMaxAttempts": "int"
+      },
+      "response": {}
+    },
+    "Video.Configure": {
+      "request": {
+        "baseWidth": "int",
+        "baseHeight": "int",
+        "outputWidth": "int",
+        "outputHeight": "int",
+        "fps": "int",
+        "downscaleFilter": "ScaleFilter"
+      },
+      "response": {
+        "canvasWidth": "int",
+        "canvasHeight": "int"
+      }
     }
   },
   "events": {

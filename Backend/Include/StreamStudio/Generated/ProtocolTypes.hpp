@@ -337,6 +337,104 @@ inline void from_json(const nlohmann::json& source, PropertyType& value) {
     value = *parsed;
 }
 
+enum class VideoEncoder {
+    Auto,
+    X264,
+    Nvenc,
+    Amf
+};
+
+inline std::string_view ToString(VideoEncoder value) {
+    switch (value) {
+    case VideoEncoder::Auto:
+        return "Auto";
+    case VideoEncoder::X264:
+        return "X264";
+    case VideoEncoder::Nvenc:
+        return "Nvenc";
+    case VideoEncoder::Amf:
+        return "Amf";
+    }
+    return "";
+}
+
+inline std::optional<VideoEncoder> ParseVideoEncoder(std::string_view text) {
+    if (text == "Auto") {
+        return VideoEncoder::Auto;
+    }
+    if (text == "X264") {
+        return VideoEncoder::X264;
+    }
+    if (text == "Nvenc") {
+        return VideoEncoder::Nvenc;
+    }
+    if (text == "Amf") {
+        return VideoEncoder::Amf;
+    }
+    return std::nullopt;
+}
+
+inline void to_json(nlohmann::json& target, const VideoEncoder& value) {
+    target = std::string(ToString(value));
+}
+
+inline void from_json(const nlohmann::json& source, VideoEncoder& value) {
+    const auto parsed = ParseVideoEncoder(source.get<std::string>());
+    if (!parsed) {
+        throw std::invalid_argument("invalid VideoEncoder value");
+    }
+    value = *parsed;
+}
+
+enum class ScaleFilter {
+    Bilinear,
+    Bicubic,
+    Lanczos,
+    Area
+};
+
+inline std::string_view ToString(ScaleFilter value) {
+    switch (value) {
+    case ScaleFilter::Bilinear:
+        return "Bilinear";
+    case ScaleFilter::Bicubic:
+        return "Bicubic";
+    case ScaleFilter::Lanczos:
+        return "Lanczos";
+    case ScaleFilter::Area:
+        return "Area";
+    }
+    return "";
+}
+
+inline std::optional<ScaleFilter> ParseScaleFilter(std::string_view text) {
+    if (text == "Bilinear") {
+        return ScaleFilter::Bilinear;
+    }
+    if (text == "Bicubic") {
+        return ScaleFilter::Bicubic;
+    }
+    if (text == "Lanczos") {
+        return ScaleFilter::Lanczos;
+    }
+    if (text == "Area") {
+        return ScaleFilter::Area;
+    }
+    return std::nullopt;
+}
+
+inline void to_json(nlohmann::json& target, const ScaleFilter& value) {
+    target = std::string(ToString(value));
+}
+
+inline void from_json(const nlohmann::json& source, ScaleFilter& value) {
+    const auto parsed = ParseScaleFilter(source.get<std::string>());
+    if (!parsed) {
+        throw std::invalid_argument("invalid ScaleFilter value");
+    }
+    value = *parsed;
+}
+
 struct SceneInfo {
     std::string name{};
     bool isActive{};
@@ -1520,6 +1618,100 @@ inline void from_json(const nlohmann::json& source, SourceSetOrderResponse& valu
     (void)value;
 }
 
+struct OutputConfigureRequest {
+    VideoEncoder encoder{};
+    std::int64_t audioBitrateKbps{};
+    std::int64_t keyframeSeconds{};
+    std::string recordingFormat{};
+    std::int64_t recordingBitrateKbps{};
+    bool reconnectEnabled{};
+    std::int64_t reconnectDelaySeconds{};
+    std::int64_t reconnectMaxAttempts{};
+};
+
+inline void to_json(nlohmann::json& target, const OutputConfigureRequest& value) {
+    target = nlohmann::json{
+        {"encoder", value.encoder},
+        {"audioBitrateKbps", value.audioBitrateKbps},
+        {"keyframeSeconds", value.keyframeSeconds},
+        {"recordingFormat", value.recordingFormat},
+        {"recordingBitrateKbps", value.recordingBitrateKbps},
+        {"reconnectEnabled", value.reconnectEnabled},
+        {"reconnectDelaySeconds", value.reconnectDelaySeconds},
+        {"reconnectMaxAttempts", value.reconnectMaxAttempts}
+    };
+}
+
+inline void from_json(const nlohmann::json& source, OutputConfigureRequest& value) {
+    source.at("encoder").get_to(value.encoder);
+    source.at("audioBitrateKbps").get_to(value.audioBitrateKbps);
+    source.at("keyframeSeconds").get_to(value.keyframeSeconds);
+    source.at("recordingFormat").get_to(value.recordingFormat);
+    source.at("recordingBitrateKbps").get_to(value.recordingBitrateKbps);
+    source.at("reconnectEnabled").get_to(value.reconnectEnabled);
+    source.at("reconnectDelaySeconds").get_to(value.reconnectDelaySeconds);
+    source.at("reconnectMaxAttempts").get_to(value.reconnectMaxAttempts);
+}
+
+struct OutputConfigureResponse {
+};
+
+inline void to_json(nlohmann::json& target, const OutputConfigureResponse& value) {
+    (void)value;
+    target = nlohmann::json::object();
+}
+
+inline void from_json(const nlohmann::json& source, OutputConfigureResponse& value) {
+    (void)source;
+    (void)value;
+}
+
+struct VideoConfigureRequest {
+    std::int64_t baseWidth{};
+    std::int64_t baseHeight{};
+    std::int64_t outputWidth{};
+    std::int64_t outputHeight{};
+    std::int64_t fps{};
+    ScaleFilter downscaleFilter{};
+};
+
+inline void to_json(nlohmann::json& target, const VideoConfigureRequest& value) {
+    target = nlohmann::json{
+        {"baseWidth", value.baseWidth},
+        {"baseHeight", value.baseHeight},
+        {"outputWidth", value.outputWidth},
+        {"outputHeight", value.outputHeight},
+        {"fps", value.fps},
+        {"downscaleFilter", value.downscaleFilter}
+    };
+}
+
+inline void from_json(const nlohmann::json& source, VideoConfigureRequest& value) {
+    source.at("baseWidth").get_to(value.baseWidth);
+    source.at("baseHeight").get_to(value.baseHeight);
+    source.at("outputWidth").get_to(value.outputWidth);
+    source.at("outputHeight").get_to(value.outputHeight);
+    source.at("fps").get_to(value.fps);
+    source.at("downscaleFilter").get_to(value.downscaleFilter);
+}
+
+struct VideoConfigureResponse {
+    std::int64_t canvasWidth{};
+    std::int64_t canvasHeight{};
+};
+
+inline void to_json(nlohmann::json& target, const VideoConfigureResponse& value) {
+    target = nlohmann::json{
+        {"canvasWidth", value.canvasWidth},
+        {"canvasHeight", value.canvasHeight}
+    };
+}
+
+inline void from_json(const nlohmann::json& source, VideoConfigureResponse& value) {
+    source.at("canvasWidth").get_to(value.canvasWidth);
+    source.at("canvasHeight").get_to(value.canvasHeight);
+}
+
 namespace CommandNames {
 inline constexpr std::string_view SystemPing = "System.Ping";
 inline constexpr std::string_view SystemGetInfo = "System.GetInfo";
@@ -1550,6 +1742,8 @@ inline constexpr std::string_view SourceGetLayout = "Source.GetLayout";
 inline constexpr std::string_view SourceSetGeometry = "Source.SetGeometry";
 inline constexpr std::string_view AudioSetMonitoring = "Audio.SetMonitoring";
 inline constexpr std::string_view SourceSetOrder = "Source.SetOrder";
+inline constexpr std::string_view OutputConfigure = "Output.Configure";
+inline constexpr std::string_view VideoConfigure = "Video.Configure";
 }
 
 namespace EventNames {
