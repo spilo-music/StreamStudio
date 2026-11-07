@@ -1,6 +1,11 @@
 import { defineStore } from 'pinia'
 import type { StreamState } from '@Protocol/ProtocolTypes'
 import type { Unsubscribe } from '@Renderer/Services/IIpcClient'
+import {
+  buildOutputConfigure,
+  buildRecordingPath,
+  buildVideoConfigure
+} from '@Renderer/Services/OutputPayloads'
 import { useConnectionStore } from './ConnectionStore'
 import { useSettingsStore } from './SettingsStore'
 import { useUiStore } from './UiStore'
@@ -10,6 +15,7 @@ interface OutputStoreState {
   streamReason: string
   recordingBusy: boolean
   streamBusy: boolean
+  appliedVideo: string
   subscriptions: Unsubscribe[]
 }
 
@@ -19,6 +25,7 @@ export const useOutputStore = defineStore('output', {
     streamReason: '',
     recordingBusy: false,
     streamBusy: false,
+    appliedVideo: '',
     subscriptions: []
   }),
   getters: {
@@ -40,7 +47,30 @@ export const useOutputStore = defineStore('output', {
         })
       )
     },
+    async applySettings(): Promise<boolean> {
+      const settings = useSettingsStore().current
+      const { ipcClient } = this.services
+      try {
+        await ipcClient.request('Output.Configure', buildOutputConfigure(settings))
+        const video = buildVideoConfigure(settings)
+        const key = JSON.stringify(video)
+        if (key !== this.appliedVideo) {
+          await ipcClient.request('Video.Configure', video, { timeoutMs: 30000 })
+          this.appliedVideo = key
+        }
+        return true
+      } catch (error) {
+        useUiStore().reportError(error)
+        return false
+      }
+    },
+    resetApplied(): void {
+      this.appliedVideo = ''
+    },
     async startStream(): Promise<void> {
+      if (!(await this.applySettings())) {
+        return
+      }
       const { stream } = useSettingsStore().current
       await this.guard('streamBusy', () =>
         this.services.ipcClient.request('Stream.Start', {
@@ -66,9 +96,12 @@ export const useOutputStore = defineStore('output', {
       await this.stopStream()
     },
     async startRecording(): Promise<void> {
-      const { output } = useSettingsStore().current
+      if (!(await this.applySettings())) {
+        return
+      }
+      const path = buildRecordingPath(useSettingsStore().current, new Date())
       await this.guard('recordingBusy', () =>
-        this.services.ipcClient.request('Recording.Start', { path: output.recordingPath })
+        this.services.ipcClient.request('Recording.Start', { path })
       )
     },
     async stopRecording(): Promise<void> {

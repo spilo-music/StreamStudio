@@ -29,6 +29,7 @@ public:
 
 private:
     void OnStreamStopped(const StreamStopEvent& event);
+    void OnLibraryReconnect(bool reconnecting);
     void RunReconnectWorker(std::stop_token stopToken);
     bool Reconnect(std::stop_token stopToken);
     void Transition(Protocol::StreamState state, const std::string& reason);

@@ -83,10 +83,10 @@ export function createDefaultSettings(): AppSettings {
     },
     stream: { protocol: 'Rtmp', url: 'rtmp://localhost/live', key: '', bitrateKbps: 6000 },
     output: {
-      encoder: 'Software (x264)',
+      encoder: 'Auto',
       audioBitrateKbps: 160,
       keyframeIntervalSeconds: 2,
-      recordingPath: 'Recording.mkv',
+      recordingPath: 'StreamStudio',
       recordingFormat: 'mkv',
       recordingQuality: 'Same as stream',
       reconnect: true,

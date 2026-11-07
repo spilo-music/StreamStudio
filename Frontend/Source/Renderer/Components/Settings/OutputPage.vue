@@ -9,16 +9,27 @@ import type { OutputSettings } from '@Renderer/Models/SettingsModel'
 
 const model = defineModel<OutputSettings>({ required: true })
 
-const encoders = ['Software (x264)', 'NVIDIA NVENC H.264', 'AMD AMF H.264', 'Intel QuickSync H.264']
+const encoders = [
+  { label: 'Automatic (best available)', value: 'Auto' },
+  { label: 'Software (x264)', value: 'X264' },
+  { label: 'NVIDIA NVENC H.264', value: 'Nvenc' },
+  { label: 'AMD AMF H.264', value: 'Amf' }
+]
 const audioBitrates = [96, 128, 160, 192, 256, 320]
 const formats = ['mkv', 'mp4', 'mov', 'flv', 'ts']
-const qualities = ['Same as stream', 'High Quality', 'Indistinguishable Quality', 'Lossless']
+const qualities = ['Same as stream', 'High Quality', 'Indistinguishable Quality']
 </script>
 
 <template>
   <SettingsSection title="Streaming">
     <SettingsRow label="Video encoder">
-      <Select v-model="model.encoder" :options="encoders" fluid />
+      <Select
+        v-model="model.encoder"
+        :options="encoders"
+        option-label="label"
+        option-value="value"
+        fluid
+      />
     </SettingsRow>
     <SettingsRow label="Audio bitrate" hint="Kbps">
       <Select v-model="model.audioBitrateKbps" :options="audioBitrates" fluid />
@@ -28,7 +39,7 @@ const qualities = ['Same as stream', 'High Quality', 'Indistinguishable Quality'
     </SettingsRow>
   </SettingsSection>
   <SettingsSection title="Recording">
-    <SettingsRow label="Recording path">
+    <SettingsRow label="Recording folder" hint="Relative folders are created in Videos">
       <InputText v-model="model.recordingPath" fluid autocomplete="off" />
     </SettingsRow>
     <SettingsRow label="Recording format">

@@ -82,8 +82,33 @@ watch(activeSceneName, () => {
   void audio.refreshChannels()
 })
 
+let settingsTimer: ReturnType<typeof setTimeout> | null = null
+
+watch(
+  () =>
+    JSON.stringify([
+      settings.current.video,
+      settings.current.output,
+      settings.current.stream.bitrateKbps
+    ]),
+  () => {
+    if (!isOnline.value) {
+      return
+    }
+    if (settingsTimer !== null) {
+      clearTimeout(settingsTimer)
+    }
+    settingsTimer = setTimeout(() => {
+      settingsTimer = null
+      void output.applySettings()
+    }, 400)
+  }
+)
+
 watch(isOnline, (online) => {
   if (online) {
+    output.resetApplied()
+    void output.applySettings()
     void scenes.refresh().then(() => sources.refresh())
     void audio.refresh()
   } else {

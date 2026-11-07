@@ -236,6 +236,11 @@ Status SimulatedObsGateway::StopStream() {
     return {};
 }
 
+void SimulatedObsGateway::SetStreamReconnectHandler(StreamReconnectHandler handler) {
+    std::lock_guard lock(mutex_);
+    streamReconnectHandler_ = std::move(handler);
+}
+
 void SimulatedObsGateway::SetStreamStopHandler(StreamStopHandler handler) {
     std::lock_guard lock(mutex_);
     streamStopHandler_ = std::move(handler);

@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { toVideoEncoder } from '@Renderer/Services/OutputPayloads'
 import { createDefaultSettings } from '@Renderer/Models/SettingsModel'
 import type { AppSettings } from '@Renderer/Models/SettingsModel'
 
@@ -15,10 +16,12 @@ function loadPersisted(defaults: AppSettings): AppSettings {
       return defaults
     }
     const stored = JSON.parse(raw) as Partial<Record<keyof AppSettings, object>>
+    const output = { ...defaults.output, ...stored.output }
+    output.encoder = toVideoEncoder(output.encoder)
     return {
       general: { ...defaults.general, ...stored.general },
       stream: { ...defaults.stream, ...stored.stream, key: '' },
-      output: { ...defaults.output, ...stored.output },
+      output,
       audio: { ...defaults.audio, ...stored.audio },
       video: { ...defaults.video, ...stored.video },
       hotkeys: { ...defaults.hotkeys, ...stored.hotkeys },

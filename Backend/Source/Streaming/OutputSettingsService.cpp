@@ -46,6 +46,9 @@ Status OutputSettingsService::ConfigureOutput(const Protocol::OutputConfigureReq
     configuration.keyframeSeconds = static_cast<int>(request.keyframeSeconds);
     configuration.recordingFormat = request.recordingFormat;
     configuration.recordingBitrateKbps = static_cast<int>(request.recordingBitrateKbps);
+    configuration.reconnectEnabled = request.reconnectEnabled;
+    configuration.reconnectDelaySeconds = static_cast<int>(request.reconnectDelaySeconds);
+    configuration.reconnectMaxAttempts = static_cast<int>(request.reconnectMaxAttempts);
     if (auto status = gateway_.ConfigureOutput(configuration); !status) {
         return status;
     }

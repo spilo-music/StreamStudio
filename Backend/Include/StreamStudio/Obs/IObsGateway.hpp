@@ -30,6 +30,7 @@ struct OutputCounters {
 struct StreamStopEvent {
     bool requested{false};
     std::string reason;
+    bool retriesExhausted{false};
 };
 
 enum class PreviewFrameKind { RawRgba, H264 };
@@ -56,6 +57,9 @@ struct OutputConfiguration {
     int keyframeSeconds{2};
     std::string recordingFormat{"mkv"};
     int recordingBitrateKbps{8000};
+    bool reconnectEnabled{true};
+    int reconnectDelaySeconds{2};
+    int reconnectMaxAttempts{25};
 };
 
 struct VideoConfiguration {
@@ -70,6 +74,7 @@ struct VideoConfiguration {
 using PreviewFrameHandler = std::function<void(const PreviewFrame&)>;
 
 using StreamStopHandler = std::function<void(const StreamStopEvent&)>;
+using StreamReconnectHandler = std::function<void(bool reconnecting)>;
 
 class IObsGateway {
 public:
@@ -106,6 +111,7 @@ public:
     virtual Status StartStream(const StreamTarget& target) = 0;
     virtual Status StopStream() = 0;
     virtual void SetStreamStopHandler(StreamStopHandler handler) = 0;
+    virtual void SetStreamReconnectHandler(StreamReconnectHandler handler) = 0;
 
     virtual Status StartRecording(const std::filesystem::path& path) = 0;
     virtual Status StopRecording() = 0;

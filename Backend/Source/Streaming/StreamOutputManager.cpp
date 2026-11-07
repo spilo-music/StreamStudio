@@ -6,6 +6,7 @@ StreamOutputManager::StreamOutputManager(IObsGateway& gateway, IEventSink& event
                                          ReconnectPolicy policy)
     : gateway_(gateway), events_(events), logger_(logger), policy_(policy) {
     gateway_.SetStreamStopHandler([this](const StreamStopEvent& event) { OnStreamStopped(event); });
+    gateway_.SetStreamReconnectHandler([this](bool reconnecting) { OnLibraryReconnect(reconnecting); });
     worker_ = std::jthread([this](std::stop_token stopToken) { RunReconnectWorker(stopToken); });
 }
 
@@ -16,6 +17,7 @@ StreamOutputManager::~StreamOutputManager() {
         worker_.join();
     }
     gateway_.SetStreamStopHandler(nullptr);
+    gateway_.SetStreamReconnectHandler(nullptr);
     if (State() == Protocol::StreamState::Live || State() == Protocol::StreamState::Starting) {
         static_cast<void>(gateway_.StopStream());
     }
@@ -80,6 +82,17 @@ std::chrono::seconds StreamOutputManager::LiveDuration() const {
     return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - *liveSince_);
 }
 
+void StreamOutputManager::OnLibraryReconnect(bool reconnecting) {
+    {
+        std::lock_guard lock(mutex_);
+        if (reconnecting ? state_ != Protocol::StreamState::Live : state_ != Protocol::StreamState::Reconnecting) {
+            return;
+        }
+    }
+    Transition(reconnecting ? Protocol::StreamState::Reconnecting : Protocol::StreamState::Live,
+               reconnecting ? "connection lost, reconnecting" : "reconnected");
+}
+
 void StreamOutputManager::OnStreamStopped(const StreamStopEvent& event) {
     bool reconnect = true;
     {
@@ -87,7 +100,7 @@ void StreamOutputManager::OnStreamStopped(const StreamStopEvent& event) {
         if (event.requested || state_ != Protocol::StreamState::Live) {
             return;
         }
-        reconnect = reconnectEnabled_;
+        reconnect = reconnectEnabled_ && !event.retriesExhausted;
         connectionLost_ = reconnect;
     }
     logger_.Warning("Stream", "connection lost: " + event.reason);
@@ -148,8 +161,9 @@ bool StreamOutputManager::Reconnect(std::stop_token stopToken) {
 void StreamOutputManager::Transition(Protocol::StreamState state, const std::string& reason) {
     {
         std::lock_guard lock(mutex_);
+        const Protocol::StreamState previous = state_;
         state_ = state;
-        if (state == Protocol::StreamState::Live) {
+        if (state == Protocol::StreamState::Live && !(previous == Protocol::StreamState::Reconnecting && liveSince_)) {
             liveSince_ = std::chrono::steady_clock::now();
         }
     }
