@@ -2,6 +2,7 @@
 import { MonitorOff } from 'lucide-vue-next'
 import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { chooseCaptureWidth } from '@Renderer/Services/PreviewSizing'
 import PreviewOverlay from '@Renderer/Components/Layout/PreviewOverlay.vue'
 import type { PreviewMode } from '@Protocol/ProtocolTypes'
 import type { PreviewFrameData, Unsubscribe } from '@Renderer/Services/IFrameClient'
@@ -9,20 +10,27 @@ import { useConnectionStore } from '@Renderer/Stores/ConnectionStore'
 import { useSettingsStore } from '@Renderer/Stores/SettingsStore'
 import { useUiStore } from '@Renderer/Stores/UiStore'
 
-const PreviewWidth = 1920
 const FramesPerSecond = 60
+const ResizeDelayMs = 800
+const HiddenDelayMs = 1500
 
 const connection = useConnectionStore()
 const settings = useSettingsStore()
 const ui = useUiStore()
 const { isOnline } = storeToRefs(connection)
 
+const root = ref<HTMLDivElement | null>(null)
 const canvas = ref<HTMLCanvasElement | null>(null)
 const mode = ref<PreviewMode | null>(null)
 const hasFrame = ref(false)
 let latest: PreviewFrameData | null = null
 let animation = 0
 let unsubscribe: Unsubscribe | null = null
+let requestedWidth = 0
+let paused = false
+let resizeTimer: ReturnType<typeof setTimeout> | null = null
+let hiddenTimer: ReturnType<typeof setTimeout> | null = null
+let observer: ResizeObserver | null = null
 
 const fitClass = computed(() =>
   settings.current.video.previewScaling === 'Fill' ? 'object-cover' : 'object-contain'
@@ -78,6 +86,10 @@ function receive(frame: PreviewFrameData): void {
   }
 }
 
+function wantedWidth(): number {
+  return chooseCaptureWidth(root.value?.clientWidth ?? 0, window.devicePixelRatio)
+}
+
 async function start(): Promise<void> {
   const { ipcClient, frameClient } = connection.services
   try {
@@ -87,7 +99,8 @@ async function start(): Promise<void> {
     }
     unsubscribe ??= frameClient.onFrame(receive)
     frameClient.connect()
-    await ipcClient.request('Preview.Start', { width: PreviewWidth, fps: FramesPerSecond })
+    requestedWidth = wantedWidth()
+    await ipcClient.request('Preview.Start', { width: requestedWidth, fps: FramesPerSecond })
   } catch (error) {
     ui.reportError(error)
   }
@@ -109,6 +122,59 @@ function stop(): void {
   }
 }
 
+async function resizeStream(): Promise<void> {
+  if (
+    !isOnline.value ||
+    paused ||
+    mode.value !== 'FrameStream' ||
+    wantedWidth() === requestedWidth
+  ) {
+    return
+  }
+  try {
+    requestedWidth = wantedWidth()
+    await connection.services.ipcClient.request('Preview.Start', {
+      width: requestedWidth,
+      fps: FramesPerSecond
+    })
+  } catch (error) {
+    ui.reportError(error)
+  }
+}
+
+function scheduleResize(): void {
+  if (resizeTimer !== null) {
+    clearTimeout(resizeTimer)
+  }
+  resizeTimer = setTimeout(() => {
+    resizeTimer = null
+    void resizeStream()
+  }, ResizeDelayMs)
+}
+
+function handleVisibility(): void {
+  if (hiddenTimer !== null) {
+    clearTimeout(hiddenTimer)
+    hiddenTimer = null
+  }
+  if (document.visibilityState === 'hidden') {
+    hiddenTimer = setTimeout(() => {
+      hiddenTimer = null
+      if (!paused) {
+        paused = true
+        stop()
+      }
+    }, HiddenDelayMs)
+    return
+  }
+  if (paused) {
+    paused = false
+    if (isOnline.value) {
+      void start()
+    }
+  }
+}
+
 watch(isOnline, (online) => {
   if (online) {
     void start()
@@ -118,12 +184,25 @@ watch(isOnline, (online) => {
 })
 
 onMounted(() => {
+  document.addEventListener('visibilitychange', handleVisibility)
+  if (root.value !== null) {
+    observer = new ResizeObserver(scheduleResize)
+    observer.observe(root.value)
+  }
   if (isOnline.value) {
     void start()
   }
 })
 
 onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', handleVisibility)
+  observer?.disconnect()
+  if (resizeTimer !== null) {
+    clearTimeout(resizeTimer)
+  }
+  if (hiddenTimer !== null) {
+    clearTimeout(hiddenTimer)
+  }
   if (animation !== 0) {
     cancelAnimationFrame(animation)
   }
@@ -132,7 +211,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="relative mx-3 min-h-0 flex-1 bg-surface-preview">
+  <div ref="root" class="relative mx-3 min-h-0 flex-1 bg-surface-preview">
     <div class="absolute inset-0 overflow-hidden">
       <canvas ref="canvas" class="absolute inset-0 h-full w-full" :class="fitClass" />
     </div>

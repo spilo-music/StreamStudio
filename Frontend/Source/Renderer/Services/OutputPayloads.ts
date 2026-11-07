@@ -23,9 +23,9 @@ const FilterAliases: Record<string, ScaleFilter> = {
   Area: 'Area'
 }
 
-const RecordingBitrates: Record<string, number> = {
-  'High Quality': 20000,
-  'Indistinguishable Quality': 40000
+const RecordingQuantizers: Record<string, number> = {
+  'High Quality': 20,
+  'Indistinguishable Quality': 16
 }
 
 const RecordingFormats = ['mkv', 'mp4', 'mov', 'flv', 'ts']
@@ -52,7 +52,8 @@ export function buildOutputConfigure(settings: AppSettings): OutputConfigureRequ
     audioBitrateKbps: output.audioBitrateKbps,
     keyframeSeconds: output.keyframeIntervalSeconds,
     recordingFormat: format,
-    recordingBitrateKbps: RecordingBitrates[output.recordingQuality] ?? stream.bitrateKbps,
+    recordingBitrateKbps: stream.bitrateKbps,
+    recordingQp: RecordingQuantizers[output.recordingQuality] ?? 20,
     reconnectEnabled: output.reconnect,
     reconnectDelaySeconds: output.reconnectDelaySeconds,
     reconnectMaxAttempts: output.reconnectMaxRetries

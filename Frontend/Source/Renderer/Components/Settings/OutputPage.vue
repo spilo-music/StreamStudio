@@ -17,7 +17,7 @@ const encoders = [
 ]
 const audioBitrates = [96, 128, 160, 192, 256, 320]
 const formats = ['mkv', 'mp4', 'mov', 'flv', 'ts']
-const qualities = ['Same as stream', 'High Quality', 'Indistinguishable Quality']
+const qualities = ['High Quality', 'Indistinguishable Quality']
 </script>
 
 <template>
@@ -45,7 +45,10 @@ const qualities = ['Same as stream', 'High Quality', 'Indistinguishable Quality'
     <SettingsRow label="Recording format">
       <Select v-model="model.recordingFormat" :options="formats" fluid />
     </SettingsRow>
-    <SettingsRow label="Recording quality">
+    <SettingsRow
+      label="Recording quality"
+      hint="Constant quality: sharper than a fixed bitrate, larger files"
+    >
       <Select v-model="model.recordingQuality" :options="qualities" fluid />
     </SettingsRow>
   </SettingsSection>

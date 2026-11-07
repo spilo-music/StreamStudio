@@ -7,7 +7,10 @@
 #include "StreamStudio/Core/ConfigurationLoader.hpp"
 #include "StreamStudio/Utilities/CommandLine.hpp"
 
+#include <windows.h>
+
 int main(int argumentCount, char** arguments) {
+    SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
     std::set_terminate([] {
         try {
             const auto current = std::current_exception();

@@ -38,14 +38,16 @@ describe('OutputPayloads', () => {
     })
   })
 
-  test('derives the recording bitrate from the quality preset', () => {
+  test('derives the recording quality from the preset', () => {
     const settings = createDefaultSettings()
     settings.stream.bitrateKbps = 4500
     expect(buildOutputConfigure(settings).recordingBitrateKbps).toBe(4500)
+    settings.output.recordingQuality = 'Same as stream'
+    expect(buildOutputConfigure(settings).recordingQp).toBe(20)
     settings.output.recordingQuality = 'High Quality'
-    expect(buildOutputConfigure(settings).recordingBitrateKbps).toBe(20000)
+    expect(buildOutputConfigure(settings).recordingQp).toBe(20)
     settings.output.recordingQuality = 'Indistinguishable Quality'
-    expect(buildOutputConfigure(settings).recordingBitrateKbps).toBe(40000)
+    expect(buildOutputConfigure(settings).recordingQp).toBe(16)
   })
 
   test('passes reconnect and encoder settings through', () => {

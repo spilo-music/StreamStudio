@@ -1627,6 +1627,7 @@ struct OutputConfigureRequest {
     bool reconnectEnabled{};
     std::int64_t reconnectDelaySeconds{};
     std::int64_t reconnectMaxAttempts{};
+    std::int64_t recordingQp{};
 };
 
 inline void to_json(nlohmann::json& target, const OutputConfigureRequest& value) {
@@ -1638,7 +1639,8 @@ inline void to_json(nlohmann::json& target, const OutputConfigureRequest& value)
         {"recordingBitrateKbps", value.recordingBitrateKbps},
         {"reconnectEnabled", value.reconnectEnabled},
         {"reconnectDelaySeconds", value.reconnectDelaySeconds},
-        {"reconnectMaxAttempts", value.reconnectMaxAttempts}
+        {"reconnectMaxAttempts", value.reconnectMaxAttempts},
+        {"recordingQp", value.recordingQp}
     };
 }
 
@@ -1651,6 +1653,7 @@ inline void from_json(const nlohmann::json& source, OutputConfigureRequest& valu
     source.at("reconnectEnabled").get_to(value.reconnectEnabled);
     source.at("reconnectDelaySeconds").get_to(value.reconnectDelaySeconds);
     source.at("reconnectMaxAttempts").get_to(value.reconnectMaxAttempts);
+    source.at("recordingQp").get_to(value.recordingQp);
 }
 
 struct OutputConfigureResponse {

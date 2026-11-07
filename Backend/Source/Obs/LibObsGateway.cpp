@@ -162,17 +162,29 @@ const char* EncoderIdentifier(Protocol::VideoEncoder encoder) {
     return "";
 }
 
-DataPtr OutputEncoderSettings(const std::string& encoderId, int bitrateKbps, int keyframeSeconds) {
+DataPtr OutputEncoderSettings(const std::string& encoderId, int bitrateKbps, int keyframeSeconds, int qp) {
     DataPtr settings(obs_data_create());
-    obs_data_set_string(settings.get(), "rate_control", "CBR");
-    obs_data_set_int(settings.get(), "bitrate", bitrateKbps);
+    if (qp > 0) {
+        if (encoderId == "obs_x264") {
+            obs_data_set_string(settings.get(), "rate_control", "CRF");
+            obs_data_set_int(settings.get(), "crf", qp);
+        } else {
+            obs_data_set_string(settings.get(), "rate_control", "CQP");
+            obs_data_set_int(settings.get(), "cqp", qp);
+        }
+    } else {
+        obs_data_set_string(settings.get(), "rate_control", "CBR");
+        obs_data_set_int(settings.get(), "bitrate", bitrateKbps);
+    }
     obs_data_set_int(settings.get(), "keyint_sec", keyframeSeconds);
     obs_data_set_string(settings.get(), "profile", "high");
     if (encoderId == "obs_x264") {
-        obs_data_set_int(settings.get(), "buffer_size", bitrateKbps);
+        if (qp == 0) {
+            obs_data_set_int(settings.get(), "buffer_size", bitrateKbps);
+        }
         obs_data_set_string(settings.get(), "preset", "veryfast");
     } else if (encoderId == "h264_texture_amf") {
-        obs_data_set_string(settings.get(), "preset", "balanced");
+        obs_data_set_string(settings.get(), "preset", qp > 0 ? "quality" : "balanced");
         obs_data_set_int(settings.get(), "bf", 2);
     } else {
         obs_data_set_string(settings.get(), "preset2", "p5");
@@ -190,11 +202,12 @@ std::vector<std::string> EncoderCandidates(const OutputConfiguration& configurat
 }
 
 EncoderPtr CreateOutputEncoder(const OutputConfiguration& configuration, const VideoConfiguration& video,
-                               const obs_video_info& info, int bitrateKbps, std::size_t attempt, std::string& used) {
+                               const obs_video_info& info, int bitrateKbps, int qp, std::size_t attempt,
+                               std::string& used) {
     const std::vector<std::string> candidates = EncoderCandidates(configuration);
     for (std::size_t index = attempt; index < candidates.size(); ++index) {
         const std::string& candidate = candidates[index];
-        DataPtr settings = OutputEncoderSettings(candidate, bitrateKbps, configuration.keyframeSeconds);
+        DataPtr settings = OutputEncoderSettings(candidate, bitrateKbps, configuration.keyframeSeconds, qp);
         EncoderPtr encoder(obs_video_encoder_create(candidate.c_str(), "VideoEncoder", settings.get(), nullptr));
         if (!encoder) {
             continue;
@@ -249,7 +262,7 @@ struct LibObsGateway::Implementation {
     }
 
     Status BuildPipeline(OutputPipeline& pipeline, const char* outputId, const char* name, int bitrateKbps,
-                         obs_data_t* outputSettings, ServicePtr service, std::size_t attempt) {
+                         obs_data_t* outputSettings, ServicePtr service, std::size_t attempt, int qp = 0) {
         pipeline.output.reset(obs_output_create(outputId, name, outputSettings, nullptr));
         if (!pipeline.output) {
             return Fail(Protocol::ErrorCode::ObsFailure, std::string("output unavailable: ") + outputId);
@@ -257,7 +270,7 @@ struct LibObsGateway::Implementation {
         obs_video_info info{};
         obs_get_video_info(&info);
         std::string usedEncoder;
-        pipeline.videoEncoder = CreateOutputEncoder(outputConfiguration, videoConfiguration, info, bitrateKbps, attempt, usedEncoder);
+        pipeline.videoEncoder = CreateOutputEncoder(outputConfiguration, videoConfiguration, info, bitrateKbps, qp, attempt, usedEncoder);
         if (pipeline.videoEncoder) {
             std::printf("[output] using the %s encoder at %dx%d\n", usedEncoder.c_str(), videoConfiguration.outputWidth,
                         videoConfiguration.outputHeight);
@@ -464,6 +477,7 @@ DataPtr PreviewEncoderSettings(const std::string& encoderId, int bitrate) {
         obs_data_set_int(settings.get(), "buffer_size", bitrate);
         obs_data_set_string(settings.get(), "preset", "ultrafast");
         obs_data_set_string(settings.get(), "tune", "zerolatency");
+        obs_data_set_string(settings.get(), "x264opts", "threads=2");
     } else if (encoderId == "h264_texture_amf") {
         obs_data_set_string(settings.get(), "preset", "speed");
         obs_data_set_int(settings.get(), "bf", 0);
@@ -1378,7 +1392,8 @@ Status LibObsGateway::StartRecording(const std::filesystem::path& path) {
         }
         if (auto status = implementation_->BuildPipeline(
                 implementation_->recording, "ffmpeg_muxer", "RecordingOutput",
-                implementation_->outputConfiguration.recordingBitrateKbps, outputSettings.get(), nullptr, attempt);
+                implementation_->outputConfiguration.recordingBitrateKbps, outputSettings.get(), nullptr, attempt,
+                implementation_->outputConfiguration.recordingQp);
             !status) {
             last = status;
             continue;

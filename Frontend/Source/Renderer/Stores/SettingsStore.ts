@@ -18,6 +18,9 @@ function loadPersisted(defaults: AppSettings): AppSettings {
     const stored = JSON.parse(raw) as Partial<Record<keyof AppSettings, object>>
     const output = { ...defaults.output, ...stored.output }
     output.encoder = toVideoEncoder(output.encoder)
+    if (output.recordingQuality === 'Same as stream') {
+      output.recordingQuality = 'High Quality'
+    }
     return {
       general: { ...defaults.general, ...stored.general },
       stream: { ...defaults.stream, ...stored.stream, key: '' },

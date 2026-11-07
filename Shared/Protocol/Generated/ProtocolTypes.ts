@@ -336,6 +336,7 @@ export interface OutputConfigureRequest {
   reconnectEnabled: boolean
   reconnectDelaySeconds: number
   reconnectMaxAttempts: number
+  recordingQp: number
 }
 
 export type OutputConfigureResponse = Record<string, never>

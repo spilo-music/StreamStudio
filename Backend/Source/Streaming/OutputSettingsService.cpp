@@ -37,6 +37,9 @@ Status OutputSettingsService::ConfigureOutput(const Protocol::OutputConfigureReq
     if (!InRange(request.recordingBitrateKbps, 500, 200000)) {
         return Fail(Protocol::ErrorCode::InvalidPayload, "recording bitrate must be between 500 and 200000 kbps");
     }
+    if (!InRange(request.recordingQp, 0, 51)) {
+        return Fail(Protocol::ErrorCode::InvalidPayload, "recording quality must be between 0 and 51");
+    }
     if (!InRange(request.reconnectDelaySeconds, 1, 600) || !InRange(request.reconnectMaxAttempts, 1, 1000)) {
         return Fail(Protocol::ErrorCode::InvalidPayload, "reconnect settings are out of range");
     }
@@ -46,6 +49,7 @@ Status OutputSettingsService::ConfigureOutput(const Protocol::OutputConfigureReq
     configuration.keyframeSeconds = static_cast<int>(request.keyframeSeconds);
     configuration.recordingFormat = request.recordingFormat;
     configuration.recordingBitrateKbps = static_cast<int>(request.recordingBitrateKbps);
+    configuration.recordingQp = static_cast<int>(request.recordingQp);
     configuration.reconnectEnabled = request.reconnectEnabled;
     configuration.reconnectDelaySeconds = static_cast<int>(request.reconnectDelaySeconds);
     configuration.reconnectMaxAttempts = static_cast<int>(request.reconnectMaxAttempts);

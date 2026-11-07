@@ -346,7 +346,8 @@
         "recordingBitrateKbps": "int",
         "reconnectEnabled": "bool",
         "reconnectDelaySeconds": "int",
-        "reconnectMaxAttempts": "int"
+        "reconnectMaxAttempts": "int",
+        "recordingQp": "int"
       },
       "response": {}
     },

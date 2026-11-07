@@ -57,6 +57,7 @@ struct OutputConfiguration {
     int keyframeSeconds{2};
     std::string recordingFormat{"mkv"};
     int recordingBitrateKbps{8000};
+    int recordingQp{0};
     bool reconnectEnabled{true};
     int reconnectDelaySeconds{2};
     int reconnectMaxAttempts{25};

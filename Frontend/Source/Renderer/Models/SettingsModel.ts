@@ -88,7 +88,7 @@ export function createDefaultSettings(): AppSettings {
       keyframeIntervalSeconds: 2,
       recordingPath: 'StreamStudio',
       recordingFormat: 'mkv',
-      recordingQuality: 'Same as stream',
+      recordingQuality: 'High Quality',
       reconnect: true,
       reconnectDelaySeconds: 2,
       reconnectMaxRetries: 25
