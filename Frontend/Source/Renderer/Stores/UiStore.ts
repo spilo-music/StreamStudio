@@ -1,0 +1,52 @@
+import { defineStore } from 'pinia'
+
+export type DialogKind =
+  'AddScene' | 'AddSource' | 'Settings' | 'ConfirmStopStream' | 'SourceProperties'
+
+export type NoticeTone = 'info' | 'error'
+
+export interface Notice {
+  text: string
+  tone: NoticeTone
+}
+
+interface UiStoreState {
+  dialog: DialogKind | null
+  propertiesSource: string | null
+  notice: Notice | null
+  noticeTimer: ReturnType<typeof setTimeout> | null
+}
+
+export const useUiStore = defineStore('ui', {
+  state: (): UiStoreState => ({
+    dialog: null,
+    propertiesSource: null,
+    notice: null,
+    noticeTimer: null
+  }),
+  actions: {
+    openDialog(dialog: DialogKind): void {
+      this.dialog = dialog
+    },
+    openSourceProperties(sourceName: string): void {
+      this.propertiesSource = sourceName
+      this.dialog = 'SourceProperties'
+    },
+    closeDialog(): void {
+      this.dialog = null
+    },
+    notify(text: string, tone: NoticeTone = 'info'): void {
+      if (this.noticeTimer !== null) {
+        clearTimeout(this.noticeTimer)
+      }
+      this.notice = { text, tone }
+      this.noticeTimer = setTimeout(() => {
+        this.notice = null
+        this.noticeTimer = null
+      }, 6000)
+    },
+    reportError(error: unknown): void {
+      this.notify(error instanceof Error ? error.message : String(error), 'error')
+    }
+  }
+})

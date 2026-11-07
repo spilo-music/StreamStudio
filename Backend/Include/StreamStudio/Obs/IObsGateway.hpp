@@ -1,0 +1,109 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "StreamStudio/Core/Configuration.hpp"
+#include "StreamStudio/Core/Error.hpp"
+
+namespace StreamStudio {
+
+struct StreamTarget {
+    Protocol::StreamProtocol protocol{Protocol::StreamProtocol::Rtmp};
+    std::string url;
+    std::string key;
+    int bitrateKbps{6000};
+};
+
+struct OutputCounters {
+    double framesPerSecond{0.0};
+    std::uint64_t totalFrames{0};
+    std::uint64_t droppedFrames{0};
+    std::uint64_t streamedBytes{0};
+};
+
+struct StreamStopEvent {
+    bool requested{false};
+    std::string reason;
+};
+
+enum class PreviewFrameKind { RawRgba, H264 };
+
+struct PreviewFrame {
+    PreviewFrameKind kind{PreviewFrameKind::RawRgba};
+    int width{0};
+    int height{0};
+    std::size_t stride{0};
+    const std::uint8_t* data{nullptr};
+    std::size_t size{0};
+    bool keyframe{false};
+    std::int64_t timestampUs{0};
+};
+
+struct PreviewSize {
+    int width{0};
+    int height{0};
+};
+
+using PreviewFrameHandler = std::function<void(const PreviewFrame&)>;
+
+using StreamStopHandler = std::function<void(const StreamStopEvent&)>;
+
+class IObsGateway {
+public:
+    virtual ~IObsGateway() = default;
+
+    virtual Status Initialize(const ObsSettings& settings) = 0;
+    virtual void Shutdown() = 0;
+    virtual bool IsRealObs() const = 0;
+
+    virtual Status CreateScene(const std::string& name) = 0;
+    virtual Status RemoveScene(const std::string& name) = 0;
+    virtual Status ActivateScene(const std::string& name) = 0;
+    virtual std::vector<Protocol::SceneInfo> ListScenes() const = 0;
+
+    virtual Status AddSource(const std::string& sceneName, const std::string& sourceName,
+                             const std::string& kind) = 0;
+    virtual Status RemoveSource(const std::string& sceneName, const std::string& sourceName) = 0;
+    virtual Result<std::vector<Protocol::SourceInfo>> ListSources(const std::string& sceneName) const = 0;
+    virtual Result<nlohmann::json> GetSourceSettings(const std::string& sceneName,
+                                                     const std::string& sourceName) const = 0;
+    virtual Status UpdateSourceSettings(const std::string& sceneName, const std::string& sourceName,
+                                        const nlohmann::json& settings) = 0;
+    using NativeDefinitions = std::optional<std::vector<Protocol::PropertyDefinition>>;
+    virtual Result<NativeDefinitions> DescribeKindProperties(const std::string& kind) const = 0;
+    virtual Result<NativeDefinitions> DescribeSourceProperties(const std::string& sceneName,
+                                                               const std::string& sourceName) const = 0;
+    virtual Status SetSourceFlags(const std::string& sceneName, const std::string& sourceName, bool visible,
+                                  bool locked) = 0;
+    virtual Status ReorderSources(const std::string& sceneName, const std::vector<std::string>& topFirst) = 0;
+    virtual Result<Protocol::SourceGetLayoutResponse> GetSceneLayout(const std::string& sceneName) const = 0;
+    virtual Status SetSourceGeometry(const std::string& sceneName, const std::string& sourceName, double x, double y,
+                                     double width, double height) = 0;
+
+    virtual Status StartStream(const StreamTarget& target) = 0;
+    virtual Status StopStream() = 0;
+    virtual void SetStreamStopHandler(StreamStopHandler handler) = 0;
+
+    virtual Status StartRecording(const std::filesystem::path& path) = 0;
+    virtual Status StopRecording() = 0;
+
+    virtual std::vector<Protocol::AudioChannelInfo> ListAudioChannels() const = 0;
+    virtual Status SetAudioVolume(const std::string& name, double volume) = 0;
+    virtual Status SetAudioMuted(const std::string& name, bool muted) = 0;
+    virtual Status SetAudioMonitoring(const std::string& name, bool enabled) = 0;
+    virtual Status SetAudioDevice(const std::string& name, const std::string& deviceId) = 0;
+    virtual std::vector<Protocol::AudioLevel> ReadAudioLevels() const = 0;
+
+    virtual OutputCounters ReadCounters() const = 0;
+
+    virtual Result<PreviewSize> StartPreviewCapture(int width, int framesPerSecond, PreviewFrameHandler handler) = 0;
+    virtual void StopPreviewCapture() = 0;
+};
+
+}

@@ -1,0 +1,91 @@
+import { join } from 'node:path'
+import { app } from 'electron'
+import { BackendEndpointFactory } from './BackendEndpointFactory'
+import { BackendSupervisor } from './BackendSupervisor'
+import { BridgeRegistrar } from './BridgeRegistrar'
+import { ChildProcessLauncher } from './ChildProcessLauncher'
+import { ExponentialBackoffPolicy } from './ExponentialBackoffPolicy'
+import { MainWindow } from './MainWindow'
+import { WebSocketBackendClient } from './WebSocketBackendClient'
+
+export class DesktopApplication {
+  private supervisor: BackendSupervisor | null = null
+  private window: MainWindow | null = null
+  private shuttingDown = false
+
+  public async run(): Promise<void> {
+    if (!app.requestSingleInstanceLock()) {
+      app.quit()
+      return
+    }
+    app.on('second-instance', () => {
+      this.window?.focus()
+    })
+    app.on('window-all-closed', () => {
+      app.quit()
+    })
+    app.on('before-quit', (event) => {
+      this.handleBeforeQuit(event)
+    })
+
+    await app.whenReady()
+    await this.startServices()
+  }
+
+  private async startServices(): Promise<void> {
+    const descriptor = await new BackendEndpointFactory().create()
+    const supervisor = new BackendSupervisor(
+      {
+        executable: this.resolveBackendExecutable(),
+        endpointUrl: descriptor.url,
+        port: descriptor.port,
+        framePort: descriptor.framePort,
+        token: descriptor.token,
+        logDirectory: app.getPath('logs'),
+        dataDirectory: app.getPath('userData'),
+        parentProcessId: process.pid,
+        startupTimeoutMs: 20000,
+        healthIntervalMs: 3000,
+        healthTimeoutMs: 2000,
+        healthFailureLimit: 3,
+        shutdownGraceMs: 5000,
+        stableUptimeMs: 30000
+      },
+      new ChildProcessLauncher(),
+      new WebSocketBackendClient(),
+      new ExponentialBackoffPolicy(500, 15000)
+    )
+    const window = new MainWindow(join(app.getAppPath(), 'Dist', 'Preload', 'Preload.cjs'), {
+      devServerUrl: process.env['VITE_DEV_SERVER_URL'],
+      indexFile: join(app.getAppPath(), 'Dist', 'Renderer', 'Index.html')
+    })
+    this.supervisor = supervisor
+    this.window = window
+
+    new BridgeRegistrar(
+      { url: descriptor.url, frameUrl: descriptor.frameUrl },
+      supervisor,
+      window
+    ).register()
+    supervisor.start()
+    await window.open()
+  }
+
+  private resolveBackendExecutable(): string {
+    const directory = app.isPackaged
+      ? join(process.resourcesPath, 'Backend')
+      : join(app.getAppPath(), 'Resources', 'Backend')
+    return join(directory, 'bin', '64bit', 'StreamStudioBackend.exe')
+  }
+
+  private handleBeforeQuit(event: Electron.Event): void {
+    if (this.shuttingDown || this.supervisor === null) {
+      return
+    }
+    event.preventDefault()
+    this.shuttingDown = true
+    void this.supervisor.stop().finally(() => {
+      app.quit()
+    })
+  }
+}

@@ -1,0 +1,45 @@
+<script setup lang="ts">
+import Button from 'primevue/button'
+import Dialog from 'primevue/dialog'
+import InputText from 'primevue/inputtext'
+import { ref } from 'vue'
+import { useSceneStore } from '@Renderer/Stores/SceneStore'
+import { useUiStore } from '@Renderer/Stores/UiStore'
+
+const sceneStore = useSceneStore()
+const ui = useUiStore()
+const name = ref(`Scene ${String(sceneStore.scenes.length + 1)}`)
+const submitting = ref(false)
+
+async function submit(): Promise<void> {
+  const trimmed = name.value.trim()
+  if (trimmed === '' || submitting.value) {
+    return
+  }
+  submitting.value = true
+  const created = await sceneStore.create(trimmed)
+  submitting.value = false
+  if (created) {
+    ui.closeDialog()
+  }
+}
+</script>
+
+<template>
+  <Dialog
+    visible
+    modal
+    header="Add Scene"
+    :draggable="false"
+    :style="{ width: '24rem' }"
+    @update:visible="ui.closeDialog()"
+  >
+    <form class="flex flex-col gap-4" @submit.prevent="submit">
+      <InputText v-model="name" fluid autofocus autocomplete="off" aria-label="Scene name" />
+      <div class="flex justify-end gap-2">
+        <Button text severity="secondary" label="Cancel" @click="ui.closeDialog()" />
+        <Button type="submit" label="Add" :disabled="name.trim() === '' || submitting" />
+      </div>
+    </form>
+  </Dialog>
+</template>

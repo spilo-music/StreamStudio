@@ -1,0 +1,30 @@
+<script setup lang="ts">
+import { SlidersVertical } from 'lucide-vue-next'
+import { storeToRefs } from 'pinia'
+import AudioChannelStrip from '@Renderer/Components/Panels/AudioChannelStrip.vue'
+import WidgetCard from '@Renderer/Components/Common/WidgetCard.vue'
+import { useAudioStore } from '@Renderer/Stores/AudioStore'
+
+const audioStore = useAudioStore()
+const { channels, devices, levels } = storeToRefs(audioStore)
+</script>
+
+<template>
+  <WidgetCard title="Audio Mixer" :icon="SlidersVertical">
+    <div v-if="channels.length > 0" class="flex flex-col gap-1.5 px-2 pb-2">
+      <AudioChannelStrip
+        v-for="channel in channels"
+        :key="channel.name"
+        :channel="channel"
+        :level="levels[channel.name]"
+        :devices="devices.filter((device) => device.kind === channel.kind)"
+        @volume="(volume) => audioStore.setVolume(channel.name, volume)"
+        @toggle-mute="audioStore.toggleMuted(channel.name)"
+        @toggle-monitoring="audioStore.toggleMonitoring(channel.name)"
+        @device="(deviceId) => audioStore.setDevice(channel.name, deviceId)"
+        @devices-requested="audioStore.loadDevices()"
+      />
+    </div>
+    <p v-else class="p-4 text-center text-content-muted">No audio sources</p>
+  </WidgetCard>
+</template>

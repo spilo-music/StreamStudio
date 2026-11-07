@@ -1,0 +1,53 @@
+{
+  "name": "stream-studio-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "Dist/Main/Main.js",
+  "scripts": {
+    "build:main": "bun build Source/Main/Main.ts --outdir Dist/Main --target node --format esm --external electron",
+    "build:preload": "bun build Source/Preload/Preload.ts --outfile Dist/Preload/Preload.cjs --target node --format cjs --external electron",
+    "build:renderer": "bunx --bun vite build",
+    "build": "bun run build:main && bun run build:preload && bun run build:renderer",
+    "dev:renderer": "bunx --bun vite --port 5173 --strictPort",
+    "start": "bunx --bun electron .",
+    "typecheck": "bunx --bun vue-tsc --noEmit",
+    "lint": "bunx --bun eslint Source Tests && bunx --bun prettier --check Source Tests",
+    "format": "bunx --bun prettier --write Source Tests",
+    "test": "bun test",
+    "package": "bunx --bun electron-builder --config ElectronBuilder.json --win"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.0",
+    "@primeuix/themes": "2.0.3",
+    "gsap": "^3.15.1",
+    "lucide-vue-next": "^1.0.0",
+    "pinia": "^3.0.3",
+    "primevue": "4.5.5",
+    "vue": "^3.5.18"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.33.0",
+    "@types/bun": "^1.3.0",
+    "@types/node": "^24.0.0",
+    "@vitejs/plugin-vue": "^6.0.1",
+    "autoprefixer": "^10.4.21",
+    "electron": "^39.0.0",
+    "electron-builder": "^26.0.12",
+    "eslint": "^9.33.0",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-vue": "^10.4.0",
+    "postcss": "^8.5.6",
+    "prettier": "^3.6.2",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.9.2",
+    "typescript-eslint": "^8.40.0",
+    "vite": "^7.1.3",
+    "vue-eslint-parser": "^10.2.0",
+    "vue-tsc": "^3.0.6"
+  },
+  "trustedDependencies": [
+    "electron",
+    "esbuild"
+  ]
+}

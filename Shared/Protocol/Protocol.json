@@ -1,0 +1,347 @@
+{
+  "version": 1,
+  "enums": {
+    "ErrorCode": [
+      "InvalidMessage",
+      "UnknownCommand",
+      "InvalidPayload",
+      "InvalidState",
+      "NotFound",
+      "AlreadyExists",
+      "ObsFailure",
+      "Unauthorized",
+      "Internal"
+    ],
+    "StreamState": [
+      "Idle",
+      "Starting",
+      "Live",
+      "Reconnecting",
+      "Stopping",
+      "Failed"
+    ],
+    "StreamProtocol": [
+      "Rtmp",
+      "Srt"
+    ],
+    "PreviewMode": [
+      "FrameStream",
+      "Unavailable"
+    ],
+    "AudioDeviceKind": [
+      "Input",
+      "Output"
+    ],
+    "PropertyType": [
+      "Bool",
+      "Int",
+      "Float",
+      "Text",
+      "Multiline",
+      "Path",
+      "Color",
+      "List"
+    ]
+  },
+  "structs": {
+    "SceneInfo": {
+      "name": "string",
+      "isActive": "bool"
+    },
+    "AudioChannelInfo": {
+      "name": "string",
+      "volume": "double",
+      "muted": "bool",
+      "deviceId": "string",
+      "kind": "AudioDeviceKind",
+      "monitoring": "bool"
+    },
+    "AudioDeviceInfo": {
+      "id": "string",
+      "name": "string",
+      "kind": "AudioDeviceKind",
+      "isMonitor": "bool"
+    },
+    "AudioLevel": {
+      "name": "string",
+      "peakDb": "double",
+      "rmsDb": "double"
+    },
+    "StatsSnapshot": {
+      "fps": "double",
+      "totalFrames": "int",
+      "droppedFrames": "int",
+      "bitrateKbps": "double",
+      "cpuUsagePercent": "double",
+      "gpuUsagePercent": "double",
+      "streamState": "StreamState",
+      "isRecording": "bool",
+      "uptimeSeconds": "int"
+    },
+    "PropertyOption": {
+      "value": "json",
+      "label": "string"
+    },
+    "PropertyDefinition": {
+      "key": "string",
+      "label": "string",
+      "type": "PropertyType",
+      "group": "string",
+      "description": "string",
+      "min": "double",
+      "max": "double",
+      "step": "double",
+      "suffix": "string",
+      "options": "PropertyOption[]",
+      "allowCustomValue": "bool",
+      "defaultValue": "json",
+      "showWhenKey": "string",
+      "showWhenValue": "json",
+      "hidden": "bool",
+      "disabled": "bool"
+    },
+    "SourceInfo": {
+      "name": "string",
+      "kind": "string",
+      "visible": "bool",
+      "locked": "bool"
+    },
+    "SourceLayoutItem": {
+      "name": "string",
+      "x": "double",
+      "y": "double",
+      "width": "double",
+      "height": "double",
+      "rotation": "double",
+      "visible": "bool",
+      "locked": "bool"
+    }
+  },
+  "commands": {
+    "System.Ping": {
+      "request": {},
+      "response": {
+        "serverTimeMs": "int"
+      }
+    },
+    "System.GetInfo": {
+      "request": {},
+      "response": {
+        "backendVersion": "string",
+        "protocolVersion": "int",
+        "obsAvailable": "bool"
+      }
+    },
+    "System.Shutdown": {
+      "request": {},
+      "response": {}
+    },
+    "Scene.List": {
+      "request": {},
+      "response": {
+        "scenes": "SceneInfo[]"
+      }
+    },
+    "Scene.Create": {
+      "request": {
+        "name": "string"
+      },
+      "response": {}
+    },
+    "Scene.Remove": {
+      "request": {
+        "name": "string"
+      },
+      "response": {}
+    },
+    "Scene.Activate": {
+      "request": {
+        "name": "string"
+      },
+      "response": {}
+    },
+    "Source.Add": {
+      "request": {
+        "sceneName": "string",
+        "sourceName": "string",
+        "kind": "string"
+      },
+      "response": {}
+    },
+    "Source.Remove": {
+      "request": {
+        "sceneName": "string",
+        "sourceName": "string"
+      },
+      "response": {}
+    },
+    "Stream.Start": {
+      "request": {
+        "protocol": "StreamProtocol",
+        "url": "string",
+        "key": "string",
+        "bitrateKbps": "int"
+      },
+      "response": {}
+    },
+    "Stream.Stop": {
+      "request": {},
+      "response": {}
+    },
+    "Recording.Start": {
+      "request": {
+        "path": "string"
+      },
+      "response": {}
+    },
+    "Recording.Stop": {
+      "request": {},
+      "response": {}
+    },
+    "Audio.List": {
+      "request": {},
+      "response": {
+        "channels": "AudioChannelInfo[]"
+      }
+    },
+    "Audio.SetVolume": {
+      "request": {
+        "name": "string",
+        "volume": "double"
+      },
+      "response": {}
+    },
+    "Audio.SetMuted": {
+      "request": {
+        "name": "string",
+        "muted": "bool"
+      },
+      "response": {}
+    },
+    "Audio.ListDevices": {
+      "request": {},
+      "response": {
+        "devices": "AudioDeviceInfo[]"
+      }
+    },
+    "Audio.SetDevice": {
+      "request": {
+        "name": "string",
+        "deviceId": "string"
+      },
+      "response": {}
+    },
+    "Preview.GetInfo": {
+      "request": {},
+      "response": {
+        "mode": "PreviewMode",
+        "active": "bool"
+      }
+    },
+    "Source.List": {
+      "request": {
+        "sceneName": "string"
+      },
+      "response": {
+        "sources": "SourceInfo[]"
+      }
+    },
+    "Source.GetProperties": {
+      "request": {
+        "sceneName": "string",
+        "sourceName": "string"
+      },
+      "response": {
+        "kind": "string",
+        "definitions": "PropertyDefinition[]",
+        "values": "json"
+      }
+    },
+    "Source.SetProperties": {
+      "request": {
+        "sceneName": "string",
+        "sourceName": "string",
+        "values": "json"
+      },
+      "response": {
+        "values": "json"
+      }
+    },
+    "Source.SetFlags": {
+      "request": {
+        "sceneName": "string",
+        "sourceName": "string",
+        "visible": "bool",
+        "locked": "bool"
+      },
+      "response": {}
+    },
+    "Preview.Start": {
+      "request": {
+        "width": "int",
+        "fps": "int"
+      },
+      "response": {
+        "frameWidth": "int",
+        "frameHeight": "int"
+      }
+    },
+    "Preview.Stop": {
+      "request": {},
+      "response": {}
+    },
+    "Source.GetLayout": {
+      "request": {
+        "sceneName": "string"
+      },
+      "response": {
+        "canvasWidth": "int",
+        "canvasHeight": "int",
+        "items": "SourceLayoutItem[]"
+      }
+    },
+    "Source.SetGeometry": {
+      "request": {
+        "sceneName": "string",
+        "sourceName": "string",
+        "x": "double",
+        "y": "double",
+        "width": "double",
+        "height": "double"
+      },
+      "response": {}
+    },
+    "Audio.SetMonitoring": {
+      "request": {
+        "name": "string",
+        "enabled": "bool"
+      },
+      "response": {}
+    },
+    "Source.SetOrder": {
+      "request": {
+        "sceneName": "string",
+        "sourceNames": "string[]"
+      },
+      "response": {}
+    }
+  },
+  "events": {
+    "Stats.Updated": "StatsSnapshot",
+    "Stream.StateChanged": "StreamStateChanged",
+    "Scene.ListChanged": "SceneListChanged",
+    "Audio.LevelsUpdated": "AudioLevelsUpdated"
+  },
+  "eventStructs": {
+    "StreamStateChanged": {
+      "state": "StreamState",
+      "reason": "string"
+    },
+    "SceneListChanged": {
+      "scenes": "SceneInfo[]"
+    },
+    "AudioLevelsUpdated": {
+      "levels": "AudioLevel[]"
+    }
+  }
+}

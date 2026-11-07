@@ -1,0 +1,135 @@
+<script setup lang="ts">
+import { storeToRefs } from 'pinia'
+import { nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
+import AddSceneDialog from '@Renderer/Components/Dialogs/AddSceneDialog.vue'
+import ConfirmStopStreamDialog from '@Renderer/Components/Dialogs/ConfirmStopStreamDialog.vue'
+import AddSourceDialog from '@Renderer/Components/Dialogs/AddSourceDialog.vue'
+import SettingsDialog from '@Renderer/Components/Dialogs/SettingsDialog.vue'
+import SourcePropertiesDialog from '@Renderer/Components/Dialogs/SourcePropertiesDialog.vue'
+import ToastHost from '@Renderer/Components/Layout/ToastHost.vue'
+import TopBar from '@Renderer/Components/Layout/TopBar.vue'
+import AudioMixerPanel from '@Renderer/Components/Panels/AudioMixerPanel.vue'
+import PreviewPanel from '@Renderer/Components/Panels/PreviewPanel.vue'
+import ScenesPanel from '@Renderer/Components/Panels/ScenesPanel.vue'
+import SessionInfoPanel from '@Renderer/Components/Panels/SessionInfoPanel.vue'
+import SourcesPanel from '@Renderer/Components/Panels/SourcesPanel.vue'
+import { useAudioStore } from '@Renderer/Stores/AudioStore'
+import { useConnectionStore } from '@Renderer/Stores/ConnectionStore'
+import { useOutputStore } from '@Renderer/Stores/OutputStore'
+import { useSceneStore } from '@Renderer/Stores/SceneStore'
+import { useMotion } from '@Renderer/Services/UseMotion'
+import { formatHotkey } from '@Renderer/Services/HotkeyFormatter'
+import { useSettingsStore } from '@Renderer/Stores/SettingsStore'
+import { useSourceStore } from '@Renderer/Stores/SourceStore'
+import { useUiStore } from '@Renderer/Stores/UiStore'
+
+const connection = useConnectionStore()
+const scenes = useSceneStore()
+const audio = useAudioStore()
+const output = useOutputStore()
+const sources = useSourceStore()
+const settings = useSettingsStore()
+const motion = useMotion()
+const ui = useUiStore()
+
+const { isOnline } = storeToRefs(connection)
+const { activeSceneName } = storeToRefs(scenes)
+const { dialog } = storeToRefs(ui)
+const { selectedName } = storeToRefs(sources)
+
+function handleKey(event: KeyboardEvent): void {
+  const target = event.target as HTMLElement
+  if (target.tagName === 'INPUT' || target.tagName === 'SELECT') {
+    return
+  }
+  if (dialog.value !== null) {
+    return
+  }
+  if (event.key === 'Delete' && selectedName.value !== null) {
+    void sources.removeSelected()
+    return
+  }
+  if (event.ctrlKey && event.key === ',') {
+    ui.openDialog('Settings')
+    return
+  }
+  const combo = formatHotkey(event)
+  const { hotkeys } = settings.current
+  if (combo === null) {
+    return
+  }
+  if (combo === hotkeys.StartStreaming) {
+    void output.startStream()
+  } else if (combo === hotkeys.StopStreaming) {
+    void output.stopStream()
+  } else if (combo === hotkeys.StartRecording) {
+    void output.startRecording()
+  } else if (combo === hotkeys.StopRecording) {
+    void output.stopRecording()
+  }
+}
+
+watch(
+  () => settings.current.general.animations,
+  () => {
+    motion.apply()
+  },
+  { immediate: true }
+)
+
+watch(activeSceneName, () => {
+  void sources.refresh()
+  void audio.refreshChannels()
+})
+
+watch(isOnline, (online) => {
+  if (online) {
+    void scenes.refresh().then(() => sources.refresh())
+    void audio.refresh()
+  } else {
+    audio.clearLevels()
+  }
+})
+
+onMounted(() => {
+  window.addEventListener('keydown', handleKey)
+  scenes.initialize()
+  audio.initialize()
+  output.initialize()
+  void connection.initialize()
+  void nextTick(() => {
+    motion.reveal('.widget-card')
+  })
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleKey)
+  scenes.dispose()
+  audio.dispose()
+  output.dispose()
+  connection.dispose()
+})
+</script>
+
+<template>
+  <div class="flex h-full flex-col">
+    <TopBar />
+    <main
+      class="grid min-h-0 flex-1 grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_minmax(0,14rem)] gap-1.5 px-1.5 pb-1.5"
+    >
+      <SessionInfoPanel class="col-start-1 row-start-1" />
+      <PreviewPanel class="col-start-1 row-start-2" />
+      <div class="col-start-1 row-start-3 grid min-h-0 grid-cols-2 gap-1.5">
+        <ScenesPanel />
+        <SourcesPanel />
+      </div>
+      <AudioMixerPanel class="col-start-2 row-span-3 row-start-1" />
+    </main>
+    <ToastHost />
+    <AddSceneDialog v-if="dialog === 'AddScene'" />
+    <AddSourceDialog v-else-if="dialog === 'AddSource'" />
+    <SettingsDialog v-else-if="dialog === 'Settings'" />
+    <ConfirmStopStreamDialog v-else-if="dialog === 'ConfirmStopStream'" />
+    <SourcePropertiesDialog v-else-if="dialog === 'SourceProperties'" />
+  </div>
+</template>

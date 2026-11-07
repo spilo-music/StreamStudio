@@ -1,0 +1,12 @@
+node_modules/
+Build/
+Dist/
+Release/
+out/
+Frontend/Resources/Backend/
+Backend/Build/
+*.log
+.vs/
+.idea/
+.DS_Store
+obs.local.json

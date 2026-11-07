@@ -1,0 +1,100 @@
+<script setup lang="ts">
+import { Clapperboard, Minus, Plus, Trash2 } from 'lucide-vue-next'
+import Button from 'primevue/button'
+import { storeToRefs } from 'pinia'
+import { computed, ref } from 'vue'
+import ItemContextMenu from '@Renderer/Components/Common/ItemContextMenu.vue'
+import WidgetCard from '@Renderer/Components/Common/WidgetCard.vue'
+import type { ContextMenuEntry } from '@Renderer/Models/ContextMenuModel'
+import { useMotion } from '@Renderer/Services/UseMotion'
+import { useSceneStore } from '@Renderer/Stores/SceneStore'
+import { useUiStore } from '@Renderer/Stores/UiStore'
+
+const sceneStore = useSceneStore()
+const ui = useUiStore()
+const motion = useMotion()
+const { scenes, activeSceneName } = storeToRefs(sceneStore)
+
+const menu = ref<InstanceType<typeof ItemContextMenu> | null>(null)
+const menuScene = ref<string | null>(null)
+
+const entries = computed<ContextMenuEntry[]>(() => [
+  {
+    label: 'Add Scene',
+    icon: Plus,
+    command: () => {
+      ui.openDialog('AddScene')
+    }
+  },
+  { separator: true },
+  {
+    label: 'Delete',
+    icon: Trash2,
+    danger: true,
+    disabled: scenes.value.length < 2,
+    command: () => {
+      if (menuScene.value !== null) {
+        void sceneStore.remove(menuScene.value)
+      }
+    }
+  }
+])
+
+function openMenu(event: MouseEvent, sceneName: string): void {
+  menuScene.value = sceneName
+  menu.value?.show(event)
+}
+
+function removeActive(): void {
+  if (activeSceneName.value !== null) {
+    void sceneStore.remove(activeSceneName.value)
+  }
+}
+</script>
+
+<template>
+  <WidgetCard title="Scenes" :icon="Clapperboard">
+    <template #actions>
+      <Button
+        text
+        size="small"
+        severity="secondary"
+        aria-label="Remove Scene"
+        :disabled="activeSceneName === null || scenes.length < 2"
+        @click="removeActive"
+      >
+        <Minus :size="15" />
+      </Button>
+      <Button
+        text
+        size="small"
+        severity="secondary"
+        aria-label="Add Scene"
+        @click="ui.openDialog('AddScene')"
+      >
+        <Plus :size="15" />
+      </Button>
+    </template>
+    <TransitionGroup
+      v-if="scenes.length > 0"
+      tag="ul"
+      :css="false"
+      class="flex flex-col gap-0.5 px-2 pb-2"
+      @enter="(el, done) => motion.enterItem(el as Element, done)"
+      @leave="(el, done) => motion.leaveItem(el as Element, done)"
+    >
+      <li v-for="scene in scenes" :key="scene.name">
+        <button
+          class="list-row"
+          :class="scene.isActive ? 'list-row-active' : ''"
+          @click="sceneStore.activate(scene.name)"
+          @contextmenu.prevent="openMenu($event, scene.name)"
+        >
+          <span class="truncate">{{ scene.name }}</span>
+        </button>
+      </li>
+    </TransitionGroup>
+    <p v-else class="p-4 text-center text-content-muted">No scenes</p>
+    <ItemContextMenu ref="menu" :entries="entries" />
+  </WidgetCard>
+</template>

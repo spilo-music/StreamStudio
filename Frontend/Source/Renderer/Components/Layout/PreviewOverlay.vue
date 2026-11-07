@@ -1,0 +1,304 @@
+<script setup lang="ts">
+import { storeToRefs } from 'pinia'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import {
+  computeViewport,
+  containsPoint,
+  HandleNames,
+  resizeRect,
+  snapToCanvas,
+  toCanvas,
+  toScreen
+} from '@Renderer/Services/PreviewGeometry'
+import type { HandleName, Rect } from '@Renderer/Services/PreviewGeometry'
+import { useSourceStore } from '@Renderer/Stores/SourceStore'
+
+const props = defineProps<{ fit: boolean }>()
+
+interface DragState {
+  name: string
+  handle: HandleName | null
+  startClientX: number
+  startClientY: number
+  startRect: Rect
+}
+
+const sources = useSourceStore()
+const { layout, entries, selectedName, canvasWidth, canvasHeight } = storeToRefs(sources)
+
+const root = ref<HTMLDivElement | null>(null)
+const size = ref({ width: 0, height: 0 })
+const hovering = ref(false)
+let observer: ResizeObserver | null = null
+let drag: DragState | null = null
+let pendingRect: Rect | null = null
+let pendingName = ''
+let sending = false
+let poll: ReturnType<typeof setInterval> | null = null
+
+const viewport = computed(() =>
+  computeViewport(
+    size.value.width,
+    size.value.height,
+    canvasWidth.value,
+    canvasHeight.value,
+    props.fit
+  )
+)
+
+const selectedItem = computed(() => layout.value.find((item) => item.name === selectedName.value))
+
+const editable = computed(() => {
+  const item = selectedItem.value
+  return item !== undefined && item.visible && !item.locked && item.rotation === 0
+})
+
+const box = computed(() => {
+  const item = selectedItem.value
+  if (item === undefined || !item.visible) {
+    return null
+  }
+  return toScreen(viewport.value, item)
+})
+
+const boxStyle = computed(() => {
+  const rect = box.value
+  if (rect === null) {
+    return {}
+  }
+  const limitX = size.value.width
+  const limitY = size.value.height
+  const clamp = (value: number, limit: number): number => Math.min(Math.max(value, 1), limit - 1)
+  const left = clamp(rect.x, limitX)
+  const right = Math.max(clamp(rect.x + rect.width, limitX), left + 2)
+  const top = clamp(rect.y, limitY)
+  const bottom = Math.max(clamp(rect.y + rect.height, limitY), top + 2)
+  return {
+    left: String(left) + 'px',
+    top: String(top) + 'px',
+    width: String(right - left) + 'px',
+    height: String(bottom - top) + 'px'
+  }
+})
+
+const handles = computed(() => {
+  const rect = box.value
+  if (rect === null || !editable.value) {
+    return []
+  }
+  const columns = { w: rect.x, c: rect.x + rect.width / 2, e: rect.x + rect.width }
+  const rows = { n: rect.y, c: rect.y + rect.height / 2, s: rect.y + rect.height }
+  const place: Record<HandleName, [number, number]> = {
+    nw: [columns.w, rows.n],
+    n: [columns.c, rows.n],
+    ne: [columns.e, rows.n],
+    e: [columns.e, rows.c],
+    se: [columns.e, rows.s],
+    s: [columns.c, rows.s],
+    sw: [columns.w, rows.s],
+    w: [columns.w, rows.c]
+  }
+  return HandleNames.map((name) => ({ name, x: place[name][0], y: place[name][1] })).filter(
+    (handle) =>
+      handle.x >= 0 &&
+      handle.x <= size.value.width &&
+      handle.y >= 0 &&
+      handle.y <= size.value.height
+  )
+})
+
+const lockedBox = computed(() => selectedItem.value?.locked === true)
+
+const cursorClass = computed(() => (hovering.value ? 'cursor-move' : 'cursor-default'))
+
+const handleCursor: Record<HandleName, string> = {
+  nw: 'cursor-nwse-resize',
+  n: 'cursor-ns-resize',
+  ne: 'cursor-nesw-resize',
+  e: 'cursor-ew-resize',
+  se: 'cursor-nwse-resize',
+  s: 'cursor-ns-resize',
+  sw: 'cursor-nesw-resize',
+  w: 'cursor-ew-resize'
+}
+
+function measure(): void {
+  const element = root.value
+  if (element !== null) {
+    size.value = { width: element.clientWidth, height: element.clientHeight }
+  }
+}
+
+function pointToCanvas(event: PointerEvent): { x: number; y: number } {
+  const bounds = root.value?.getBoundingClientRect()
+  return toCanvas(
+    viewport.value,
+    event.clientX - (bounds?.left ?? 0),
+    event.clientY - (bounds?.top ?? 0)
+  )
+}
+
+function hitTest(x: number, y: number): string | null {
+  for (const entry of entries.value) {
+    const item = layout.value.find((candidate) => candidate.name === entry.name)
+    if (item?.visible === true && containsPoint(item, x, y)) {
+      return item.name
+    }
+  }
+  return null
+}
+
+async function flush(): Promise<void> {
+  if (sending) {
+    return
+  }
+  sending = true
+  while (pendingRect !== null) {
+    const rect = pendingRect
+    const name = pendingName
+    pendingRect = null
+    await sources.setGeometry(name, rect)
+  }
+  sending = false
+}
+
+function queue(name: string, rect: Rect): void {
+  sources.previewGeometry(name, rect)
+  pendingName = name
+  pendingRect = rect
+  void flush()
+}
+
+function begin(event: PointerEvent, name: string, handle: HandleName | null, rect: Rect): void {
+  drag = {
+    name,
+    handle,
+    startClientX: event.clientX,
+    startClientY: event.clientY,
+    startRect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+  }
+  root.value?.setPointerCapture(event.pointerId)
+}
+
+function onPointerDown(event: PointerEvent): void {
+  if (event.button !== 0) {
+    return
+  }
+  const point = pointToCanvas(event)
+  const name = hitTest(point.x, point.y)
+  sources.select(name)
+  if (name === null) {
+    return
+  }
+  const item = layout.value.find((candidate) => candidate.name === name)
+  if (item !== undefined && !item.locked && item.rotation === 0) {
+    begin(event, name, null, item)
+  }
+}
+
+function onHandleDown(event: PointerEvent, handle: HandleName): void {
+  const item = selectedItem.value
+  if (event.button !== 0 || item === undefined || !editable.value) {
+    return
+  }
+  event.stopPropagation()
+  begin(event, item.name, handle, item)
+}
+
+function onPointerMove(event: PointerEvent): void {
+  if (drag === null) {
+    const point = pointToCanvas(event)
+    const name = hitTest(point.x, point.y)
+    const item = layout.value.find((candidate) => candidate.name === name)
+    hovering.value = item !== undefined && !item.locked && item.rotation === 0
+    return
+  }
+  const scale = viewport.value.scale
+  const deltaX = (event.clientX - drag.startClientX) / scale
+  const deltaY = (event.clientY - drag.startClientY) / scale
+  if (drag.handle === null) {
+    const moved = {
+      ...drag.startRect,
+      x: drag.startRect.x + deltaX,
+      y: drag.startRect.y + deltaY
+    }
+    queue(
+      drag.name,
+      event.altKey ? moved : snapToCanvas(moved, canvasWidth.value, canvasHeight.value, scale)
+    )
+    return
+  }
+  queue(drag.name, resizeRect(drag.startRect, drag.handle, deltaX, deltaY, !event.shiftKey))
+}
+
+function onPointerUp(event: PointerEvent): void {
+  if (drag === null) {
+    return
+  }
+  drag = null
+  if (root.value?.hasPointerCapture(event.pointerId) === true) {
+    root.value.releasePointerCapture(event.pointerId)
+  }
+}
+
+function onLostCapture(): void {
+  drag = null
+}
+
+function onPointerLeave(): void {
+  hovering.value = false
+}
+
+onMounted(() => {
+  measure()
+  poll = setInterval(() => {
+    if (drag === null && !sending && pendingRect === null) {
+      void sources.refreshLayout()
+    }
+  }, 500)
+  observer = new ResizeObserver(measure)
+  if (root.value !== null) {
+    observer.observe(root.value)
+  }
+})
+
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  if (poll !== null) {
+    clearInterval(poll)
+  }
+})
+</script>
+
+<template>
+  <div
+    ref="root"
+    class="absolute inset-0 touch-none select-none"
+    :class="cursorClass"
+    @pointerdown="onPointerDown"
+    @pointermove="onPointerMove"
+    @pointerup="onPointerUp"
+    @pointercancel="onPointerUp"
+    @lostpointercapture="onLostCapture"
+    @pointerleave="onPointerLeave"
+  >
+    <div
+      v-if="box !== null"
+      class="pointer-events-none absolute"
+      :class="
+        lockedBox
+          ? 'border-2 border-dashed border-[#e5484d]'
+          : 'border-2 border-solid border-[#e5484d]'
+      "
+      :style="boxStyle"
+    />
+    <span
+      v-for="handle in handles"
+      :key="handle.name"
+      class="absolute h-2 w-2 rounded-[2px] bg-[#e5484d]"
+      :class="handleCursor[handle.name]"
+      :style="{ left: String(handle.x - 4) + 'px', top: String(handle.y - 4) + 'px' }"
+      @pointerdown="onHandleDown($event, handle.name)"
+    />
+  </div>
+</template>

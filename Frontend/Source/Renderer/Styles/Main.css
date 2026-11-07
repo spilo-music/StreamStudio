@@ -1,0 +1,118 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #app {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  body {
+    @apply select-none bg-surface-window font-sans text-[13px] text-content-primary antialiased;
+  }
+
+  .font-mono {
+    font-variant-numeric: tabular-nums;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-surface-hover;
+  }
+}
+
+@layer components {
+  .list-row {
+    @apply flex h-9 w-full items-center gap-2 rounded-md px-3 text-left transition-colors hover:bg-surface-hover;
+  }
+
+  .list-row-active {
+    @apply bg-primary/10 text-primary hover:bg-primary/15;
+  }
+}
+
+.p-button,
+.p-inputtext,
+.p-select,
+.p-inputnumber-input,
+.p-password-input {
+  border-width: 0 !important;
+}
+
+.p-inputtext:enabled:focus,
+.p-select.p-focus,
+.p-inputnumber-input:enabled:focus,
+.p-password-input:enabled:focus {
+  box-shadow: inset 0 0 0 1px var(--p-primary-400) !important;
+}
+
+.p-dialog.p-component {
+  border: 0;
+  box-shadow: 0 24px 64px rgb(0 0 0 / 0.6);
+}
+
+.p-dialog-header-actions .p-button.p-component {
+  border: 0;
+  border-radius: 6px;
+  box-shadow: none;
+  outline: 0;
+}
+
+.reduce-motion *,
+.reduce-motion *::before,
+.reduce-motion *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+.app-drag {
+  -webkit-app-region: drag;
+}
+
+.app-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+.p-slider .p-slider-handle {
+  transition: box-shadow 0.15s;
+}
+
+.p-slider .p-slider-handle:hover,
+.p-slider .p-slider-handle:active {
+  box-shadow: 0 0 0 6px rgb(83 252 24 / 0.2);
+}
+
+.p-slider .p-slider-handle {
+  background: #ffffff !important;
+}
+
+.p-slider .p-slider-handle::before {
+  background: #ffffff !important;
+  box-shadow: 0 1px 6px rgb(0 0 0 / 0.55) !important;
+}
+
+.p-select-option {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.p-contextmenu .context-danger .p-contextmenu-item-link,
+.p-contextmenu .context-danger .p-contextmenu-item-link * {
+  color: #ff4d6d;
+}
+
+.p-contextmenu {
+  min-width: 11rem;
+}

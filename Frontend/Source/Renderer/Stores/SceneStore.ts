@@ -1,0 +1,71 @@
+import { defineStore } from 'pinia'
+import type { SceneInfo } from '@Protocol/ProtocolTypes'
+import type { Unsubscribe } from '@Renderer/Services/IIpcClient'
+import { useUiStore } from './UiStore'
+
+interface SceneStoreState {
+  scenes: SceneInfo[]
+  subscriptions: Unsubscribe[]
+}
+
+export const useSceneStore = defineStore('scenes', {
+  state: (): SceneStoreState => ({
+    scenes: [],
+    subscriptions: []
+  }),
+  getters: {
+    activeScene: (state): SceneInfo | undefined => state.scenes.find((scene) => scene.isActive),
+    activeSceneName(): string | null {
+      return this.activeScene?.name ?? null
+    }
+  },
+  actions: {
+    initialize(): void {
+      if (this.subscriptions.length > 0) {
+        return
+      }
+      this.subscriptions.push(
+        this.services.ipcClient.onEvent('Scene.ListChanged', (change) => {
+          this.scenes = change.scenes
+        })
+      )
+    },
+    async refresh(): Promise<void> {
+      try {
+        this.scenes = (await this.services.ipcClient.request('Scene.List', {})).scenes
+      } catch (error) {
+        useUiStore().reportError(error)
+      }
+    },
+    async create(name: string): Promise<boolean> {
+      const created = await this.run(() =>
+        this.services.ipcClient.request('Scene.Create', { name })
+      )
+      if (created) {
+        await this.activate(name)
+      }
+      return created
+    },
+    async remove(name: string): Promise<boolean> {
+      return this.run(() => this.services.ipcClient.request('Scene.Remove', { name }))
+    },
+    async activate(name: string): Promise<boolean> {
+      return this.run(() => this.services.ipcClient.request('Scene.Activate', { name }))
+    },
+    async run(operation: () => Promise<unknown>): Promise<boolean> {
+      try {
+        await operation()
+        return true
+      } catch (error) {
+        useUiStore().reportError(error)
+        return false
+      }
+    },
+    dispose(): void {
+      for (const unsubscribe of this.subscriptions) {
+        unsubscribe()
+      }
+      this.subscriptions = []
+    }
+  }
+})

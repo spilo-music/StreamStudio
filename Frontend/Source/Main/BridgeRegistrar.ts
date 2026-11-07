@@ -1,0 +1,22 @@
+import { ipcMain } from 'electron'
+import { BridgeChannels } from '@Common/BridgeContract'
+import type { BackendEndpoint } from '@Common/BridgeContract'
+import type { BackendSupervisor } from './BackendSupervisor'
+import type { MainWindow } from './MainWindow'
+
+export class BridgeRegistrar {
+  public constructor(
+    private readonly endpoint: BackendEndpoint,
+    private readonly supervisor: BackendSupervisor,
+    private readonly window: MainWindow
+  ) {}
+
+  public register(): void {
+    ipcMain.handle(BridgeChannels.GetEndpoint, () => this.endpoint)
+    ipcMain.handle(BridgeChannels.GetStatus, () => this.supervisor.getStatus())
+    ipcMain.handle(BridgeChannels.PickFile, () => this.window.pickFile())
+    this.supervisor.onStatus((status) => {
+      this.window.send(BridgeChannels.StatusChanged, status)
+    })
+  }
+}

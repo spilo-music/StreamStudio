@@ -1,0 +1,21 @@
+{
+  "appId": "com.streamstudio.app",
+  "productName": "StreamStudio",
+  "npmRebuild": false,
+  "nodeGypRebuild": false,
+  "buildDependenciesFromSource": false,
+  "directories": {
+    "output": "Release"
+  },
+  "files": ["Dist/**/*", "package.json"],
+  "extraResources": [
+    {
+      "from": "Resources/Backend",
+      "to": "Backend",
+      "filter": ["**/*", "!**/*.pdb", "!**/*.ilk"]
+    }
+  ],
+  "win": {
+    "target": ["dir"]
+  }
+}

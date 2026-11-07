@@ -1,0 +1,117 @@
+import type { StreamProtocol } from '@Protocol/ProtocolTypes'
+
+export type PreviewScaling = 'Fit' | 'Fill'
+
+export type HotkeyAction = 'StartStreaming' | 'StopStreaming' | 'StartRecording' | 'StopRecording'
+
+export interface GeneralSettings {
+  language: string
+  confirmStopStreaming: boolean
+  confirmExit: boolean
+  showTrayIcon: boolean
+  checkForUpdates: boolean
+  animations: boolean
+}
+
+export interface StreamSettings {
+  protocol: StreamProtocol
+  url: string
+  key: string
+  bitrateKbps: number
+}
+
+export interface OutputSettings {
+  encoder: string
+  audioBitrateKbps: number
+  keyframeIntervalSeconds: number
+  recordingPath: string
+  recordingFormat: string
+  recordingQuality: string
+  reconnect: boolean
+  reconnectDelaySeconds: number
+  reconnectMaxRetries: number
+}
+
+export interface AudioSettings {
+  sampleRate: number
+  channels: string
+  devices: Record<string, string>
+}
+
+export interface VideoSettings {
+  baseResolution: string
+  outputResolution: string
+  downscaleFilter: string
+  fps: number
+  previewScaling: PreviewScaling
+}
+
+export interface AdvancedSettings {
+  processPriority: string
+  colorFormat: string
+  colorSpace: string
+  bindAddress: string
+  dynamicBitrate: boolean
+}
+
+export interface AppSettings {
+  general: GeneralSettings
+  stream: StreamSettings
+  output: OutputSettings
+  audio: AudioSettings
+  video: VideoSettings
+  hotkeys: Record<HotkeyAction, string>
+  advanced: AdvancedSettings
+}
+
+export const HotkeyLabels: Record<HotkeyAction, string> = {
+  StartStreaming: 'Start Streaming',
+  StopStreaming: 'Stop Streaming',
+  StartRecording: 'Start Recording',
+  StopRecording: 'Stop Recording'
+}
+
+export function createDefaultSettings(): AppSettings {
+  return {
+    general: {
+      language: 'English',
+      confirmStopStreaming: true,
+      confirmExit: false,
+      showTrayIcon: false,
+      checkForUpdates: false,
+      animations: true
+    },
+    stream: { protocol: 'Rtmp', url: 'rtmp://localhost/live', key: '', bitrateKbps: 6000 },
+    output: {
+      encoder: 'Software (x264)',
+      audioBitrateKbps: 160,
+      keyframeIntervalSeconds: 2,
+      recordingPath: 'Recording.mkv',
+      recordingFormat: 'mkv',
+      recordingQuality: 'Same as stream',
+      reconnect: true,
+      reconnectDelaySeconds: 2,
+      reconnectMaxRetries: 25
+    },
+    audio: {
+      sampleRate: 48000,
+      channels: 'Stereo',
+      devices: {}
+    },
+    video: {
+      baseResolution: '1920x1080',
+      outputResolution: '1920x1080',
+      downscaleFilter: 'Bicubic',
+      fps: 60,
+      previewScaling: 'Fill'
+    },
+    hotkeys: { StartStreaming: '', StopStreaming: '', StartRecording: '', StopRecording: '' },
+    advanced: {
+      processPriority: 'Normal',
+      colorFormat: 'NV12',
+      colorSpace: '709',
+      bindAddress: 'Default',
+      dynamicBitrate: false
+    }
+  }
+}
