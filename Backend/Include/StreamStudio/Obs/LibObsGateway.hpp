@@ -61,6 +61,9 @@ public:
     Result<Protocol::VideoConfigureResponse> ConfigureVideo(const VideoConfiguration& configuration) override;
     Result<PreviewSize> StartPreviewCapture(int width, int framesPerSecond, PreviewFrameHandler handler) override;
     void StopPreviewCapture() override;
+    bool SupportsSharedPreview() const override;
+    Result<SharedPreviewInfo> StartSharedPreview(unsigned long targetProcessId, SharedFrameHandler handler) override;
+    void StopSharedPreview() override;
 
 private:
     std::unique_ptr<Implementation> implementation_;

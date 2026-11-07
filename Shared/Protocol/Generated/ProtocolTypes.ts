@@ -11,7 +11,7 @@ export type StreamState = (typeof StreamStateValues)[number]
 export const StreamProtocolValues = ['Rtmp', 'Srt'] as const
 export type StreamProtocol = (typeof StreamProtocolValues)[number]
 
-export const PreviewModeValues = ['FrameStream', 'Unavailable'] as const
+export const PreviewModeValues = ['SharedTexture', 'FrameStream', 'Unavailable'] as const
 export type PreviewMode = (typeof PreviewModeValues)[number]
 
 export const AudioDeviceKindValues = ['Input', 'Output'] as const
@@ -353,7 +353,21 @@ export interface VideoConfigureRequest {
 export interface VideoConfigureResponse {
   canvasWidth: number
   canvasHeight: number
+  previewReset: boolean
 }
+
+export type PreviewStartSharedRequest = Record<string, never>
+
+export interface PreviewStartSharedResponse {
+  width: number
+  height: number
+  pixelFormat: string
+  handles: JsonValue
+}
+
+export type PreviewStopSharedRequest = Record<string, never>
+
+export type PreviewStopSharedResponse = Record<string, never>
 
 export interface CommandMap {
   'System.Ping': { request: SystemPingRequest; response: SystemPingResponse }
@@ -387,6 +401,8 @@ export interface CommandMap {
   'Source.SetOrder': { request: SourceSetOrderRequest; response: SourceSetOrderResponse }
   'Output.Configure': { request: OutputConfigureRequest; response: OutputConfigureResponse }
   'Video.Configure': { request: VideoConfigureRequest; response: VideoConfigureResponse }
+  'Preview.StartShared': { request: PreviewStartSharedRequest; response: PreviewStartSharedResponse }
+  'Preview.StopShared': { request: PreviewStopSharedRequest; response: PreviewStopSharedResponse }
 }
 
 export type CommandName = keyof CommandMap

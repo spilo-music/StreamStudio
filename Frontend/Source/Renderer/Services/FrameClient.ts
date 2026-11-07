@@ -14,11 +14,14 @@ export interface FrameClientOptions {
 
 const RawKind = 1
 const EncodedKind = 3
+const SignalKind = 4
+const SignalBytes = 10
 const RawHeaderBytes = 9
 const EncodedHeaderBytes = 10
 
 export class FrameClient implements IFrameClient {
   private socket: ISocket | null = null
+  private generation = 0
   private wanted = false
   private reconnectAttempt = 0
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
@@ -46,6 +49,7 @@ export class FrameClient implements IFrameClient {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null
     }
+    this.generation += 1
     const socket = this.socket
     this.socket = null
     socket?.close()
@@ -72,6 +76,7 @@ export class FrameClient implements IFrameClient {
       return
     }
     const socket = this.createSocket(url)
+    const generation = ++this.generation
     this.socket = socket
     socket.onopen = () => {
       this.reconnectAttempt = 0
@@ -86,7 +91,7 @@ export class FrameClient implements IFrameClient {
       socket.close()
     }
     socket.onclose = () => {
-      if (this.socket !== socket) {
+      if (this.generation !== generation) {
         return
       }
       this.socket = null
@@ -125,6 +130,8 @@ export class FrameClient implements IFrameClient {
       this.handleRaw(buffer)
     } else if (kind === EncodedKind) {
       this.handleEncoded(buffer)
+    } else if (kind === SignalKind && buffer.byteLength >= SignalBytes) {
+      this.emit({ kind: 'signal', index: new Uint8Array(buffer, 1, 1)[0] ?? 0 })
     }
   }
 

@@ -94,7 +94,7 @@ int Application::Run() {
     OutputSettingsService outputSettings(gateway, stream);
     FrameServer frameServer(configuration_.framePort, configuration_.authToken, logger_);
     FrameBroadcaster frames(frameServer);
-    FrameStreamPreviewService preview(gateway, frames, logger_);
+    FrameStreamPreviewService preview(gateway, frames, logger_, configuration_.parentProcessId);
     WindowsSystemStatsSampler sampler;
     StatsCollector collector(gateway, stream, recording, sampler);
 

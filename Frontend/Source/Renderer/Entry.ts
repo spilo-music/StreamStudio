@@ -1,7 +1,7 @@
 import '@fontsource-variable/inter'
 import { createPinia } from 'pinia'
 import PrimeVue from 'primevue/config'
-import { createApp } from 'vue'
+import { createApp, markRaw } from 'vue'
 import App from './App.vue'
 import { MotionService } from './Services/MotionService'
 import { ServiceContainer } from './Services/ServiceContainer'
@@ -12,7 +12,7 @@ import './Styles/Main.css'
 
 const services = ServiceContainer.create(window.desktop)
 const pinia = createPinia()
-pinia.use(() => ({ services }))
+pinia.use(() => ({ services: markRaw(services) }))
 
 const motion = new MotionService(
   () => useSettingsStore(pinia).current.general.animations,

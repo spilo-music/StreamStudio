@@ -27,6 +27,7 @@ public:
 private:
     void PublishRaw(const PreviewFrame& frame);
     void PublishEncoded(const PreviewFrame& frame);
+    void PublishSignal(const PreviewFrame& frame);
     void Run(std::stop_token stopToken);
 
     IBinaryBroadcaster& broadcaster_;
@@ -34,6 +35,8 @@ private:
     std::condition_variable_any wake_;
     std::string pendingRaw_;
     bool hasRaw_{false};
+    std::string pendingSignal_;
+    bool hasSignal_{false};
     std::deque<std::string> encoded_;
     bool waitingForKeyframe_{true};
     std::jthread worker_;

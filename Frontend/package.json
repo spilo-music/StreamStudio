@@ -32,7 +32,7 @@
     "@types/node": "^24.0.0",
     "@vitejs/plugin-vue": "^6.0.1",
     "autoprefixer": "^10.4.21",
-    "electron": "^39.0.0",
+    "electron": "^45.2.3",
     "electron-builder": "^26.0.12",
     "eslint": "^9.33.0",
     "eslint-config-prettier": "^10.1.8",

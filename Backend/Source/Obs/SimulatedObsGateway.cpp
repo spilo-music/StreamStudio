@@ -217,7 +217,7 @@ Result<Protocol::VideoConfigureResponse> SimulatedObsGateway::ConfigureVideo(con
         return Fail(Protocol::ErrorCode::InvalidState, "stop streaming and recording before changing the video settings");
     }
     videoConfiguration_ = configuration;
-    return Protocol::VideoConfigureResponse{configuration.baseWidth, configuration.baseHeight};
+    return Protocol::VideoConfigureResponse{configuration.baseWidth, configuration.baseHeight, false};
 }
 
 Status SimulatedObsGateway::StartStream(const StreamTarget& target) {

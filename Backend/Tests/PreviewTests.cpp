@@ -272,3 +272,39 @@ TEST(PreviewTests, CommandsStartAndStopThePreview) {
     EXPECT_FALSE(rejected["ok"].get<bool>());
     EXPECT_EQ(rejected["error"]["code"], "InvalidPayload");
 }
+
+TEST(PreviewTests, BroadcasterEncodesSharedFrameSignals) {
+    RecordingBroadcaster broadcaster;
+    FrameBroadcaster frames(broadcaster);
+    PreviewFrame signal;
+    signal.kind = PreviewFrameKind::SharedSignal;
+    signal.width = 3;
+    signal.timestampUs = 0x0102030405;
+    frames.Publish(signal);
+
+    ASSERT_TRUE(WaitFor([&broadcaster] { return broadcaster.Count() >= 1; }));
+    const std::string message = broadcaster.At(0);
+    ASSERT_EQ(message.size(), 10u);
+    EXPECT_EQ(static_cast<unsigned char>(message[0]), 4);
+    EXPECT_EQ(static_cast<unsigned char>(message[1]), 3);
+    EXPECT_EQ(static_cast<unsigned char>(message[2]), 0x05);
+    EXPECT_EQ(static_cast<unsigned char>(message[6]), 0x01);
+}
+
+TEST(PreviewTests, SharedPreviewIsUnavailableWithoutAGpuGateway) {
+    SimulatedObsGateway gateway;
+    ASSERT_TRUE(gateway.Initialize(ObsSettings{}).has_value());
+    CountingSink sink;
+    auto logger = MakeSilentLogger();
+    FrameStreamPreviewService preview(gateway, sink, logger, 1234);
+    EXPECT_EQ(preview.Mode(), Protocol::PreviewMode::FrameStream);
+    const auto started = preview.StartShared();
+    ASSERT_FALSE(started.has_value());
+    EXPECT_EQ(started.error().code, Protocol::ErrorCode::InvalidState);
+    EXPECT_FALSE(preview.IsActive());
+
+    CommandDispatcher dispatcher;
+    ASSERT_TRUE(dispatcher.Register(std::make_unique<PreviewCommandHandler>(preview)).has_value());
+    EXPECT_FALSE(Send(dispatcher, "Preview.StartShared", json::object())["ok"].get<bool>());
+    EXPECT_TRUE(Send(dispatcher, "Preview.StopShared", json::object())["ok"].get<bool>());
+}

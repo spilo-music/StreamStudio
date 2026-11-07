@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
+import { reactive } from 'vue'
 import { IpcRequestError } from '../Source/Renderer/Services/IIpcClient'
 import { IpcClient } from '../Source/Renderer/Services/IpcClient'
 import type { ISocket } from '../Source/Renderer/Services/ISocket'
@@ -125,5 +126,29 @@ describe('IpcClient', () => {
     const pending = client.request('System.Ping', {}).catch((reason: unknown) => reason)
     socket.close()
     expect(((await pending) as IpcRequestError).code).toBe('Disconnected')
+  })
+})
+
+describe('IpcClient behind a reactive proxy', () => {
+  test('still reconnects after the first connection attempt fails', async () => {
+    const sockets: FakeSocket[] = []
+    const client = reactive(
+      new IpcClient(
+        () => Promise.resolve('ws://test'),
+        () => {
+          const socket = new FakeSocket()
+          sockets.push(socket)
+          return socket
+        },
+        { requestTimeoutMs: 50, reconnectInitialDelayMs: 10, reconnectMaxDelayMs: 20 }
+      )
+    )
+    client.connect()
+    await wait(0)
+    sockets[0]?.onerror?.()
+    await wait(60)
+    expect(sockets.length).toBeGreaterThan(1)
+    sockets[sockets.length - 1]?.onopen?.()
+    expect(client.state).toBe('Connected')
   })
 })

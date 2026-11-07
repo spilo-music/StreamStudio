@@ -27,6 +27,7 @@ type EventHandler = (payload: unknown) => void
 
 export class IpcClient implements IIpcClient {
   private socket: ISocket | null = null
+  private generation = 0
   private currentState: ConnectionState = 'Disconnected'
   private wanted = false
   private reconnectAttempt = 0
@@ -59,6 +60,7 @@ export class IpcClient implements IIpcClient {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null
     }
+    this.generation += 1
     this.socket?.close()
     this.socket = null
     this.failAllPending(new IpcRequestError('Disconnected', 'Client disconnected'))
@@ -128,6 +130,7 @@ export class IpcClient implements IIpcClient {
       return
     }
     const socket = this.createSocket(url)
+    const generation = ++this.generation
     this.socket = socket
     socket.onopen = () => {
       this.reconnectAttempt = 0
@@ -140,7 +143,7 @@ export class IpcClient implements IIpcClient {
       socket.close()
     }
     socket.onclose = () => {
-      if (this.socket !== socket) {
+      if (this.generation !== generation) {
         return
       }
       this.socket = null

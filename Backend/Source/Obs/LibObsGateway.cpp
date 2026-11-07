@@ -250,6 +250,7 @@ struct LibObsGateway::Implementation {
     OutputPtr previewOutput;
     EncoderPtr previewEncoder;
     StreamStopHandler stopHandler;
+    SharedTexturePreview sharedPreview;
     StreamReconnectHandler reconnectHandler;
     bool stopRequested{false};
     OutputConfiguration outputConfiguration;
@@ -659,6 +660,7 @@ void LibObsGateway::Shutdown() {
         }
     }
     StopPreviewCapture();
+    implementation_->sharedPreview.Stop();
     std::lock_guard lock(implementation_->mutex);
     implementation_->Reset(implementation_->stream);
     implementation_->Reset(implementation_->recording);
@@ -1534,19 +1536,30 @@ Status LibObsGateway::ConfigureOutput(const OutputConfiguration& configuration) 
 }
 
 Result<Protocol::VideoConfigureResponse> LibObsGateway::ConfigureVideo(const VideoConfiguration& configuration) {
+    {
+        std::lock_guard lock(implementation_->mutex);
+        if ((implementation_->stream.output && obs_output_active(implementation_->stream.output.get())) ||
+            (implementation_->recording.output && obs_output_active(implementation_->recording.output.get()))) {
+            return Fail(Protocol::ErrorCode::InvalidState,
+                        "stop streaming and recording before changing the video settings");
+        }
+    }
+    obs_video_info current{};
+    obs_get_video_info(&current);
+    const bool unchanged = current.base_width == static_cast<std::uint32_t>(configuration.baseWidth) &&
+                           current.base_height == static_cast<std::uint32_t>(configuration.baseHeight) &&
+                           current.fps_num == static_cast<std::uint32_t>(configuration.fps);
+    if (unchanged) {
+        {
+            std::lock_guard lock(implementation_->mutex);
+            implementation_->videoConfiguration = configuration;
+        }
+        return Protocol::VideoConfigureResponse{current.base_width, current.base_height, false};
+    }
+
     PreviewFrameHandler handler;
     int previewWidth = 0;
     int previewFps = 0;
-    {
-        std::lock_guard lock(implementation_->mutex);
-        if (implementation_->stream.output || implementation_->recording.output) {
-            if ((implementation_->stream.output && obs_output_active(implementation_->stream.output.get())) ||
-                (implementation_->recording.output && obs_output_active(implementation_->recording.output.get()))) {
-                return Fail(Protocol::ErrorCode::InvalidState,
-                            "stop streaming and recording before changing the video settings");
-            }
-        }
-    }
     {
         std::lock_guard lock(implementation_->previewMutex);
         if (implementation_->previewRunning) {
@@ -1558,26 +1571,21 @@ Result<Protocol::VideoConfigureResponse> LibObsGateway::ConfigureVideo(const Vid
     if (handler) {
         StopPreviewCapture();
     }
-    obs_video_info current{};
-    obs_get_video_info(&current);
-    const bool unchanged = current.base_width == static_cast<std::uint32_t>(configuration.baseWidth) &&
-                           current.base_height == static_cast<std::uint32_t>(configuration.baseHeight) &&
-                           current.fps_num == static_cast<std::uint32_t>(configuration.fps);
+    const bool sharedWasActive = implementation_->sharedPreview.IsActive();
+    implementation_->sharedPreview.Stop();
+
+    obs_video_info info = current;
+    info.fps_num = static_cast<std::uint32_t>(configuration.fps);
+    info.fps_den = 1;
+    info.base_width = static_cast<std::uint32_t>(configuration.baseWidth);
+    info.base_height = static_cast<std::uint32_t>(configuration.baseHeight);
+    info.output_width = info.base_width;
+    info.output_height = info.base_height;
+    info.scale_type = ToObsScale(configuration.downscaleFilter);
     Status result;
-    if (!unchanged) {
-        obs_video_info info = current;
-        info.fps_num = static_cast<std::uint32_t>(configuration.fps);
-        info.fps_den = 1;
-        info.base_width = static_cast<std::uint32_t>(configuration.baseWidth);
-        info.base_height = static_cast<std::uint32_t>(configuration.baseHeight);
-        info.output_width = info.base_width;
-        info.output_height = info.base_height;
-        info.scale_type = ToObsScale(configuration.downscaleFilter);
-        if (obs_reset_video(&info) != OBS_VIDEO_SUCCESS) {
-            result = Fail(Protocol::ErrorCode::ObsFailure, "the video settings could not be applied");
-        }
-    }
-    if (result) {
+    if (obs_reset_video(&info) != OBS_VIDEO_SUCCESS) {
+        result = Fail(Protocol::ErrorCode::ObsFailure, "the video settings could not be applied");
+    } else {
         std::lock_guard lock(implementation_->mutex);
         implementation_->videoConfiguration = configuration;
     }
@@ -1589,7 +1597,7 @@ Result<Protocol::VideoConfigureResponse> LibObsGateway::ConfigureVideo(const Vid
     }
     obs_video_info applied{};
     obs_get_video_info(&applied);
-    return Protocol::VideoConfigureResponse{applied.base_width, applied.base_height};
+    return Protocol::VideoConfigureResponse{applied.base_width, applied.base_height, sharedWasActive};
 }
 
 Result<PreviewSize> LibObsGateway::StartPreviewCapture(int width, int framesPerSecond, PreviewFrameHandler handler) {
@@ -1630,6 +1638,18 @@ Result<PreviewSize> LibObsGateway::StartPreviewCapture(int width, int framesPerS
     scale.colorspace = VIDEO_CS_709;
     obs_add_raw_video_callback(&scale, &HandlePreviewFrame, implementation_.get());
     return PreviewSize{width, height};
+}
+
+bool LibObsGateway::SupportsSharedPreview() const {
+    return true;
+}
+
+Result<SharedPreviewInfo> LibObsGateway::StartSharedPreview(unsigned long targetProcessId, SharedFrameHandler handler) {
+    return implementation_->sharedPreview.Start(targetProcessId, std::move(handler));
+}
+
+void LibObsGateway::StopSharedPreview() {
+    implementation_->sharedPreview.Stop();
 }
 
 void LibObsGateway::StopPreviewCapture() {

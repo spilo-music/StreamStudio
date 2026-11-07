@@ -3,6 +3,7 @@ import { BridgeChannels } from '@Common/BridgeContract'
 import type { BackendEndpoint } from '@Common/BridgeContract'
 import type { BackendSupervisor } from './BackendSupervisor'
 import type { MainWindow } from './MainWindow'
+import { PreviewSurfaceHost } from './PreviewSurfaceHost'
 
 export class BridgeRegistrar {
   public constructor(
@@ -11,7 +12,10 @@ export class BridgeRegistrar {
     private readonly window: MainWindow
   ) {}
 
+  private readonly previewSurfaces = new PreviewSurfaceHost()
+
   public register(): void {
+    this.previewSurfaces.register()
     ipcMain.handle(BridgeChannels.GetEndpoint, () => this.endpoint)
     ipcMain.handle(BridgeChannels.GetStatus, () => this.supervisor.getStatus())
     ipcMain.handle(BridgeChannels.PickFile, () => this.window.pickFile())

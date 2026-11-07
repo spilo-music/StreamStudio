@@ -9,6 +9,8 @@ namespace {
 
 constexpr char RawKind = 1;
 constexpr char EncodedKind = 3;
+constexpr char SignalKind = 4;
+constexpr std::size_t SignalSize = 10;
 constexpr std::size_t RawHeaderSize = 9;
 constexpr std::size_t EncodedHeaderSize = 10;
 
@@ -43,6 +45,10 @@ void FrameBroadcaster::Stop() {
 }
 
 void FrameBroadcaster::Publish(const PreviewFrame& frame) {
+    if (frame.kind == PreviewFrameKind::SharedSignal) {
+        PublishSignal(frame);
+        return;
+    }
     if (frame.data == nullptr) {
         return;
     }
@@ -72,6 +78,19 @@ void FrameBroadcaster::PublishRaw(const PreviewFrame& frame) {
         std::lock_guard lock(mutex_);
         pendingRaw_ = std::move(message);
         hasRaw_ = true;
+    }
+    wake_.notify_one();
+}
+
+void FrameBroadcaster::PublishSignal(const PreviewFrame& frame) {
+    std::string message(SignalSize, '\0');
+    message[0] = SignalKind;
+    message[1] = static_cast<char>(frame.width);
+    WriteUint64(message.data() + 2, static_cast<std::uint64_t>(frame.timestampUs));
+    {
+        std::lock_guard lock(mutex_);
+        pendingSignal_ = std::move(message);
+        hasSignal_ = true;
     }
     wake_.notify_one();
 }
@@ -109,12 +128,15 @@ void FrameBroadcaster::Run(std::stop_token stopToken) {
         std::string message;
         {
             std::unique_lock lock(mutex_);
-            if (!wake_.wait(lock, stopToken, [this] { return hasRaw_ || !encoded_.empty(); })) {
+            if (!wake_.wait(lock, stopToken, [this] { return hasRaw_ || hasSignal_ || !encoded_.empty(); })) {
                 return;
             }
             if (!encoded_.empty()) {
                 message = std::move(encoded_.front());
                 encoded_.pop_front();
+            } else if (hasSignal_) {
+                message = std::move(pendingSignal_);
+                hasSignal_ = false;
             } else {
                 message = std::move(pendingRaw_);
                 hasRaw_ = false;

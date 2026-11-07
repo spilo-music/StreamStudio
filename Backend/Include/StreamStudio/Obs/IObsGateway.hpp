@@ -10,6 +10,7 @@
 
 #include "StreamStudio/Core/Configuration.hpp"
 #include "StreamStudio/Core/Error.hpp"
+#include "StreamStudio/Obs/SharedTexturePreview.hpp"
 
 namespace StreamStudio {
 
@@ -33,7 +34,7 @@ struct StreamStopEvent {
     bool retriesExhausted{false};
 };
 
-enum class PreviewFrameKind { RawRgba, H264 };
+enum class PreviewFrameKind { RawRgba, H264, SharedSignal };
 
 struct PreviewFrame {
     PreviewFrameKind kind{PreviewFrameKind::RawRgba};
@@ -131,6 +132,14 @@ public:
 
     virtual Result<PreviewSize> StartPreviewCapture(int width, int framesPerSecond, PreviewFrameHandler handler) = 0;
     virtual void StopPreviewCapture() = 0;
+
+    virtual bool SupportsSharedPreview() const {
+        return false;
+    }
+    virtual Result<SharedPreviewInfo> StartSharedPreview(unsigned long, SharedFrameHandler) {
+        return Fail(Protocol::ErrorCode::InvalidState, "the shared texture preview is not available");
+    }
+    virtual void StopSharedPreview() {}
 };
 
 }

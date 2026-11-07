@@ -14,7 +14,12 @@ export interface VideoPreviewFrame {
   frame: VideoFrame
 }
 
-export type PreviewFrameData = RawPreviewFrame | VideoPreviewFrame
+export interface SignalPreviewFrame {
+  kind: 'signal'
+  index: number
+}
+
+export type PreviewFrameData = RawPreviewFrame | VideoPreviewFrame | SignalPreviewFrame
 
 export interface IVideoDecoder {
   decode(data: Uint8Array, keyframe: boolean, timestampUs: number): void

@@ -191,12 +191,15 @@ inline void from_json(const nlohmann::json& source, StreamProtocol& value) {
 }
 
 enum class PreviewMode {
+    SharedTexture,
     FrameStream,
     Unavailable
 };
 
 inline std::string_view ToString(PreviewMode value) {
     switch (value) {
+    case PreviewMode::SharedTexture:
+        return "SharedTexture";
     case PreviewMode::FrameStream:
         return "FrameStream";
     case PreviewMode::Unavailable:
@@ -206,6 +209,9 @@ inline std::string_view ToString(PreviewMode value) {
 }
 
 inline std::optional<PreviewMode> ParsePreviewMode(std::string_view text) {
+    if (text == "SharedTexture") {
+        return PreviewMode::SharedTexture;
+    }
     if (text == "FrameStream") {
         return PreviewMode::FrameStream;
     }
@@ -1701,18 +1707,83 @@ inline void from_json(const nlohmann::json& source, VideoConfigureRequest& value
 struct VideoConfigureResponse {
     std::int64_t canvasWidth{};
     std::int64_t canvasHeight{};
+    bool previewReset{};
 };
 
 inline void to_json(nlohmann::json& target, const VideoConfigureResponse& value) {
     target = nlohmann::json{
         {"canvasWidth", value.canvasWidth},
-        {"canvasHeight", value.canvasHeight}
+        {"canvasHeight", value.canvasHeight},
+        {"previewReset", value.previewReset}
     };
 }
 
 inline void from_json(const nlohmann::json& source, VideoConfigureResponse& value) {
     source.at("canvasWidth").get_to(value.canvasWidth);
     source.at("canvasHeight").get_to(value.canvasHeight);
+    source.at("previewReset").get_to(value.previewReset);
+}
+
+struct PreviewStartSharedRequest {
+};
+
+inline void to_json(nlohmann::json& target, const PreviewStartSharedRequest& value) {
+    (void)value;
+    target = nlohmann::json::object();
+}
+
+inline void from_json(const nlohmann::json& source, PreviewStartSharedRequest& value) {
+    (void)source;
+    (void)value;
+}
+
+struct PreviewStartSharedResponse {
+    std::int64_t width{};
+    std::int64_t height{};
+    std::string pixelFormat{};
+    nlohmann::json handles{};
+};
+
+inline void to_json(nlohmann::json& target, const PreviewStartSharedResponse& value) {
+    target = nlohmann::json{
+        {"width", value.width},
+        {"height", value.height},
+        {"pixelFormat", value.pixelFormat},
+        {"handles", value.handles}
+    };
+}
+
+inline void from_json(const nlohmann::json& source, PreviewStartSharedResponse& value) {
+    source.at("width").get_to(value.width);
+    source.at("height").get_to(value.height);
+    source.at("pixelFormat").get_to(value.pixelFormat);
+    source.at("handles").get_to(value.handles);
+}
+
+struct PreviewStopSharedRequest {
+};
+
+inline void to_json(nlohmann::json& target, const PreviewStopSharedRequest& value) {
+    (void)value;
+    target = nlohmann::json::object();
+}
+
+inline void from_json(const nlohmann::json& source, PreviewStopSharedRequest& value) {
+    (void)source;
+    (void)value;
+}
+
+struct PreviewStopSharedResponse {
+};
+
+inline void to_json(nlohmann::json& target, const PreviewStopSharedResponse& value) {
+    (void)value;
+    target = nlohmann::json::object();
+}
+
+inline void from_json(const nlohmann::json& source, PreviewStopSharedResponse& value) {
+    (void)source;
+    (void)value;
 }
 
 namespace CommandNames {
@@ -1747,6 +1818,8 @@ inline constexpr std::string_view AudioSetMonitoring = "Audio.SetMonitoring";
 inline constexpr std::string_view SourceSetOrder = "Source.SetOrder";
 inline constexpr std::string_view OutputConfigure = "Output.Configure";
 inline constexpr std::string_view VideoConfigure = "Video.Configure";
+inline constexpr std::string_view PreviewStartShared = "Preview.StartShared";
+inline constexpr std::string_view PreviewStopShared = "Preview.StopShared";
 }
 
 namespace EventNames {

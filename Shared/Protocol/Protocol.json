@@ -25,6 +25,7 @@
       "Srt"
     ],
     "PreviewMode": [
+      "SharedTexture",
       "FrameStream",
       "Unavailable"
     ],
@@ -362,8 +363,22 @@
       },
       "response": {
         "canvasWidth": "int",
-        "canvasHeight": "int"
+        "canvasHeight": "int",
+        "previewReset": "bool"
       }
+    },
+    "Preview.StartShared": {
+      "request": {},
+      "response": {
+        "width": "int",
+        "height": "int",
+        "pixelFormat": "string",
+        "handles": "json"
+      }
+    },
+    "Preview.StopShared": {
+      "request": {},
+      "response": {}
     }
   },
   "events": {

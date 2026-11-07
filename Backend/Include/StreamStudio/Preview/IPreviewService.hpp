@@ -13,6 +13,8 @@ public:
     virtual bool IsActive() const = 0;
     virtual Result<PreviewSize> Start(int width, int framesPerSecond) = 0;
     virtual void Stop() = 0;
+    virtual Result<Protocol::PreviewStartSharedResponse> StartShared() = 0;
+    virtual void StopShared() = 0;
 };
 
 }

@@ -8,7 +8,8 @@ PreviewCommandHandler::PreviewCommandHandler(IPreviewService& preview) : preview
 
 std::vector<std::string_view> PreviewCommandHandler::Commands() const {
     return {Protocol::CommandNames::PreviewGetInfo, Protocol::CommandNames::PreviewStart,
-            Protocol::CommandNames::PreviewStop};
+            Protocol::CommandNames::PreviewStop, Protocol::CommandNames::PreviewStartShared,
+            Protocol::CommandNames::PreviewStopShared};
 }
 
 Result<nlohmann::json> PreviewCommandHandler::Handle(std::string_view command, const nlohmann::json& payload) {
@@ -18,6 +19,17 @@ Result<nlohmann::json> PreviewCommandHandler::Handle(std::string_view command, c
     if (command == Protocol::CommandNames::PreviewStop) {
         preview_.Stop();
         return Empty();
+    }
+    if (command == Protocol::CommandNames::PreviewStopShared) {
+        preview_.StopShared();
+        return Empty();
+    }
+    if (command == Protocol::CommandNames::PreviewStartShared) {
+        auto started = preview_.StartShared();
+        if (!started) {
+            return std::unexpected(started.error());
+        }
+        return nlohmann::json(*started);
     }
     const auto request = ProtocolCodec::ParsePayload<Protocol::PreviewStartRequest>(payload);
     if (!request) {

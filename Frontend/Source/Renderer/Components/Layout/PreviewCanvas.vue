@@ -8,6 +8,7 @@ import PreviewOverlay from '@Renderer/Components/Layout/PreviewOverlay.vue'
 import type { PreviewMode } from '@Protocol/ProtocolTypes'
 import type { PreviewFrameData, Unsubscribe } from '@Renderer/Services/IFrameClient'
 import { useConnectionStore } from '@Renderer/Stores/ConnectionStore'
+import { useOutputStore } from '@Renderer/Stores/OutputStore'
 import { useSettingsStore } from '@Renderer/Stores/SettingsStore'
 import { useSourceStore } from '@Renderer/Stores/SourceStore'
 import { useUiStore } from '@Renderer/Stores/UiStore'
@@ -20,6 +21,7 @@ const connection = useConnectionStore()
 const settings = useSettingsStore()
 const ui = useUiStore()
 const sourceStore = useSourceStore()
+const output = useOutputStore()
 const { isOnline } = storeToRefs(connection)
 
 const root = ref<HTMLDivElement | null>(null)
@@ -31,6 +33,9 @@ let animation = 0
 let unsubscribe: Unsubscribe | null = null
 let requestedWidth = 0
 let paused = false
+let usingShared = false
+let starting = false
+let restartWanted = false
 let resizeTimer: ReturnType<typeof setTimeout> | null = null
 let hiddenTimer: ReturnType<typeof setTimeout> | null = null
 let observer: ResizeObserver | null = null
@@ -81,6 +86,15 @@ function draw(): void {
     release(frame)
     return
   }
+  if (frame.kind === 'signal') {
+    const ratio = window.devicePixelRatio
+    const width = Math.max(2, Math.round(sourceStore.canvasWidth * viewport.value.scale * ratio))
+    const height = Math.max(2, Math.round(sourceStore.canvasHeight * viewport.value.scale * ratio))
+    if (window.desktop.drawPreviewSurface(frame.index, width, height)) {
+      hasFrame.value = true
+    }
+    return
+  }
   if (element.width !== frame.width || element.height !== frame.height) {
     element.width = frame.width
     element.height = frame.height
@@ -107,19 +121,62 @@ function wantedWidth(): number {
   return chooseCaptureWidth(sourceStore.canvasWidth * viewport.value.scale, window.devicePixelRatio)
 }
 
+async function startShared(): Promise<boolean> {
+  const { ipcClient, frameClient } = connection.services
+  try {
+    const info = await ipcClient.request('Preview.StartShared', {})
+    await window.desktop.importPreviewSurface({
+      width: info.width,
+      height: info.height,
+      pixelFormat: info.pixelFormat,
+      handles: info.handles as number[]
+    })
+    usingShared = true
+    frameClient.connect()
+    return true
+  } catch (error) {
+    console.warn('Shared preview unavailable:', error)
+    usingShared = false
+    await window.desktop.releasePreviewSurface().catch(() => undefined)
+    await ipcClient.request('Preview.StopShared', {}).catch(() => undefined)
+    return false
+  }
+}
+
+async function restartShared(): Promise<void> {
+  if (!usingShared) {
+    return
+  }
+  await window.desktop.releasePreviewSurface().catch(() => undefined)
+  usingShared = false
+  connection.services.frameClient.disconnect()
+  hasFrame.value = false
+  await start()
+}
+
 async function start(): Promise<void> {
   const { ipcClient, frameClient } = connection.services
+  starting = true
   try {
     mode.value = (await ipcClient.request('Preview.GetInfo', {})).mode
     if (mode.value === 'Unavailable') {
       return
     }
     unsubscribe ??= frameClient.onFrame(receive)
+    if (mode.value === 'SharedTexture' && (await startShared())) {
+      return
+    }
     frameClient.connect()
     requestedWidth = wantedWidth()
     await ipcClient.request('Preview.Start', { width: requestedWidth, fps: FramesPerSecond })
   } catch (error) {
     ui.reportError(error)
+  } finally {
+    starting = false
+    if (restartWanted) {
+      restartWanted = false
+      void restartShared()
+    }
   }
 }
 
@@ -134,6 +191,16 @@ function detach(): void {
 
 function stop(): void {
   detach()
+  if (usingShared) {
+    usingShared = false
+    void window.desktop.releasePreviewSurface().then(() => {
+      if (isOnline.value) {
+        return connection.services.ipcClient.request('Preview.StopShared', {})
+      }
+      return undefined
+    })
+    return
+  }
   if (isOnline.value) {
     void connection.services.ipcClient.request('Preview.Stop', {}).catch(() => undefined)
   }
@@ -143,6 +210,7 @@ async function resizeStream(): Promise<void> {
   if (
     !isOnline.value ||
     paused ||
+    usingShared ||
     mode.value !== 'FrameStream' ||
     wantedWidth() === requestedWidth
   ) {
@@ -200,6 +268,20 @@ function handleVisibility(): void {
   }
 }
 
+watch(
+  () => output.previewEpoch,
+  () => {
+    if (paused || !isOnline.value) {
+      return
+    }
+    if (starting) {
+      restartWanted = true
+      return
+    }
+    void restartShared()
+  }
+)
+
 watch(isOnline, (online) => {
   if (online) {
     void start()
@@ -239,7 +321,7 @@ onBeforeUnmount(() => {
 <template>
   <div ref="root" class="relative mx-1.5 min-h-0 flex-1 bg-surface-preview">
     <div class="absolute inset-0 overflow-hidden">
-      <canvas ref="canvas" class="absolute" :style="canvasStyle" />
+      <canvas id="preview-canvas" ref="canvas" class="absolute" :style="canvasStyle" />
     </div>
     <PreviewOverlay v-if="hasFrame" :fit="fit" />
     <div

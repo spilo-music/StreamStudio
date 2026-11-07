@@ -16,6 +16,7 @@ interface OutputStoreState {
   recordingBusy: boolean
   streamBusy: boolean
   appliedVideo: string
+  previewEpoch: number
   subscriptions: Unsubscribe[]
 }
 
@@ -26,6 +27,7 @@ export const useOutputStore = defineStore('output', {
     recordingBusy: false,
     streamBusy: false,
     appliedVideo: '',
+    previewEpoch: 0,
     subscriptions: []
   }),
   getters: {
@@ -55,8 +57,11 @@ export const useOutputStore = defineStore('output', {
         const video = buildVideoConfigure(settings)
         const key = JSON.stringify(video)
         if (key !== this.appliedVideo) {
-          await ipcClient.request('Video.Configure', video, { timeoutMs: 30000 })
+          const applied = await ipcClient.request('Video.Configure', video, { timeoutMs: 30000 })
           this.appliedVideo = key
+          if (applied.previewReset) {
+            this.previewEpoch += 1
+          }
         }
         return true
       } catch (error) {
