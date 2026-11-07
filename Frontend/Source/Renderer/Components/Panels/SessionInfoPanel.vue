@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import { Activity } from 'lucide-vue-next'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import WidgetCard from '@Renderer/Components/Common/WidgetCard.vue'
 import { useMotion } from '@Renderer/Services/UseMotion'
 import { useConnectionStore } from '@Renderer/Stores/ConnectionStore'
 import { useOutputStore } from '@Renderer/Stores/OutputStore'
@@ -53,26 +51,16 @@ const cells = computed(() => {
 </script>
 
 <template>
-  <WidgetCard title="Session" :icon="Activity">
-    <template #actions>
-      <span
-        ref="badgeElement"
-        class="rounded-md px-2 py-0.5 text-2xs font-bold tracking-wide"
-        :class="badge.classes"
-        >{{ badge.label }}</span
-      >
-    </template>
-    <div class="grid grid-cols-5 gap-1.5 px-3 pb-3">
-      <div
-        v-for="cell in cells"
-        :key="cell.label"
-        class="flex flex-col gap-1 rounded-md bg-surface-raised px-3 py-3"
-      >
-        <span class="whitespace-nowrap text-[15px] font-semibold tabular-nums">{{
-          cell.value
-        }}</span>
-        <span class="text-2xs text-content-muted">{{ cell.label }}</span>
-      </div>
+  <div class="flex min-w-0 flex-1 items-center gap-5 overflow-hidden px-2">
+    <span
+      ref="badgeElement"
+      class="shrink-0 rounded-md px-2 py-0.5 text-2xs font-bold tracking-wide"
+      :class="badge.classes"
+      >{{ badge.label }}</span
+    >
+    <div v-for="cell in cells" :key="cell.label" class="flex shrink-0 items-baseline gap-1.5">
+      <span class="text-2xs text-content-muted">{{ cell.label }}</span>
+      <span class="whitespace-nowrap text-[13px] font-semibold tabular-nums">{{ cell.value }}</span>
     </div>
-  </WidgetCard>
+  </div>
 </template>

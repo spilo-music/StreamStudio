@@ -11,7 +11,6 @@ import TopBar from '@Renderer/Components/Layout/TopBar.vue'
 import AudioMixerPanel from '@Renderer/Components/Panels/AudioMixerPanel.vue'
 import PreviewPanel from '@Renderer/Components/Panels/PreviewPanel.vue'
 import ScenesPanel from '@Renderer/Components/Panels/ScenesPanel.vue'
-import SessionInfoPanel from '@Renderer/Components/Panels/SessionInfoPanel.vue'
 import SourcesPanel from '@Renderer/Components/Panels/SourcesPanel.vue'
 import { useAudioStore } from '@Renderer/Stores/AudioStore'
 import { useConnectionStore } from '@Renderer/Stores/ConnectionStore'
@@ -139,16 +138,11 @@ onBeforeUnmount(() => {
 <template>
   <div class="flex h-full flex-col">
     <TopBar />
-    <main
-      class="grid min-h-0 flex-1 grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_minmax(0,14rem)] gap-1.5 px-1.5 pb-1.5"
-    >
-      <SessionInfoPanel class="col-start-1 row-start-1" />
-      <PreviewPanel class="col-start-1 row-start-2" />
-      <div class="col-start-1 row-start-3 grid min-h-0 grid-cols-2 gap-1.5">
-        <ScenesPanel />
-        <SourcesPanel />
-      </div>
-      <AudioMixerPanel class="col-start-2 row-span-3 row-start-1" />
+    <main class="studio-grid min-h-0 flex-1 px-1.5 pb-1.5">
+      <PreviewPanel class="studio-preview" />
+      <ScenesPanel class="studio-scenes" />
+      <SourcesPanel class="studio-sources" />
+      <AudioMixerPanel class="studio-mixer" />
     </main>
     <ToastHost />
     <AddSceneDialog v-if="dialog === 'AddScene'" />

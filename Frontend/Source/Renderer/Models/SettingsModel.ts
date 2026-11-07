@@ -103,7 +103,7 @@ export function createDefaultSettings(): AppSettings {
       outputResolution: '1920x1080',
       downscaleFilter: 'Bicubic',
       fps: 60,
-      previewScaling: 'Fill'
+      previewScaling: 'Fit'
     },
     hotkeys: { StartStreaming: '', StopStreaming: '', StartRecording: '', StopRecording: '' },
     advanced: {

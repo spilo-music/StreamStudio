@@ -64,7 +64,7 @@ function handleChange(value: number | number[]): void {
 
 <template>
   <div
-    class="rounded-md bg-surface-raised px-3 py-2.5"
+    class="min-w-[16rem] flex-1 shrink-0 rounded-md bg-surface-raised px-3 py-2.5"
     :class="props.channel.muted ? 'opacity-60' : ''"
   >
     <div class="mb-2 flex items-baseline justify-between gap-3">

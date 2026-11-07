@@ -2,12 +2,14 @@
 import { MonitorOff } from 'lucide-vue-next'
 import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computeViewport } from '@Renderer/Services/PreviewGeometry'
 import { chooseCaptureWidth } from '@Renderer/Services/PreviewSizing'
 import PreviewOverlay from '@Renderer/Components/Layout/PreviewOverlay.vue'
 import type { PreviewMode } from '@Protocol/ProtocolTypes'
 import type { PreviewFrameData, Unsubscribe } from '@Renderer/Services/IFrameClient'
 import { useConnectionStore } from '@Renderer/Stores/ConnectionStore'
 import { useSettingsStore } from '@Renderer/Stores/SettingsStore'
+import { useSourceStore } from '@Renderer/Stores/SourceStore'
 import { useUiStore } from '@Renderer/Stores/UiStore'
 
 const FramesPerSecond = 60
@@ -17,6 +19,7 @@ const HiddenDelayMs = 1500
 const connection = useConnectionStore()
 const settings = useSettingsStore()
 const ui = useUiStore()
+const sourceStore = useSourceStore()
 const { isOnline } = storeToRefs(connection)
 
 const root = ref<HTMLDivElement | null>(null)
@@ -32,9 +35,23 @@ let resizeTimer: ReturnType<typeof setTimeout> | null = null
 let hiddenTimer: ReturnType<typeof setTimeout> | null = null
 let observer: ResizeObserver | null = null
 
-const fitClass = computed(() =>
-  settings.current.video.previewScaling === 'Fill' ? 'object-cover' : 'object-contain'
+const area = ref({ width: 0, height: 0 })
+const fit = computed(() => settings.current.video.previewScaling !== 'Fill')
+const viewport = computed(() =>
+  computeViewport(
+    area.value.width,
+    area.value.height,
+    sourceStore.canvasWidth,
+    sourceStore.canvasHeight,
+    fit.value
+  )
 )
+const canvasStyle = computed(() => ({
+  left: String(viewport.value.offsetX) + 'px',
+  top: String(viewport.value.offsetY) + 'px',
+  width: String(sourceStore.canvasWidth * viewport.value.scale) + 'px',
+  height: String(sourceStore.canvasHeight * viewport.value.scale) + 'px'
+}))
 
 const message = computed(() => {
   if (!isOnline.value) {
@@ -87,7 +104,7 @@ function receive(frame: PreviewFrameData): void {
 }
 
 function wantedWidth(): number {
-  return chooseCaptureWidth(root.value?.clientWidth ?? 0, window.devicePixelRatio)
+  return chooseCaptureWidth(sourceStore.canvasWidth * viewport.value.scale, window.devicePixelRatio)
 }
 
 async function start(): Promise<void> {
@@ -142,7 +159,15 @@ async function resizeStream(): Promise<void> {
   }
 }
 
+function measure(): void {
+  const element = root.value
+  if (element !== null) {
+    area.value = { width: element.clientWidth, height: element.clientHeight }
+  }
+}
+
 function scheduleResize(): void {
+  measure()
   if (resizeTimer !== null) {
     clearTimeout(resizeTimer)
   }
@@ -185,6 +210,7 @@ watch(isOnline, (online) => {
 
 onMounted(() => {
   document.addEventListener('visibilitychange', handleVisibility)
+  measure()
   if (root.value !== null) {
     observer = new ResizeObserver(scheduleResize)
     observer.observe(root.value)
@@ -211,11 +237,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="root" class="relative mx-3 min-h-0 flex-1 bg-surface-preview">
+  <div ref="root" class="relative mx-1.5 min-h-0 flex-1 bg-surface-preview">
     <div class="absolute inset-0 overflow-hidden">
-      <canvas ref="canvas" class="absolute inset-0 h-full w-full" :class="fitClass" />
+      <canvas ref="canvas" class="absolute" :style="canvasStyle" />
     </div>
-    <PreviewOverlay v-if="hasFrame" :fit="settings.current.video.previewScaling !== 'Fill'" />
+    <PreviewOverlay v-if="hasFrame" :fit="fit" />
     <div
       v-if="message !== ''"
       class="absolute inset-0 flex flex-col items-center justify-center gap-2 text-content-muted"
