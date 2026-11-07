@@ -6,7 +6,7 @@ const props = defineProps<{ peakDb: number; rmsDb: number }>()
 const FloorDb = -60
 const HoldMilliseconds = 1200
 const DecayDbPerSecond = 18
-const ticks = [-60, -50, -40, -30, -20, -10, 0]
+const ticks = [-60, -40, -20, 0]
 
 const holdDb = ref(FloorDb)
 let holdUpdatedAt = performance.now()
@@ -42,7 +42,7 @@ const showHold = computed(() => holdDb.value > FloorDb + 1)
 
 <template>
   <div>
-    <div class="relative h-2.5 overflow-hidden rounded-md bg-surface-window">
+    <div class="relative h-1.5 overflow-hidden rounded-sm bg-surface-window">
       <div class="meter-fill absolute inset-0 opacity-30" :style="{ clipPath: peakInset }" />
       <div class="meter-fill absolute inset-0" :style="{ clipPath: rmsInset }" />
       <div
@@ -51,7 +51,7 @@ const showHold = computed(() => holdDb.value > FloorDb + 1)
         :style="{ left: holdLeft }"
       />
     </div>
-    <div class="relative mt-1 h-3 text-2xs text-content-muted">
+    <div class="relative mt-0.5 h-3 text-[10px] leading-3 text-content-muted">
       <span
         v-for="tick in ticks"
         :key="tick"

@@ -164,4 +164,27 @@
     overflow-x: hidden;
     overflow-y: auto;
   }
+
+  .mixer-strips > * {
+    flex: none;
+  }
+}
+
+.mixer-select.p-select {
+  min-height: 0;
+  font-size: 12px;
+}
+
+.mixer-select .p-select-label {
+  padding: 0.15rem 0.5rem;
+}
+
+.mixer-select .p-select-dropdown {
+  width: 1.75rem;
+}
+
+.mixer-icon.p-button {
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
 }

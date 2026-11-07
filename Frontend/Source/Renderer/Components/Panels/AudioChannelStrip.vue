@@ -64,15 +64,15 @@ function handleChange(value: number | number[]): void {
 
 <template>
   <div
-    class="min-w-[16rem] flex-1 shrink-0 rounded-md bg-surface-raised px-3 py-2.5"
+    class="min-w-[14rem] flex-1 shrink-0 rounded-md bg-surface-raised px-2.5 py-1.5"
     :class="props.channel.muted ? 'opacity-60' : ''"
   >
-    <div class="mb-2 flex items-baseline justify-between gap-3">
-      <span class="truncate font-medium">{{ props.channel.name }}</span>
-      <span class="font-mono text-xs tabular-nums" :class="readoutTone">{{ readout }} dB</span>
+    <div class="mb-1 flex items-baseline justify-between gap-3">
+      <span class="truncate text-[12px] font-medium">{{ props.channel.name }}</span>
+      <span class="font-mono text-2xs tabular-nums" :class="readoutTone">{{ readout }} dB</span>
     </div>
     <Select
-      class="mb-2.5"
+      class="mixer-select mb-1.5"
       size="small"
       fluid
       option-label="name"
@@ -85,8 +85,9 @@ function handleChange(value: number | number[]): void {
       @show="handleShow"
     />
     <AudioLevelMeter :peak-db="peakDb" :rms-db="rmsDb" />
-    <div class="mt-2 flex items-center gap-3">
+    <div class="mt-0.5 flex items-center gap-1.5">
       <Button
+        class="mixer-icon"
         text
         size="small"
         severity="secondary"
@@ -94,10 +95,11 @@ function handleChange(value: number | number[]): void {
         :aria-label="props.channel.muted ? 'Unmute' : 'Mute'"
         @click="emit('toggleMute')"
       >
-        <VolumeX v-if="props.channel.muted" :size="15" />
-        <Volume2 v-else :size="15" />
+        <VolumeX v-if="props.channel.muted" :size="14" />
+        <Volume2 v-else :size="14" />
       </Button>
       <Button
+        class="mixer-icon"
         text
         size="small"
         severity="secondary"
@@ -106,7 +108,7 @@ function handleChange(value: number | number[]): void {
         :aria-pressed="props.channel.monitoring"
         @click="emit('toggleMonitoring')"
       >
-        <Headphones :size="15" />
+        <Headphones :size="14" />
       </Button>
       <Slider
         class="flex-1"
@@ -116,7 +118,7 @@ function handleChange(value: number | number[]): void {
         :aria-label="`${props.channel.name} volume`"
         @update:model-value="handleChange"
       />
-      <span class="w-14 text-right font-mono text-2xs tabular-nums text-content-muted">{{
+      <span class="w-12 text-right font-mono text-[10px] tabular-nums text-content-muted">{{
         gainLabel
       }}</span>
     </div>
