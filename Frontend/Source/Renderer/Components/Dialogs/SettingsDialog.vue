@@ -95,10 +95,9 @@ function accept(): void {
     </div>
     <template #footer>
       <span class="mr-auto text-2xs text-content-muted"
-        >Stream, recording path and hotkeys take effect now. Other pages are stored locally.</span
+        >Changes are applied when you press OK.</span
       >
       <Button text severity="secondary" label="Cancel" @click="ui.closeDialog()" />
-      <Button severity="secondary" label="Apply" @click="apply" />
       <Button label="OK" @click="accept" />
     </template>
   </Dialog>

@@ -210,7 +210,6 @@ onMounted(() => {
         @click="resetToDefaults"
       />
       <Button text severity="secondary" label="Cancel" @click="ui.closeDialog()" />
-      <Button severity="secondary" label="Apply" :disabled="loading" @click="apply" />
       <Button label="OK" :disabled="loading" @click="accept" />
     </template>
   </Dialog>
