@@ -6,6 +6,11 @@ import SettingsSection from '@Renderer/Components/Settings/SettingsSection.vue'
 import type { GeneralSettings } from '@Renderer/Models/SettingsModel'
 
 const model = defineModel<GeneralSettings>({ required: true })
+const captureOptions = [
+  { label: 'Automatic', value: 'Auto' },
+  { label: 'Always', value: 'Always' },
+  { label: 'Never', value: 'Never' }
+]
 const languages = ['English', 'Magyar', 'Deutsch', 'Español', 'Français']
 </script>
 
@@ -31,9 +36,15 @@ const languages = ['English', 'Magyar', 'Deutsch', 'Español', 'Français']
   <SettingsSection title="System">
     <SettingsRow
       label="Hide from screen capture"
-      hint="Keeps this window out of Display Capture, so the preview does not show itself"
+      hint="Automatic hides the window only while a Display Capture is visible. Screenshots of the window are blocked while hidden"
     >
-      <ToggleSwitch v-model="model.hideFromCapture" />
+      <Select
+        v-model="model.captureProtection"
+        :options="captureOptions"
+        option-label="label"
+        option-value="value"
+        fluid
+      />
     </SettingsRow>
     <SettingsRow label="Show tray icon">
       <ToggleSwitch v-model="model.showTrayIcon" />

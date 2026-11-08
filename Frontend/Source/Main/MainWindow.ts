@@ -35,7 +35,6 @@ export class MainWindow {
       }
     })
     this.window = window
-    window.setContentProtection(true)
     window.removeMenu()
     window.once('ready-to-show', () => {
       window.show()

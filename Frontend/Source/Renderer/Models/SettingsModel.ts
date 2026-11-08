@@ -2,6 +2,8 @@ import type { StreamProtocol } from '@Protocol/ProtocolTypes'
 
 export type PreviewScaling = 'Fit' | 'Fill'
 
+export type CaptureProtection = 'Auto' | 'Always' | 'Never'
+
 export type HotkeyAction = 'StartStreaming' | 'StopStreaming' | 'StartRecording' | 'StopRecording'
 
 export interface GeneralSettings {
@@ -11,7 +13,7 @@ export interface GeneralSettings {
   showTrayIcon: boolean
   checkForUpdates: boolean
   animations: boolean
-  hideFromCapture: boolean
+  captureProtection: CaptureProtection
 }
 
 export interface StreamSettings {
@@ -80,7 +82,7 @@ export function createDefaultSettings(): AppSettings {
       showTrayIcon: false,
       checkForUpdates: false,
       animations: true,
-      hideFromCapture: true
+      captureProtection: 'Auto'
     },
     stream: { protocol: 'Rtmp', url: 'rtmp://localhost/live', key: '', bitrateKbps: 6000 },
     output: {

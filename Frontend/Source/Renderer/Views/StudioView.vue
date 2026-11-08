@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
-import { nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
 import AddSceneDialog from '@Renderer/Components/Dialogs/AddSceneDialog.vue'
 import ConfirmStopStreamDialog from '@Renderer/Components/Dialogs/ConfirmStopStreamDialog.vue'
 import AddSourceDialog from '@Renderer/Components/Dialogs/AddSourceDialog.vue'
@@ -19,6 +19,7 @@ import { useSceneStore } from '@Renderer/Stores/SceneStore'
 import { useMotion } from '@Renderer/Services/UseMotion'
 import { formatHotkey } from '@Renderer/Services/HotkeyFormatter'
 import { useSettingsStore } from '@Renderer/Stores/SettingsStore'
+import { shouldProtectWindow } from '@Renderer/Services/CaptureProtectionPolicy'
 import { useSourceStore } from '@Renderer/Stores/SourceStore'
 import { useUiStore } from '@Renderer/Stores/UiStore'
 
@@ -68,8 +69,12 @@ function handleKey(event: KeyboardEvent): void {
   }
 }
 
+const protectWindow = computed(() =>
+  shouldProtectWindow(settings.current.general.captureProtection, sources.entries)
+)
+
 watch(
-  () => settings.current.general.hideFromCapture,
+  protectWindow,
   (hidden) => {
     void window.desktop.setCaptureProtection(hidden)
   },
