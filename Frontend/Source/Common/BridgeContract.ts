@@ -57,7 +57,7 @@ export interface DesktopBridge {
   cancelXboxLink(): Promise<void>
   unlinkXbox(): Promise<void>
   refreshXbox(): Promise<void>
-  xboxSourceUrl(consoleId: string, quality: number): Promise<string>
+  xboxSourceUrl(consoleId: string, quality: number, enhance: string): Promise<string>
   onXboxChanged(listener: (status: XboxStatus) => void): Unsubscribe
 }
 

@@ -52,8 +52,8 @@ export const useXboxStore = defineStore('xbox', {
     async refresh(): Promise<void> {
       await this.services.desktop.refreshXbox()
     },
-    sourceUrl(consoleId: string, quality: number): Promise<string> {
-      return this.services.desktop.xboxSourceUrl(consoleId, quality)
+    sourceUrl(consoleId: string, quality: number, enhance: string): Promise<string> {
+      return this.services.desktop.xboxSourceUrl(consoleId, quality, enhance)
     }
   }
 })

@@ -175,8 +175,13 @@ class ElectronDesktopBridge implements DesktopBridge {
     return ipcRenderer.invoke(BridgeChannels.XboxRefresh) as Promise<void>
   }
 
-  public xboxSourceUrl(consoleId: string, quality: number): Promise<string> {
-    return ipcRenderer.invoke(BridgeChannels.XboxSourceUrl, consoleId, quality) as Promise<string>
+  public xboxSourceUrl(consoleId: string, quality: number, enhance: string): Promise<string> {
+    return ipcRenderer.invoke(
+      BridgeChannels.XboxSourceUrl,
+      consoleId,
+      quality,
+      enhance
+    ) as Promise<string>
   }
 
   public onXboxChanged(listener: (status: XboxStatus) => void): Unsubscribe {
@@ -233,6 +238,7 @@ contextBridge.exposeInMainWorld('desktop', {
   cancelXboxLink: () => bridge.cancelXboxLink(),
   unlinkXbox: () => bridge.unlinkXbox(),
   refreshXbox: () => bridge.refreshXbox(),
-  xboxSourceUrl: (consoleId: string, quality: number) => bridge.xboxSourceUrl(consoleId, quality),
+  xboxSourceUrl: (consoleId: string, quality: number, enhance: string) =>
+    bridge.xboxSourceUrl(consoleId, quality, enhance),
   onXboxChanged: (listener: (status: XboxStatus) => void) => bridge.onXboxChanged(listener)
 } satisfies DesktopBridge)

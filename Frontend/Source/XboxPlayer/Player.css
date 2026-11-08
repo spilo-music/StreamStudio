@@ -17,6 +17,22 @@ video {
   background: #000;
 }
 
+canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: #000;
+}
+
+canvas[hidden] {
+  display: none;
+}
+
+video.enhanced {
+  opacity: 0;
+}
+
 #status {
   position: absolute;
   inset: 0;

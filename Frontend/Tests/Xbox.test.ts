@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { describeError } from '../Source/Main/Xbox/DescribeError'
 import { PlayerServer } from '../Source/Main/Xbox/PlayerServer'
 import type { PlayerBackend } from '../Source/Main/Xbox/PlayerServer'
+import { fitRect, parseEnhance, sharpnessFor } from '../Source/XboxPlayer/Enhance'
 import {
   XboxApi,
   XboxApiError,
@@ -576,5 +577,22 @@ describe('console discovery', () => {
     const service = discoveryService(() => json({}, 401))
     await service.refresh()
     expect(service.status().error).not.toBe('')
+  })
+})
+
+describe('video enhancement settings', () => {
+  test('defaults to light and accepts only known levels', () => {
+    expect(parseEnhance(null)).toBe('light')
+    expect(parseEnhance('strong')).toBe('strong')
+    expect(parseEnhance('off')).toBe('off')
+    expect(parseEnhance('weird')).toBe('light')
+    expect(sharpnessFor('off')).toBe(0)
+    expect(sharpnessFor('strong')).toBeGreaterThan(sharpnessFor('light'))
+  })
+
+  test('fits the picture inside the canvas without stretching', () => {
+    expect(fitRect(1920, 1080, 1920, 1080)).toEqual({ x: 0, y: 0, width: 1920, height: 1080 })
+    expect(fitRect(1280, 720, 1920, 1200)).toEqual({ x: 0, y: 60, width: 1920, height: 1080 })
+    expect(fitRect(0, 0, 640, 360)).toEqual({ x: 0, y: 0, width: 640, height: 360 })
   })
 })

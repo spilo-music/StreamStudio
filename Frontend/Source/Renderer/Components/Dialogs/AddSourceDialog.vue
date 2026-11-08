@@ -22,6 +22,12 @@ const sceneStore = useSceneStore()
 const nestedScene = ref('')
 const xboxConsole = ref('')
 const xboxQuality = ref<720 | 1080>(1080)
+const xboxEnhance = ref('light')
+const enhanceOptions = [
+  { label: 'Sharper picture: light (recommended)', value: 'light' },
+  { label: 'Sharper picture: strong', value: 'strong' },
+  { label: 'Sharper picture: off', value: 'off' }
+]
 const qualityOptions = [
   { label: '1080p (best picture)', value: 1080 },
   { label: '720p (lighter on the network)', value: 720 }
@@ -114,7 +120,12 @@ async function submit(): Promise<void> {
   }
   submitting.value = true
   if (isXbox.value) {
-    const addedXbox = await sourceStore.addXbox(trimmed, xboxConsole.value, xboxQuality.value)
+    const addedXbox = await sourceStore.addXbox(
+      trimmed,
+      xboxConsole.value,
+      xboxQuality.value,
+      xboxEnhance.value
+    )
     submitting.value = false
     if (addedXbox) {
       ui.closeDialog()
@@ -204,6 +215,14 @@ async function submit(): Promise<void> {
             option-value="value"
             fluid
             aria-label="Quality"
+          />
+          <Select
+            v-model="xboxEnhance"
+            :options="enhanceOptions"
+            option-label="label"
+            option-value="value"
+            fluid
+            aria-label="Sharpening"
           />
         </template>
       </div>

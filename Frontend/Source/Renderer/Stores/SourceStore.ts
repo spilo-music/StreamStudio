@@ -148,7 +148,12 @@ export const useSourceStore = defineStore('sources', {
       this.selectedName = name
       return true
     },
-    async addXbox(name: string, consoleId: string, quality: 720 | 1080): Promise<boolean> {
+    async addXbox(
+      name: string,
+      consoleId: string,
+      quality: 720 | 1080,
+      enhance: string
+    ): Promise<boolean> {
       const sceneName = useSceneStore().activeSceneName
       if (sceneName === null) {
         useUiStore().notify('You need to have at least 1 scene to add a source.', 'error')
@@ -156,7 +161,7 @@ export const useSourceStore = defineStore('sources', {
       }
       let url = ''
       try {
-        url = await this.services.desktop.xboxSourceUrl(consoleId, quality)
+        url = await this.services.desktop.xboxSourceUrl(consoleId, quality, enhance)
       } catch (error) {
         useUiStore().reportError(error)
         return false

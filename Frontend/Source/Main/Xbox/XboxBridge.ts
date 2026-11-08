@@ -108,16 +108,17 @@ export class XboxBridge {
     })
     ipcMain.handle(
       BridgeChannels.XboxSourceUrl,
-      async (_event, consoleId: unknown, quality: unknown) => {
+      async (_event, consoleId: unknown, quality: unknown, enhance: unknown) => {
         await this.requireService()
         if (
           typeof consoleId !== 'string' ||
           !/^[A-Za-z0-9_-]{1,64}$/.test(consoleId) ||
-          !isQuality(quality)
+          !isQuality(quality) ||
+          (enhance !== 'off' && enhance !== 'light' && enhance !== 'strong')
         ) {
           throw new Error('Invalid Xbox source request')
         }
-        return `${this.server.baseUrl()}?console=${encodeURIComponent(consoleId)}&quality=${String(quality)}`
+        return `${this.server.baseUrl()}?console=${encodeURIComponent(consoleId)}&quality=${String(quality)}&enhance=${enhance}`
       }
     )
   }

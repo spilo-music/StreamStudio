@@ -14,10 +14,12 @@ import {
   transactionComplete
 } from './PlayerProtocol'
 import type { MetadataFrame } from './PlayerProtocol'
+import { VideoEnhancer, parseEnhance, sharpnessFor } from './Enhance'
 
 const params = new URLSearchParams(location.search)
 const consoleId = params.get('console') ?? ''
 const quality = params.get('quality') === '720' ? 720 : 1080
+const enhanceLevel = parseEnhance(params.get('enhance'))
 const RetryDelayMs = 5000
 const DisconnectGraceMs = 6000
 const MetadataBatch = 6
@@ -26,6 +28,21 @@ const statusBox = document.getElementById('status')
 const statusText = document.getElementById('statusText')
 const video = document.getElementById('video') as HTMLVideoElement
 const audio = document.getElementById('audio') as HTMLAudioElement
+const enhancedCanvas = document.getElementById('enhanced') as HTMLCanvasElement
+
+const enhancer =
+  enhanceLevel === 'off'
+    ? null
+    : VideoEnhancer.create(video, enhancedCanvas, sharpnessFor(enhanceLevel))
+if (enhancer !== null) {
+  enhancedCanvas.hidden = false
+  video.classList.add('enhanced')
+  const paint = (): void => {
+    enhancer.draw()
+    video.requestVideoFrameCallback(paint)
+  }
+  video.requestVideoFrameCallback(paint)
+}
 
 function setStatus(text: string): void {
   if (statusText !== null) {
