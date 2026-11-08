@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Plus, Trash2 } from 'lucide-vue-next'
+import { Trash2 } from 'lucide-vue-next'
 import Button from 'primevue/button'
 import InputNumber from 'primevue/inputnumber'
 import InputText from 'primevue/inputtext'
@@ -147,7 +147,7 @@ function remove(index: number): void {
         severity="secondary"
         @click="add(kind)"
       >
-        <Plus :size="14" />
+        <DestinationBadge :kind="kind" :size="18" />
         <span class="ml-1">{{ DestinationPresets[kind].label }}</span>
       </Button>
     </div>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
+import DestinationBadge from '@Renderer/Components/Common/DestinationBadge.vue'
 import { useMotion } from '@Renderer/Services/UseMotion'
 import { useConnectionStore } from '@Renderer/Stores/ConnectionStore'
 import { useOutputStore } from '@Renderer/Stores/OutputStore'
@@ -17,6 +18,7 @@ const chips = computed(() =>
       const config = settings.current.stream.destinations.find((entry) => entry.id === item.id)
       return {
         id: item.id,
+        kind: config?.kind ?? 'custom',
         name: config?.name ?? item.id,
         state: item.state,
         reason: item.reason,
@@ -91,8 +93,9 @@ const cells = computed(() => {
         class="flex items-center gap-1.5 rounded-md bg-surface-raised px-2 py-1 text-2xs"
         :title="chip.reason === '' ? chip.state : chip.reason"
       >
-        <span class="h-1.5 w-1.5 rounded-full" :class="chip.tone" />
+        <DestinationBadge :kind="chip.kind" :size="16" />
         {{ chip.name }}
+        <span class="h-1.5 w-1.5 rounded-full" :class="chip.tone" />
       </span>
     </div>
   </div>
