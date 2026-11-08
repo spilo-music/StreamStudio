@@ -1,0 +1,123 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { mkdir, rename, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { app, ipcMain, safeStorage, shell } from 'electron'
+import { BridgeChannels } from '@Common/BridgeContract'
+import { AccountService } from './AccountService'
+import type { AccountProvider, SecretVault, StoredAccounts, StreamInfoInput } from './AccountTypes'
+import { loadOAuthConfig } from './OAuthConfig'
+
+const VaultFile = 'accounts.bin'
+
+class EncryptedVault implements SecretVault {
+  public constructor(private readonly path: string) {}
+
+  public async load(): Promise<StoredAccounts> {
+    try {
+      if (!existsSync(this.path) || !(await safeStorage.isAsyncEncryptionAvailable())) {
+        return {}
+      }
+      const decrypted = await safeStorage.decryptStringAsync(readFileSync(this.path))
+      const parsed: unknown = JSON.parse(decrypted.result)
+      return typeof parsed === 'object' && parsed !== null ? parsed : {}
+    } catch {
+      return {}
+    }
+  }
+
+  public async save(accounts: StoredAccounts): Promise<void> {
+    if (!(await safeStorage.isAsyncEncryptionAvailable())) {
+      return
+    }
+    await mkdir(dirname(this.path), { recursive: true })
+    const temporary = `${this.path}.tmp`
+    await writeFile(temporary, await safeStorage.encryptStringAsync(JSON.stringify(accounts)))
+    await rename(temporary, this.path)
+  }
+}
+
+function readIfPresent(path: string): string | null {
+  try {
+    return readFileSync(path, 'utf8')
+  } catch {
+    return null
+  }
+}
+
+function isProvider(value: unknown): value is AccountProvider {
+  return value === 'twitch' || value === 'youtube'
+}
+
+function isInfo(value: unknown): value is StreamInfoInput {
+  if (typeof value !== 'object' || value === null) {
+    return false
+  }
+  const record = value as Record<string, unknown>
+  return (
+    typeof record['title'] === 'string' &&
+    typeof record['category'] === 'string' &&
+    typeof record['categoryId'] === 'string' &&
+    typeof record['description'] === 'string' &&
+    (record['privacy'] === 'public' ||
+      record['privacy'] === 'unlisted' ||
+      record['privacy'] === 'private')
+  )
+}
+
+export class AccountsBridge {
+  private readonly service: AccountService
+
+  public constructor(notify: (channel: string, payload: unknown) => void) {
+    const candidates = [
+      process.env['STREAMSTUDIO_OAUTH_FILE'] ?? '',
+      join(app.getPath('userData'), 'oauth.local.json'),
+      join(app.getAppPath(), '..', 'oauth.local.json'),
+      join(app.getAppPath(), 'oauth.local.json')
+    ].filter((candidate) => candidate !== '')
+    const config = loadOAuthConfig(candidates, readIfPresent)
+    this.service = new AccountService({
+      config,
+      vault: new EncryptedVault(join(app.getPath('userData'), VaultFile)),
+      fetcher: (url, init) => fetch(url, init),
+      onChange: () => {
+        notify(BridgeChannels.AccountsChanged, this.service.status())
+      },
+      openUrl: (url) => {
+        void shell.openExternal(url)
+      }
+    })
+  }
+
+  public register(): void {
+    const ready = this.service.load()
+    ipcMain.handle(BridgeChannels.AccountsGet, async () => {
+      await ready
+      return this.service.status()
+    })
+    ipcMain.handle(BridgeChannels.AccountsLink, (_event, provider: unknown) => {
+      if (!isProvider(provider)) {
+        throw new Error('Unknown platform')
+      }
+      return this.service.link(provider)
+    })
+    ipcMain.handle(BridgeChannels.AccountsCancel, (_event, provider: unknown) => {
+      if (isProvider(provider)) {
+        this.service.cancel(provider)
+      }
+    })
+    ipcMain.handle(BridgeChannels.AccountsUnlink, (_event, provider: unknown) => {
+      if (isProvider(provider)) {
+        this.service.unlink(provider)
+      }
+    })
+    ipcMain.handle(BridgeChannels.AccountsPrepare, (_event, provider: unknown, info: unknown) => {
+      if (!isProvider(provider) || !isInfo(info)) {
+        throw new Error('Invalid request')
+      }
+      return ready.then(() => this.service.prepare(provider, info))
+    })
+    ipcMain.handle(BridgeChannels.AccountsSearch, (_event, query: unknown) =>
+      typeof query === 'string' ? this.service.searchCategories(query) : []
+    )
+  }
+}

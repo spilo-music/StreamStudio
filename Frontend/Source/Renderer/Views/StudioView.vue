@@ -14,6 +14,7 @@ import PreviewPanel from '@Renderer/Components/Panels/PreviewPanel.vue'
 import ScenesPanel from '@Renderer/Components/Panels/ScenesPanel.vue'
 import SourcesPanel from '@Renderer/Components/Panels/SourcesPanel.vue'
 import { useAudioStore } from '@Renderer/Stores/AudioStore'
+import { useAccountsStore } from '@Renderer/Stores/AccountsStore'
 import { useConnectionStore } from '@Renderer/Stores/ConnectionStore'
 import { useOutputStore } from '@Renderer/Stores/OutputStore'
 import { useSceneStore } from '@Renderer/Stores/SceneStore'
@@ -25,6 +26,7 @@ import { useSourceStore } from '@Renderer/Stores/SourceStore'
 import { useUiStore } from '@Renderer/Stores/UiStore'
 
 const connection = useConnectionStore()
+const accounts = useAccountsStore()
 const scenes = useSceneStore()
 const audio = useAudioStore()
 const output = useOutputStore()
@@ -135,6 +137,7 @@ onMounted(() => {
   audio.initialize()
   output.initialize()
   void connection.initialize()
+  void accounts.initialize()
   void nextTick(() => {
     motion.reveal('.widget-card')
   })

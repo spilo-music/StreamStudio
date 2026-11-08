@@ -1,0 +1,253 @@
+import { AccountError, DefaultEndpoints } from './AccountTypes'
+import type {
+  AccountProvider,
+  AccountStatus,
+  CategoryMatch,
+  Endpoints,
+  OAuthConfig,
+  PendingLink,
+  SecretVault,
+  StoredAccount,
+  StoredAccounts,
+  StreamInfoInput,
+  StreamPreparation
+} from './AccountTypes'
+import { TwitchClient, YouTubeClient } from './ProviderClients'
+import type { DeviceCode, Fetcher, PollOutcome, TokenSet } from './ProviderClients'
+
+export interface AccountServiceOptions {
+  config: OAuthConfig
+  vault: SecretVault
+  fetcher: Fetcher
+  endpoints?: Endpoints
+  now?: () => number
+  sleep?: (milliseconds: number) => Promise<void>
+  onChange?: () => void
+  openUrl?: (url: string) => void
+}
+
+interface PendingState {
+  link: PendingLink
+  cancelled: boolean
+  error: string
+}
+
+const ExpirySkewMs = 60_000
+const Providers: readonly AccountProvider[] = ['twitch', 'youtube']
+
+export class AccountService {
+  private accounts: StoredAccounts = {}
+  private readonly pending = new Map<AccountProvider, PendingState>()
+  private readonly errors = new Map<AccountProvider, string>()
+  private readonly twitch: TwitchClient | null
+  private readonly youtube: YouTubeClient | null
+  private readonly now: () => number
+  private readonly sleep: (milliseconds: number) => Promise<void>
+
+  public constructor(private readonly options: AccountServiceOptions) {
+    const endpoints = options.endpoints ?? DefaultEndpoints
+    this.twitch =
+      options.config.twitch === null
+        ? null
+        : new TwitchClient(options.config.twitch, endpoints, options.fetcher)
+    this.youtube =
+      options.config.youtube === null
+        ? null
+        : new YouTubeClient(options.config.youtube, endpoints, options.fetcher)
+    this.now = options.now ?? Date.now
+    this.sleep =
+      options.sleep ??
+      ((milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)))
+  }
+
+  public async load(): Promise<void> {
+    this.accounts = await this.options.vault.load()
+    this.changed()
+  }
+
+  public status(): AccountStatus[] {
+    return Providers.map((provider) => {
+      const account = this.accounts[provider]
+      const pending = this.pending.get(provider)
+      return {
+        provider,
+        configured: this.client(provider) !== null,
+        linked: account !== undefined,
+        displayName: account?.displayName ?? '',
+        pending: pending === undefined || pending.cancelled ? null : pending.link,
+        error: this.errors.get(provider) ?? pending?.error ?? ''
+      }
+    })
+  }
+
+  private client(provider: AccountProvider): TwitchClient | YouTubeClient | null {
+    return provider === 'twitch' ? this.twitch : this.youtube
+  }
+
+  private changed(): void {
+    this.options.onChange?.()
+  }
+
+  private persist(): void {
+    void this.options.vault.save(this.accounts).catch(() => undefined)
+  }
+
+  public async link(provider: AccountProvider): Promise<PendingLink> {
+    const client = this.client(provider)
+    if (client === null) {
+      throw new AccountError('Add the client ID to oauth.local.json first')
+    }
+    this.cancel(provider)
+    this.errors.delete(provider)
+    const code: DeviceCode = await client.requestDeviceCode()
+    const state: PendingState = {
+      link: {
+        userCode: code.userCode,
+        verificationUri: code.verificationUri,
+        expiresIn: code.expiresIn
+      },
+      cancelled: false,
+      error: ''
+    }
+    this.pending.set(provider, state)
+    this.changed()
+    if (code.verificationUri.startsWith('https://')) {
+      this.options.openUrl?.(code.verificationUri)
+    }
+    void this.waitForApproval(provider, client, code, state)
+    return state.link
+  }
+
+  private async waitForApproval(
+    provider: AccountProvider,
+    client: TwitchClient | YouTubeClient,
+    code: DeviceCode,
+    state: PendingState
+  ): Promise<void> {
+    const deadline = this.now() + code.expiresIn * 1000
+    let interval = Math.max(1, code.interval) * 1000
+    try {
+      while (!state.cancelled && this.now() < deadline) {
+        await this.sleep(interval)
+        if (this.isCancelled(state)) {
+          return
+        }
+        const outcome: PollOutcome = await client.poll(code.deviceCode)
+        if (outcome.kind === 'slow') {
+          interval += 5000
+        } else if (outcome.kind === 'denied') {
+          state.error = 'The sign-in was declined'
+          return
+        } else if (outcome.kind === 'expired') {
+          state.error = 'The code expired, try again'
+          return
+        } else if (outcome.kind === 'done') {
+          await this.complete(provider, client, outcome.tokens)
+          this.pending.delete(provider)
+          return
+        }
+      }
+      if (!state.cancelled) {
+        state.error = 'The code expired, try again'
+      }
+    } catch (error) {
+      state.error = error instanceof Error ? error.message : 'Sign-in failed'
+    } finally {
+      if (this.pending.get(provider) === state && state.error !== '') {
+        this.errors.set(provider, state.error)
+        this.pending.delete(provider)
+      }
+      this.changed()
+    }
+  }
+
+  private isCancelled(state: PendingState): boolean {
+    return state.cancelled
+  }
+
+  private async complete(
+    provider: AccountProvider,
+    client: TwitchClient | YouTubeClient,
+    tokens: TokenSet
+  ): Promise<void> {
+    const identity = await client.identity(tokens.accessToken)
+    const account: StoredAccount = {
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      expiresAt: this.now() + tokens.expiresIn * 1000,
+      userId: identity.id,
+      displayName: identity.name
+    }
+    this.accounts = { ...this.accounts, [provider]: account }
+    this.persist()
+  }
+
+  public cancel(provider: AccountProvider): void {
+    const state = this.pending.get(provider)
+    if (state !== undefined) {
+      state.cancelled = true
+      this.pending.delete(provider)
+      this.changed()
+    }
+  }
+
+  public unlink(provider: AccountProvider): void {
+    this.cancel(provider)
+    this.accounts = Object.fromEntries(
+      Object.entries(this.accounts).filter(([key]) => key !== provider)
+    )
+    this.errors.delete(provider)
+    this.persist()
+    this.changed()
+  }
+
+  private async freshAccount(provider: AccountProvider): Promise<StoredAccount> {
+    const account = this.accounts[provider]
+    const client = this.client(provider)
+    if (account === undefined || client === null) {
+      throw new AccountError(
+        `The ${provider === 'twitch' ? 'Twitch' : 'YouTube'} account is not connected`
+      )
+    }
+    if (account.expiresAt - ExpirySkewMs > this.now()) {
+      return account
+    }
+    try {
+      const tokens = await client.refresh(account.refreshToken)
+      const renewed: StoredAccount = {
+        ...account,
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+        expiresAt: this.now() + tokens.expiresIn * 1000
+      }
+      this.accounts = { ...this.accounts, [provider]: renewed }
+      this.persist()
+      return renewed
+    } catch (error) {
+      this.unlink(provider)
+      throw error
+    }
+  }
+
+  public async prepare(
+    provider: AccountProvider,
+    info: StreamInfoInput
+  ): Promise<StreamPreparation> {
+    const account = await this.freshAccount(provider)
+    if (provider === 'twitch' && this.twitch !== null) {
+      return this.twitch.prepare(account, account.accessToken, info)
+    }
+    if (this.youtube !== null) {
+      return this.youtube.prepare(account.accessToken, info)
+    }
+    throw new AccountError('This platform is not configured')
+  }
+
+  public async searchCategories(query: string): Promise<CategoryMatch[]> {
+    if (this.twitch === null || this.accounts.twitch === undefined || query.trim().length < 2) {
+      return []
+    }
+    const account = await this.freshAccount('twitch')
+    return this.twitch.searchCategories(account.accessToken, query.trim())
+  }
+}

@@ -23,6 +23,7 @@ export type YoutubePrivacy = 'public' | 'unlisted' | 'private'
 export interface DestinationInfo {
   title: string
   category: string
+  categoryId: string
   description: string
   privacy: YoutubePrivacy
 }

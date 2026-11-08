@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { migrateLegacyStream } from '@Renderer/Services/Destinations'
+import { emptyInfo, migrateLegacyStream } from '@Renderer/Services/Destinations'
 import { toVideoEncoder } from '@Renderer/Services/OutputPayloads'
 import { createDefaultSettings } from '@Renderer/Models/SettingsModel'
 import type { AppSettings, DestinationConfig } from '@Renderer/Models/SettingsModel'
@@ -26,7 +26,11 @@ function loadPersisted(defaults: AppSettings): AppSettings {
         }
       | undefined
     const destinations = (storedStream?.destinations ?? migrateLegacyStream(storedStream)).map(
-      (destination) => ({ ...destination, key: '' })
+      (destination) => ({
+        ...destination,
+        key: '',
+        info: { ...emptyInfo(), ...destination.info }
+      })
     )
     const output = { ...defaults.output, ...stored.output }
     output.encoder = toVideoEncoder(output.encoder)

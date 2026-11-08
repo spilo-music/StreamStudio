@@ -3,6 +3,14 @@ import type { SharedTextureImported } from 'electron'
 import type { IpcRendererEvent } from 'electron'
 import { BridgeChannels } from '@Common/BridgeContract'
 import type {
+  AccountProvider,
+  AccountStatus,
+  CategoryMatch,
+  PendingLink,
+  StreamInfoInput,
+  StreamPreparation
+} from '@Common/AccountContract'
+import type {
   BackendEndpoint,
   DesktopBridge,
   PreviewSurfaceInfo,
@@ -78,6 +86,47 @@ class ElectronDesktopBridge implements DesktopBridge {
     return ipcRenderer.invoke(BridgeChannels.PickFile) as Promise<string | null>
   }
 
+  public getAccounts(): Promise<AccountStatus[]> {
+    return ipcRenderer.invoke(BridgeChannels.AccountsGet) as Promise<AccountStatus[]>
+  }
+
+  public linkAccount(provider: AccountProvider): Promise<PendingLink> {
+    return ipcRenderer.invoke(BridgeChannels.AccountsLink, provider) as Promise<PendingLink>
+  }
+
+  public cancelAccountLink(provider: AccountProvider): Promise<void> {
+    return ipcRenderer.invoke(BridgeChannels.AccountsCancel, provider) as Promise<void>
+  }
+
+  public unlinkAccount(provider: AccountProvider): Promise<void> {
+    return ipcRenderer.invoke(BridgeChannels.AccountsUnlink, provider) as Promise<void>
+  }
+
+  public prepareStream(
+    provider: AccountProvider,
+    info: StreamInfoInput
+  ): Promise<StreamPreparation> {
+    return ipcRenderer.invoke(
+      BridgeChannels.AccountsPrepare,
+      provider,
+      info
+    ) as Promise<StreamPreparation>
+  }
+
+  public searchCategories(query: string): Promise<CategoryMatch[]> {
+    return ipcRenderer.invoke(BridgeChannels.AccountsSearch, query) as Promise<CategoryMatch[]>
+  }
+
+  public onAccountsChanged(listener: (accounts: AccountStatus[]) => void): Unsubscribe {
+    const handler = (_event: IpcRendererEvent, accounts: AccountStatus[]): void => {
+      listener(accounts)
+    }
+    ipcRenderer.on(BridgeChannels.AccountsChanged, handler)
+    return () => {
+      ipcRenderer.removeListener(BridgeChannels.AccountsChanged, handler)
+    }
+  }
+
   public onSupervisorStatus(listener: (status: SupervisorStatus) => void): Unsubscribe {
     const handler = (_event: IpcRendererEvent, status: SupervisorStatus): void => {
       listener(status)
@@ -101,5 +150,14 @@ contextBridge.exposeInMainWorld('desktop', {
   importPreviewSurface: (info: PreviewSurfaceInfo) => bridge.importPreviewSurface(info),
   releasePreviewSurface: () => bridge.releasePreviewSurface(),
   drawPreviewSurface: (index: number, width: number, height: number) =>
-    bridge.drawPreviewSurface(index, width, height)
+    bridge.drawPreviewSurface(index, width, height),
+  getAccounts: () => bridge.getAccounts(),
+  linkAccount: (provider: AccountProvider) => bridge.linkAccount(provider),
+  cancelAccountLink: (provider: AccountProvider) => bridge.cancelAccountLink(provider),
+  unlinkAccount: (provider: AccountProvider) => bridge.unlinkAccount(provider),
+  prepareStream: (provider: AccountProvider, info: StreamInfoInput) =>
+    bridge.prepareStream(provider, info),
+  searchCategories: (query: string) => bridge.searchCategories(query),
+  onAccountsChanged: (listener: (accounts: AccountStatus[]) => void) =>
+    bridge.onAccountsChanged(listener)
 } satisfies DesktopBridge)

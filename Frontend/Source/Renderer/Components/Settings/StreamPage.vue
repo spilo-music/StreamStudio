@@ -10,6 +10,7 @@ import DestinationBadge from '@Renderer/Components/Common/DestinationBadge.vue'
 import SettingsRow from '@Renderer/Components/Settings/SettingsRow.vue'
 import SettingsSection from '@Renderer/Components/Settings/SettingsSection.vue'
 import type { StreamSettings } from '@Renderer/Models/SettingsModel'
+import { providerOf, useAccountsStore } from '@Renderer/Stores/AccountsStore'
 import {
   createDestination,
   DestinationKinds,
@@ -17,6 +18,7 @@ import {
 } from '@Renderer/Services/Destinations'
 
 const model = defineModel<StreamSettings>({ required: true })
+const accounts = useAccountsStore()
 
 const protocols = [
   { label: 'RTMP / RTMPS', value: 'Rtmp' },
@@ -63,6 +65,49 @@ function remove(index: number): void {
           <Trash2 :size="14" />
         </Button>
       </div>
+      <SettingsRow v-if="providerOf(destination.kind) !== null" label="Account">
+        <div
+          v-if="accounts.statusOf(destination.kind)?.configured !== true"
+          class="text-content-muted"
+        >
+          Not configured. Add the client ID to oauth.local.json.
+        </div>
+        <div v-else-if="accounts.isLinked(destination.kind)" class="flex items-center gap-2">
+          <span class="flex-1 truncate"
+            >Connected as {{ accounts.statusOf(destination.kind)?.displayName }}</span
+          >
+          <Button
+            size="small"
+            severity="secondary"
+            label="Disconnect"
+            @click="accounts.unlink(destination.kind)"
+          />
+        </div>
+        <div
+          v-else-if="accounts.statusOf(destination.kind)?.pending"
+          class="flex items-center gap-2"
+        >
+          <span class="flex-1">
+            Enter code
+            <strong class="tracking-widest">{{
+              accounts.statusOf(destination.kind)?.pending?.userCode
+            }}</strong>
+            in the browser window that opened
+          </span>
+          <Button
+            size="small"
+            severity="secondary"
+            label="Cancel"
+            @click="accounts.cancel(destination.kind)"
+          />
+        </div>
+        <div v-else class="flex items-center gap-2">
+          <Button size="small" label="Connect" @click="accounts.link(destination.kind)" />
+          <span class="text-2xs text-status-live">{{
+            accounts.statusOf(destination.kind)?.error
+          }}</span>
+        </div>
+      </SettingsRow>
       <SettingsRow v-if="destination.kind === 'custom'" label="Protocol">
         <Select
           v-model="destination.protocol"
@@ -72,10 +117,14 @@ function remove(index: number): void {
           fluid
         />
       </SettingsRow>
-      <SettingsRow label="Server">
+      <SettingsRow v-if="!accounts.isLinked(destination.kind)" label="Server">
         <InputText v-model="destination.url" fluid autocomplete="off" />
       </SettingsRow>
-      <SettingsRow label="Stream key" hint="Kept in memory only">
+      <SettingsRow
+        v-if="!accounts.isLinked(destination.kind)"
+        label="Stream key"
+        hint="Kept in memory only"
+      >
         <Password
           v-model="destination.key"
           class="w-full"

@@ -1,0 +1,77 @@
+import { defineStore } from 'pinia'
+import type { AccountProvider, AccountStatus, CategoryMatch } from '@Common/AccountContract'
+import type { DestinationKind } from '@Renderer/Models/SettingsModel'
+import type { Unsubscribe } from '@Renderer/Services/IIpcClient'
+import { useUiStore } from './UiStore'
+
+interface AccountsStoreState {
+  accounts: AccountStatus[]
+  subscription: Unsubscribe | null
+  busy: boolean
+}
+
+export function providerOf(kind: DestinationKind): AccountProvider | null {
+  return kind === 'twitch' || kind === 'youtube' ? kind : null
+}
+
+export const useAccountsStore = defineStore('accounts', {
+  state: (): AccountsStoreState => ({ accounts: [], subscription: null, busy: false }),
+  getters: {
+    statusOf:
+      (state) =>
+      (kind: DestinationKind): AccountStatus | null => {
+        const provider = providerOf(kind)
+        return provider === null
+          ? null
+          : (state.accounts.find((account) => account.provider === provider) ?? null)
+      },
+    isLinked(): (kind: DestinationKind) => boolean {
+      return (kind) => this.statusOf(kind)?.linked ?? false
+    }
+  },
+  actions: {
+    async initialize(): Promise<void> {
+      if (this.subscription !== null) {
+        return
+      }
+      const { desktop } = this.services
+      this.subscription = desktop.onAccountsChanged((accounts) => {
+        this.accounts = accounts
+      })
+      this.accounts = await desktop.getAccounts()
+    },
+    async link(kind: DestinationKind): Promise<void> {
+      const provider = providerOf(kind)
+      if (provider === null || this.busy) {
+        return
+      }
+      this.busy = true
+      try {
+        await this.services.desktop.linkAccount(provider)
+      } catch (error) {
+        useUiStore().notify(error instanceof Error ? error.message : 'Sign-in failed', 'error')
+      } finally {
+        this.busy = false
+      }
+    },
+    async cancel(kind: DestinationKind): Promise<void> {
+      const provider = providerOf(kind)
+      if (provider !== null) {
+        await this.services.desktop.cancelAccountLink(provider)
+      }
+    },
+    async searchCategories(query: string): Promise<CategoryMatch[]> {
+      try {
+        return await this.services.desktop.searchCategories(query)
+      } catch {
+        return []
+      }
+    },
+    async unlink(kind: DestinationKind): Promise<void> {
+      const provider = providerOf(kind)
+      if (provider !== null) {
+        await this.services.desktop.unlinkAccount(provider)
+      }
+    }
+  }
+})

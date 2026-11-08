@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import type { StreamPreparation } from '@Common/AccountContract'
 import type { DestinationStatus, StreamState } from '@Protocol/ProtocolTypes'
 import {
   buildStartPayload,
@@ -11,6 +12,7 @@ import {
   buildRecordingPath,
   buildVideoConfigure
 } from '@Renderer/Services/OutputPayloads'
+import { providerOf, useAccountsStore } from './AccountsStore'
 import { useConnectionStore } from './ConnectionStore'
 import { useSettingsStore } from './SettingsStore'
 import { useUiStore } from './UiStore'
@@ -92,17 +94,37 @@ export const useOutputStore = defineStore('output', {
         useUiStore().notify('Enable at least one destination in Settings, Streaming.', 'error')
         return
       }
+      const accounts = useAccountsStore()
       for (const destination of active) {
-        const problem = validateDestination(destination)
+        const problem = validateDestination(destination, accounts.isLinked(destination.kind))
         if (problem !== null) {
           useUiStore().notify(`${destination.name}: ${problem}`, 'error')
           return
         }
       }
-      const payload = buildStartPayload(settings)
-      await this.guard('streamBusy', () =>
-        this.services.ipcClient.request('Stream.StartMulti', payload)
-      )
+      const prepared = new Map<string, StreamPreparation>()
+      await this.guard('streamBusy', async () => {
+        for (const destination of active) {
+          const provider = providerOf(destination.kind)
+          if (provider === null || !accounts.isLinked(destination.kind)) {
+            continue
+          }
+          try {
+            prepared.set(
+              destination.id,
+              await this.services.desktop.prepareStream(provider, destination.info)
+            )
+          } catch (error) {
+            const reason = error instanceof Error ? error.message : 'Could not prepare the stream'
+            useUiStore().notify(`${destination.name}: ${reason}`, 'error')
+            return
+          }
+        }
+        await this.services.ipcClient.request(
+          'Stream.StartMulti',
+          buildStartPayload(settings, prepared)
+        )
+      })
     },
     async stopStream(): Promise<void> {
       await this.guard('streamBusy', () => this.services.ipcClient.request('Stream.Stop', {}))

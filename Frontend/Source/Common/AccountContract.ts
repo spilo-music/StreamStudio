@@ -1,0 +1,34 @@
+export type AccountProvider = 'twitch' | 'youtube'
+
+export interface PendingLink {
+  userCode: string
+  verificationUri: string
+  expiresIn: number
+}
+
+export interface AccountStatus {
+  provider: AccountProvider
+  configured: boolean
+  linked: boolean
+  displayName: string
+  pending: PendingLink | null
+  error: string
+}
+
+export interface StreamInfoInput {
+  title: string
+  category: string
+  categoryId: string
+  description: string
+  privacy: 'public' | 'unlisted' | 'private'
+}
+
+export interface StreamPreparation {
+  url: string
+  key: string
+}
+
+export interface CategoryMatch {
+  id: string
+  name: string
+}

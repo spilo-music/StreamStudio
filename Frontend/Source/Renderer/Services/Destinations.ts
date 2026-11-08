@@ -1,3 +1,4 @@
+import type { StreamPreparation } from '@Common/AccountContract'
 import type { StreamProtocol, StreamStartMultiRequest } from '@Protocol/ProtocolTypes'
 import type {
   AppSettings,
@@ -44,7 +45,7 @@ export const DestinationPresets: Record<DestinationKind, Preset> = {
 export const DestinationKinds = Object.keys(DestinationPresets) as DestinationKind[]
 
 export function emptyInfo(): DestinationInfo {
-  return { title: '', category: '', description: '', privacy: 'public' }
+  return { title: '', category: '', categoryId: '', description: '', privacy: 'public' }
 }
 
 export function createDestination(
@@ -100,7 +101,10 @@ export function validateUrl(destination: DestinationConfig): string | null {
   return null
 }
 
-export function validateDestination(destination: DestinationConfig): string | null {
+export function validateDestination(destination: DestinationConfig, linked = false): string | null {
+  if (linked) {
+    return null
+  }
   const urlProblem = validateUrl(destination)
   if (urlProblem !== null) {
     return urlProblem
@@ -115,14 +119,20 @@ export function enabledDestinations(settings: AppSettings): DestinationConfig[] 
   return settings.stream.destinations.filter((destination) => destination.enabled)
 }
 
-export function buildStartPayload(settings: AppSettings): StreamStartMultiRequest {
+export function buildStartPayload(
+  settings: AppSettings,
+  prepared: ReadonlyMap<string, StreamPreparation> = new Map()
+): StreamStartMultiRequest {
   return {
     bitrateKbps: settings.stream.bitrateKbps,
-    destinations: enabledDestinations(settings).map((destination) => ({
-      id: destination.id,
-      protocol: destination.protocol,
-      url: destination.url.trim(),
-      key: destination.key.trim()
-    }))
+    destinations: enabledDestinations(settings).map((destination) => {
+      const override = prepared.get(destination.id)
+      return {
+        id: destination.id,
+        protocol: destination.protocol,
+        url: (override?.url ?? destination.url).trim(),
+        key: (override?.key ?? destination.key).trim()
+      }
+    })
   }
 }

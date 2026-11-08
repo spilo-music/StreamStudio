@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AutoComplete from 'primevue/autocomplete'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
@@ -7,9 +8,11 @@ import Select from 'primevue/select'
 import Textarea from 'primevue/textarea'
 import ToggleSwitch from 'primevue/toggleswitch'
 import { computed, ref } from 'vue'
+import type { CategoryMatch } from '@Common/AccountContract'
 import DestinationBadge from '@Renderer/Components/Common/DestinationBadge.vue'
 import type { AppSettings, DestinationConfig } from '@Renderer/Models/SettingsModel'
 import { infoFields, validateDestination } from '@Renderer/Services/Destinations'
+import { useAccountsStore } from '@Renderer/Stores/AccountsStore'
 import { useOutputStore } from '@Renderer/Stores/OutputStore'
 import { useSettingsStore } from '@Renderer/Stores/SettingsStore'
 import { useUiStore } from '@Renderer/Stores/UiStore'
@@ -17,6 +20,8 @@ import { useUiStore } from '@Renderer/Stores/UiStore'
 const settings = useSettingsStore()
 const output = useOutputStore()
 const ui = useUiStore()
+const accounts = useAccountsStore()
+const suggestions = ref<CategoryMatch[]>([])
 const draft = ref<AppSettings>(settings.snapshot())
 
 const privacyOptions = [
@@ -31,7 +36,7 @@ const enabled = computed(() => destinations.value.filter((item) => item.enabled)
 const problems = computed(() => {
   const found = new Map<string, string>()
   for (const destination of enabled.value) {
-    const problem = validateDestination(destination)
+    const problem = validateDestination(destination, accounts.isLinked(destination.kind))
     if (problem !== null) {
       found.set(destination.id, problem)
     }
@@ -46,6 +51,20 @@ function has(
   field: ReturnType<typeof infoFields>[number]
 ): boolean {
   return infoFields(destination.kind).includes(field)
+}
+
+async function search(query: string): Promise<void> {
+  suggestions.value = await accounts.searchCategories(query)
+}
+
+function pick(destination: DestinationConfig, match: CategoryMatch): void {
+  destination.info.category = match.name
+  destination.info.categoryId = match.id
+}
+
+function typed(destination: DestinationConfig, value: string): void {
+  destination.info.category = value
+  destination.info.categoryId = ''
 }
 
 async function start(): Promise<void> {
@@ -92,7 +111,26 @@ async function start(): Promise<void> {
           </label>
           <label v-if="has(destination, 'category')" class="flex flex-col gap-1">
             <span class="text-2xs text-content-muted">Category</span>
-            <InputText v-model="destination.info.category" size="small" maxlength="80" fluid />
+            <AutoComplete
+              v-if="destination.kind === 'twitch' && accounts.isLinked('twitch')"
+              :model-value="destination.info.category"
+              :suggestions="suggestions"
+              option-label="name"
+              size="small"
+              fluid
+              :min-length="2"
+              placeholder="Search Twitch categories"
+              @complete="search($event.query)"
+              @update:model-value="typed(destination, typeof $event === 'string' ? $event : '')"
+              @item-select="pick(destination, $event.value)"
+            />
+            <InputText
+              v-else
+              v-model="destination.info.category"
+              size="small"
+              maxlength="80"
+              fluid
+            />
           </label>
           <label v-if="has(destination, 'description')" class="flex flex-col gap-1">
             <span class="text-2xs text-content-muted">Description</span>
@@ -115,7 +153,10 @@ async function start(): Promise<void> {
               fluid
             />
           </label>
-          <label v-if="destination.key.trim() === ''" class="flex flex-col gap-1">
+          <label
+            v-if="destination.key.trim() === '' && !accounts.isLinked(destination.kind)"
+            class="flex flex-col gap-1"
+          >
             <span class="text-2xs text-content-muted">Stream key (kept in memory only)</span>
             <Password
               v-model="destination.key"
@@ -135,8 +176,8 @@ async function start(): Promise<void> {
       </section>
     </div>
     <p v-if="destinations.length > 0" class="mt-3 text-2xs text-content-muted">
-      Titles and categories are remembered for next time. They are pushed to the platform once the
-      account is linked.
+      Titles and categories are remembered for next time. Connected accounts get the title and
+      category pushed automatically and need no stream key.
     </p>
     <div class="mt-4 flex justify-end gap-2">
       <Button text severity="secondary" label="Cancel" @click="ui.closeDialog()" />

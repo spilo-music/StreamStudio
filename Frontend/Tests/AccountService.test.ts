@@ -1,0 +1,236 @@
+import { describe, expect, test } from 'bun:test'
+import { AccountService } from '../Source/Main/Accounts/AccountService'
+import type {
+  SecretVault,
+  StoredAccounts,
+  StreamInfoInput
+} from '../Source/Main/Accounts/AccountTypes'
+import { parseOAuthConfig } from '../Source/Main/Accounts/OAuthConfig'
+
+interface RecordedCall {
+  url: string
+  method: string
+  body: string
+  authorization: string
+}
+
+class MemoryVault implements SecretVault {
+  public saved: StoredAccounts = {}
+
+  public constructor(private readonly initial: StoredAccounts = {}) {}
+
+  public load(): Promise<StoredAccounts> {
+    return Promise.resolve(this.initial)
+  }
+
+  public save(accounts: StoredAccounts): Promise<void> {
+    this.saved = accounts
+    return Promise.resolve()
+  }
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status })
+}
+
+const info: StreamInfoInput = {
+  title: 'Hello',
+  category: 'Chess',
+  categoryId: '743',
+  description: 'desc',
+  privacy: 'public'
+}
+
+function build(
+  handler: (call: RecordedCall) => Response,
+  vault: SecretVault,
+  now: () => number = () => 1_000_000
+): { service: AccountService; calls: RecordedCall[]; opened: string[] } {
+  const calls: RecordedCall[] = []
+  const opened: string[] = []
+  const service = new AccountService({
+    config: parseOAuthConfig(
+      JSON.stringify({
+        twitch: { clientId: 'tw' },
+        youtube: { clientId: 'yt', clientSecret: 'secret' }
+      })
+    ),
+    vault,
+    fetcher: (url, init) => {
+      const headers = new Headers(init?.headers)
+      const call: RecordedCall = {
+        url,
+        method: init?.method ?? 'GET',
+        body: typeof init?.body === 'string' ? init.body : '',
+        authorization: headers.get('Authorization') ?? ''
+      }
+      calls.push(call)
+      return Promise.resolve(handler(call))
+    },
+    now,
+    sleep: () => Promise.resolve(),
+    openUrl: (url) => opened.push(url)
+  })
+  return { service, calls, opened }
+}
+
+async function settle(): Promise<void> {
+  for (let index = 0; index < 20; index += 1) {
+    await Promise.resolve()
+  }
+}
+
+describe('parseOAuthConfig', () => {
+  test('requires a secret for YouTube only', () => {
+    const config = parseOAuthConfig(
+      JSON.stringify({ twitch: { clientId: 'a' }, youtube: { clientId: 'b' } })
+    )
+    expect(config.twitch).toEqual({ clientId: 'a' })
+    expect(config.youtube).toBeNull()
+  })
+
+  test('survives garbage', () => {
+    expect(parseOAuthConfig('not json')).toEqual({ twitch: null, youtube: null })
+  })
+})
+
+describe('AccountService', () => {
+  test('links a Twitch account through the device code flow', async () => {
+    let polls = 0
+    const vault = new MemoryVault()
+    const { service, opened } = build((call) => {
+      if (call.url.endsWith('/oauth2/device')) {
+        return json({
+          device_code: 'dc',
+          user_code: 'ABCD',
+          verification_uri: 'https://www.twitch.tv/activate',
+          expires_in: 600,
+          interval: 1
+        })
+      }
+      if (call.url.endsWith('/oauth2/token')) {
+        polls += 1
+        return polls < 2
+          ? json({ message: 'authorization_pending' }, 400)
+          : json({ access_token: 'at', refresh_token: 'rt', expires_in: 3600 })
+      }
+      return json({ data: [{ id: '42', display_name: 'Streamer', login: 'streamer' }] })
+    }, vault)
+    await service.load()
+    const pending = await service.link('twitch')
+    expect(pending.userCode).toBe('ABCD')
+    expect(opened).toEqual(['https://www.twitch.tv/activate'])
+    await settle()
+    const status = service.status().find((item) => item.provider === 'twitch')
+    expect(status?.linked).toBe(true)
+    expect(status?.displayName).toBe('Streamer')
+    expect(status?.pending).toBeNull()
+    expect(vault.saved.twitch?.refreshToken).toBe('rt')
+  })
+
+  test('reports a declined sign-in', async () => {
+    const { service } = build((call) => {
+      if (call.url.endsWith('/oauth2/device')) {
+        return json({
+          device_code: 'dc',
+          user_code: 'ABCD',
+          verification_uri: 'https://www.twitch.tv/activate',
+          expires_in: 600,
+          interval: 1
+        })
+      }
+      return json({ message: 'access_denied' }, 400)
+    }, new MemoryVault())
+    await service.link('twitch')
+    await settle()
+    const status = service.status().find((item) => item.provider === 'twitch')
+    expect(status?.linked).toBe(false)
+    expect(status?.error).toContain('declined')
+  })
+
+  test('prepare refreshes an expired token and pushes the title and category', async () => {
+    const vault = new MemoryVault({
+      twitch: {
+        accessToken: 'old',
+        refreshToken: 'rt',
+        expiresAt: 0,
+        userId: '42',
+        displayName: 'S'
+      }
+    })
+    const { service, calls } = build((call) => {
+      if (call.body.includes('grant_type=refresh_token')) {
+        return json({ access_token: 'new', refresh_token: 'rt2', expires_in: 3600 })
+      }
+      if (call.url.includes('/streams/key')) {
+        return json({ data: [{ stream_key: 'live_key' }] })
+      }
+      return json({}, 204)
+    }, vault)
+    await service.load()
+    const prepared = await service.prepare('twitch', info)
+    expect(prepared).toEqual({ url: 'rtmp://live.twitch.tv/app', key: 'live_key' })
+    const patch = calls.find((call) => call.method === 'PATCH')
+    expect(patch?.authorization).toBe('Bearer new')
+    expect(JSON.parse(patch?.body ?? '{}')).toEqual({ title: 'Hello', game_id: '743' })
+    expect(vault.saved.twitch?.refreshToken).toBe('rt2')
+  })
+
+  test('drops the account when the refresh token is rejected', async () => {
+    const vault = new MemoryVault({
+      twitch: {
+        accessToken: 'old',
+        refreshToken: 'rt',
+        expiresAt: 0,
+        userId: '42',
+        displayName: 'S'
+      }
+    })
+    const { service } = build(() => json({ message: 'bad' }, 400), vault)
+    await service.load()
+    const failure = await service.prepare('twitch', info).then(
+      () => null,
+      (error: unknown) => error
+    )
+    expect(failure).toBeInstanceOf(Error)
+    expect(service.status().find((item) => item.provider === 'twitch')?.linked).toBe(false)
+  })
+
+  test('prepare fails when the account is not connected', async () => {
+    const { service } = build(() => json({}), new MemoryVault())
+    await service.load()
+    const failure = await service.prepare('youtube', info).then(
+      () => null,
+      (error: unknown) => error
+    )
+    expect(String(failure)).toContain('not connected')
+  })
+
+  test('category search needs a linked account and two characters', async () => {
+    const vault = new MemoryVault({
+      twitch: {
+        accessToken: 'at',
+        refreshToken: 'rt',
+        expiresAt: 9_999_999_999,
+        userId: '42',
+        displayName: 'S'
+      }
+    })
+    const { service, calls } = build(() => json({ data: [{ id: '743', name: 'Chess' }] }), vault)
+    await service.load()
+    expect(await service.searchCategories('c')).toEqual([])
+    expect(calls).toHaveLength(0)
+    expect(await service.searchCategories('ches')).toEqual([{ id: '743', name: 'Chess' }])
+  })
+
+  test('unlink forgets the account', async () => {
+    const vault = new MemoryVault({
+      twitch: { accessToken: 'at', refreshToken: 'rt', expiresAt: 1, userId: '1', displayName: 'S' }
+    })
+    const { service } = build(() => json({}), vault)
+    await service.load()
+    service.unlink('twitch')
+    expect(service.status().find((item) => item.provider === 'twitch')?.linked).toBe(false)
+    expect(vault.saved.twitch).toBeUndefined()
+  })
+})

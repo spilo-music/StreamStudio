@@ -1,0 +1,386 @@
+import { AccountError } from './AccountTypes'
+import type {
+  CategoryMatch,
+  Endpoints,
+  ProviderConfig,
+  StoredAccount,
+  StreamInfoInput,
+  StreamPreparation
+} from './AccountTypes'
+
+export type Fetcher = (input: string, init?: RequestInit) => Promise<Response>
+
+export interface DeviceCode {
+  deviceCode: string
+  userCode: string
+  verificationUri: string
+  expiresIn: number
+  interval: number
+}
+
+export interface TokenSet {
+  accessToken: string
+  refreshToken: string
+  expiresIn: number
+}
+
+export type PollOutcome =
+  | { kind: 'pending' }
+  | { kind: 'slow' }
+  | { kind: 'denied' }
+  | { kind: 'expired' }
+  | { kind: 'done'; tokens: TokenSet }
+
+const DeviceGrant = 'urn:ietf:params:oauth:grant-type:device_code'
+const TwitchScopes = 'channel:read:stream_key channel:manage:broadcast'
+const YouTubeScopes =
+  'https://www.googleapis.com/auth/youtube https://www.googleapis.com/auth/youtube.force-ssl'
+
+function form(values: Record<string, string>): RequestInit {
+  return {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(values).toString()
+  }
+}
+
+async function readJson(response: Response): Promise<Record<string, unknown>> {
+  try {
+    const value: unknown = await response.json()
+    return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
+  } catch {
+    return {}
+  }
+}
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value : ''
+}
+
+function number(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
+function tokensFrom(body: Record<string, unknown>, previousRefresh = ''): TokenSet {
+  const accessToken = text(body['access_token'])
+  if (accessToken === '') {
+    throw new AccountError('The sign-in server did not return an access token')
+  }
+  return {
+    accessToken,
+    refreshToken: text(body['refresh_token']) || previousRefresh,
+    expiresIn: number(body['expires_in'], 3600)
+  }
+}
+
+export class TwitchClient {
+  public constructor(
+    private readonly config: ProviderConfig,
+    private readonly endpoints: Endpoints,
+    private readonly fetcher: Fetcher
+  ) {}
+
+  public async requestDeviceCode(): Promise<DeviceCode> {
+    const response = await this.fetcher(
+      `${this.endpoints.twitchId}/oauth2/device`,
+      form({ client_id: this.config.clientId, scopes: TwitchScopes })
+    )
+    const body = await readJson(response)
+    if (!response.ok || text(body['device_code']) === '') {
+      throw new AccountError(
+        `Twitch refused the sign-in request: ${text(body['message']) || String(response.status)}`
+      )
+    }
+    return {
+      deviceCode: text(body['device_code']),
+      userCode: text(body['user_code']),
+      verificationUri: text(body['verification_uri']),
+      expiresIn: number(body['expires_in'], 600),
+      interval: number(body['interval'], 5)
+    }
+  }
+
+  public async poll(deviceCode: string): Promise<PollOutcome> {
+    const response = await this.fetcher(
+      `${this.endpoints.twitchId}/oauth2/token`,
+      form({
+        client_id: this.config.clientId,
+        scopes: TwitchScopes,
+        device_code: deviceCode,
+        grant_type: DeviceGrant
+      })
+    )
+    const body = await readJson(response)
+    if (response.ok) {
+      return { kind: 'done', tokens: tokensFrom(body) }
+    }
+    const message = text(body['message'])
+    if (message === 'authorization_pending') {
+      return { kind: 'pending' }
+    }
+    if (message === 'slow_down') {
+      return { kind: 'slow' }
+    }
+    if (message === 'access_denied') {
+      return { kind: 'denied' }
+    }
+    if (message === 'invalid device code' || message === 'expired_token') {
+      return { kind: 'expired' }
+    }
+    throw new AccountError(`Twitch sign-in failed: ${message || String(response.status)}`)
+  }
+
+  public async refresh(refreshToken: string): Promise<TokenSet> {
+    const response = await this.fetcher(
+      `${this.endpoints.twitchId}/oauth2/token`,
+      form({
+        client_id: this.config.clientId,
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken
+      })
+    )
+    const body = await readJson(response)
+    if (!response.ok) {
+      throw new AccountError('The Twitch sign-in expired, connect the account again')
+    }
+    return tokensFrom(body, refreshToken)
+  }
+
+  private headers(token: string): Record<string, string> {
+    return { Authorization: `Bearer ${token}`, 'Client-Id': this.config.clientId }
+  }
+
+  public async identity(token: string): Promise<{ id: string; name: string }> {
+    const response = await this.fetcher(`${this.endpoints.twitchApi}/users`, {
+      headers: this.headers(token)
+    })
+    const body = await readJson(response)
+    const first = Array.isArray(body['data'])
+      ? (body['data'][0] as Record<string, unknown> | undefined)
+      : undefined
+    if (!response.ok || first === undefined) {
+      throw new AccountError('Could not read the Twitch account')
+    }
+    return { id: text(first['id']), name: text(first['display_name']) || text(first['login']) }
+  }
+
+  public async prepare(
+    account: StoredAccount,
+    token: string,
+    info: StreamInfoInput
+  ): Promise<StreamPreparation> {
+    const keyResponse = await this.fetcher(
+      `${this.endpoints.twitchApi}/streams/key?broadcaster_id=${encodeURIComponent(account.userId)}`,
+      { headers: this.headers(token) }
+    )
+    const keyBody = await readJson(keyResponse)
+    const entry = Array.isArray(keyBody['data'])
+      ? (keyBody['data'][0] as Record<string, unknown> | undefined)
+      : undefined
+    const key = text(entry?.['stream_key'])
+    if (!keyResponse.ok || key === '') {
+      throw new AccountError('Could not get the Twitch stream key')
+    }
+    const update: Record<string, string> = {}
+    if (info.title.trim() !== '') {
+      update['title'] = info.title.trim()
+    }
+    if (info.categoryId !== '') {
+      update['game_id'] = info.categoryId
+    }
+    if (Object.keys(update).length > 0) {
+      const patch = await this.fetcher(
+        `${this.endpoints.twitchApi}/channels?broadcaster_id=${encodeURIComponent(account.userId)}`,
+        {
+          method: 'PATCH',
+          headers: { ...this.headers(token), 'Content-Type': 'application/json' },
+          body: JSON.stringify(update)
+        }
+      )
+      if (!patch.ok) {
+        throw new AccountError('Twitch did not accept the title or category')
+      }
+    }
+    return { url: 'rtmp://live.twitch.tv/app', key }
+  }
+
+  public async searchCategories(token: string, query: string): Promise<CategoryMatch[]> {
+    const response = await this.fetcher(
+      `${this.endpoints.twitchApi}/search/categories?first=8&query=${encodeURIComponent(query)}`,
+      { headers: this.headers(token) }
+    )
+    const body = await readJson(response)
+    if (!response.ok || !Array.isArray(body['data'])) {
+      return []
+    }
+    return body['data']
+      .map((item) => item as Record<string, unknown>)
+      .map((item) => ({ id: text(item['id']), name: text(item['name']) }))
+      .filter((item) => item.id !== '' && item.name !== '')
+  }
+}
+
+export class YouTubeClient {
+  public constructor(
+    private readonly config: ProviderConfig,
+    private readonly endpoints: Endpoints,
+    private readonly fetcher: Fetcher
+  ) {}
+
+  public async requestDeviceCode(): Promise<DeviceCode> {
+    const response = await this.fetcher(
+      `${this.endpoints.googleOAuth}/device/code`,
+      form({ client_id: this.config.clientId, scope: YouTubeScopes })
+    )
+    const body = await readJson(response)
+    if (!response.ok || text(body['device_code']) === '') {
+      throw new AccountError(
+        `Google refused the sign-in request: ${text(body['error']) || String(response.status)}`
+      )
+    }
+    return {
+      deviceCode: text(body['device_code']),
+      userCode: text(body['user_code']),
+      verificationUri: text(body['verification_url']),
+      expiresIn: number(body['expires_in'], 1800),
+      interval: number(body['interval'], 5)
+    }
+  }
+
+  public async poll(deviceCode: string): Promise<PollOutcome> {
+    const response = await this.fetcher(
+      `${this.endpoints.googleOAuth}/token`,
+      form({
+        client_id: this.config.clientId,
+        client_secret: this.config.clientSecret ?? '',
+        device_code: deviceCode,
+        grant_type: DeviceGrant
+      })
+    )
+    const body = await readJson(response)
+    if (response.ok) {
+      return { kind: 'done', tokens: tokensFrom(body) }
+    }
+    const error = text(body['error'])
+    if (error === 'authorization_pending') {
+      return { kind: 'pending' }
+    }
+    if (error === 'slow_down') {
+      return { kind: 'slow' }
+    }
+    if (error === 'access_denied') {
+      return { kind: 'denied' }
+    }
+    if (error === 'expired_token') {
+      return { kind: 'expired' }
+    }
+    throw new AccountError(
+      `Google sign-in failed: ${text(body['error_description']) || error || String(response.status)}`
+    )
+  }
+
+  public async refresh(refreshToken: string): Promise<TokenSet> {
+    const response = await this.fetcher(
+      `${this.endpoints.googleOAuth}/token`,
+      form({
+        client_id: this.config.clientId,
+        client_secret: this.config.clientSecret ?? '',
+        refresh_token: refreshToken,
+        grant_type: 'refresh_token'
+      })
+    )
+    const body = await readJson(response)
+    if (!response.ok) {
+      throw new AccountError('The Google sign-in expired, connect the account again')
+    }
+    return tokensFrom(body, refreshToken)
+  }
+
+  private headers(token: string): Record<string, string> {
+    return { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+  }
+
+  public async identity(token: string): Promise<{ id: string; name: string }> {
+    const response = await this.fetcher(
+      `${this.endpoints.googleApi}/channels?part=snippet&mine=true`,
+      {
+        headers: this.headers(token)
+      }
+    )
+    const body = await readJson(response)
+    const first = Array.isArray(body['items'])
+      ? (body['items'][0] as Record<string, unknown> | undefined)
+      : undefined
+    if (!response.ok || first === undefined) {
+      throw new AccountError('No YouTube channel was found on this Google account')
+    }
+    const snippet = (first['snippet'] ?? {}) as Record<string, unknown>
+    return { id: text(first['id']), name: text(snippet['title']) }
+  }
+
+  private async call(
+    token: string,
+    path: string,
+    init: RequestInit = {}
+  ): Promise<Record<string, unknown>> {
+    const response = await this.fetcher(`${this.endpoints.googleApi}${path}`, {
+      ...init,
+      headers: { ...this.headers(token), ...(init.headers as Record<string, string> | undefined) }
+    })
+    const body = await readJson(response)
+    if (!response.ok) {
+      const error = (body['error'] ?? {}) as Record<string, unknown>
+      throw new AccountError(`YouTube: ${text(error['message']) || String(response.status)}`)
+    }
+    return body
+  }
+
+  public async prepare(token: string, info: StreamInfoInput): Promise<StreamPreparation> {
+    const listed = await this.call(token, '/liveStreams?part=snippet,cdn&mine=true&maxResults=25')
+    const items = Array.isArray(listed['items'])
+      ? (listed['items'] as Array<Record<string, unknown>>)
+      : []
+    let stream = items.find(
+      (item) => text(((item['cdn'] ?? {}) as Record<string, unknown>)['ingestionType']) === 'rtmp'
+    )
+    if (stream === undefined) {
+      stream = await this.call(token, '/liveStreams?part=snippet,cdn', {
+        method: 'POST',
+        body: JSON.stringify({
+          snippet: { title: 'StreamStudio' },
+          cdn: { ingestionType: 'rtmp', resolution: 'variable', frameRate: 'variable' }
+        })
+      })
+    }
+    const cdn = (stream['cdn'] ?? {}) as Record<string, unknown>
+    const ingestion = (cdn['ingestionInfo'] ?? {}) as Record<string, unknown>
+    const streamId = text(stream['id'])
+    const address = text(ingestion['ingestionAddress'])
+    const key = text(ingestion['streamName'])
+    if (streamId === '' || address === '' || key === '') {
+      throw new AccountError('YouTube did not return a stream key')
+    }
+    const broadcast = await this.call(token, '/liveBroadcasts?part=snippet,status,contentDetails', {
+      method: 'POST',
+      body: JSON.stringify({
+        snippet: {
+          title: info.title.trim() === '' ? 'Live stream' : info.title.trim(),
+          description: info.description,
+          scheduledStartTime: new Date().toISOString()
+        },
+        status: { privacyStatus: info.privacy, selfDeclaredMadeForKids: false },
+        contentDetails: { enableAutoStart: true, enableAutoStop: true, enableDvr: true }
+      })
+    })
+    const broadcastId = text(broadcast['id'])
+    if (broadcastId === '') {
+      throw new AccountError('YouTube did not create the broadcast')
+    }
+    await this.call(
+      token,
+      `/liveBroadcasts/bind?id=${encodeURIComponent(broadcastId)}&part=id,contentDetails&streamId=${encodeURIComponent(streamId)}`,
+      { method: 'POST' }
+    )
+    return { url: address, key }
+  }
+}

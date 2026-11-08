@@ -159,6 +159,12 @@ Sources can be selected, moved and resized directly in the preview like in OBS: 
 
 Settings → Video → Preview scaling picks `Fill` (default, covers the whole preview and crops the edges that do not fit) or `Fit` (whole canvas, letterboxed); both are plain CSS `object-fit` on the canvas.
 
+## Linked accounts (Twitch, YouTube)
+
+Settings, Streaming shows an Account row for Twitch and YouTube destinations. Connect starts the OAuth device code flow: the app shows a code, opens the platform's activation page, and finishes when you approve. Once linked, the stream key and server are fetched automatically at Go Live, the title and category are pushed to the platform, and no key needs to be typed. Twitch categories are searched live in the Go Live dialog. For YouTube a stream and a broadcast (auto start, auto stop) are created and bound with the chosen visibility.
+
+Setup: copy `oauth.local.example.json` to `oauth.local.json` (git-ignored) next to this README and fill in the client IDs (Twitch needs only the client ID, Google needs the client ID and secret). The file is looked up via `STREAMSTUDIO_OAUTH_FILE`, the user data folder, then the project folder. Tokens are stored encrypted with the OS (Electron safeStorage, DPAPI on Windows) in the user data folder and never reach the renderer.
+
 ## Getting libobs
 
 libobs is not on a package manager, and it is large, so it is not fetched automatically. Two ways to point the build at it:

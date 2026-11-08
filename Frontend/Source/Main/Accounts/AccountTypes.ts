@@ -1,0 +1,58 @@
+import type {
+  AccountProvider,
+  AccountStatus,
+  CategoryMatch,
+  PendingLink,
+  StreamInfoInput,
+  StreamPreparation
+} from '@Common/AccountContract'
+
+export type {
+  AccountProvider,
+  AccountStatus,
+  CategoryMatch,
+  PendingLink,
+  StreamInfoInput,
+  StreamPreparation
+}
+
+export interface ProviderConfig {
+  clientId: string
+  clientSecret?: string
+}
+
+export interface OAuthConfig {
+  twitch: ProviderConfig | null
+  youtube: ProviderConfig | null
+}
+
+export interface Endpoints {
+  twitchId: string
+  twitchApi: string
+  googleOAuth: string
+  googleApi: string
+}
+
+export const DefaultEndpoints: Endpoints = {
+  twitchId: 'https://id.twitch.tv',
+  twitchApi: 'https://api.twitch.tv/helix',
+  googleOAuth: 'https://oauth2.googleapis.com',
+  googleApi: 'https://www.googleapis.com/youtube/v3'
+}
+
+export interface StoredAccount {
+  accessToken: string
+  refreshToken: string
+  expiresAt: number
+  userId: string
+  displayName: string
+}
+
+export type StoredAccounts = Partial<Record<AccountProvider, StoredAccount>>
+
+export interface SecretVault {
+  load(): Promise<StoredAccounts>
+  save(accounts: StoredAccounts): Promise<void>
+}
+
+export class AccountError extends Error {}
