@@ -10,7 +10,7 @@ class DevelopmentSession {
 
   public async run(): Promise<void> {
     await Shell.run(['bun', 'Scripts/GenerateProtocol.ts'])
-    await BuildTarget.buildBackend('Debug')
+    await BuildTarget.buildBackend('Release')
     await this.buildMainProcess()
     this.viteProcess = Bun.spawn(['bunx', '--bun', 'vite', '--port', '5173', '--strictPort'], {
       cwd: this.frontend,
