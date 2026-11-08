@@ -42,6 +42,7 @@ export interface DesktopBridge {
   getAccounts(): Promise<AccountStatus[]>
   linkAccount(provider: AccountProvider): Promise<PendingLink>
   cancelAccountLink(provider: AccountProvider): Promise<void>
+  openOAuthConfig(): Promise<void>
   unlinkAccount(provider: AccountProvider): Promise<void>
   prepareStream(provider: AccountProvider, info: StreamInfoInput): Promise<StreamPreparation>
   searchCategories(query: string): Promise<CategoryMatch[]>
@@ -66,6 +67,7 @@ export const BridgeChannels = {
   AccountsUnlink: 'accounts:unlink',
   AccountsPrepare: 'accounts:prepare',
   AccountsSearch: 'accounts:search',
+  AccountsOpenConfig: 'accounts:openConfig',
   AccountsChanged: 'accounts:changed',
   SystemHardware: 'system:hardware',
   SystemNetwork: 'system:network',

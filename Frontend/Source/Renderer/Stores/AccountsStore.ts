@@ -57,6 +57,9 @@ export const useAccountsStore = defineStore('accounts', {
         this.busy = false
       }
     },
+    async openConfig(): Promise<void> {
+      await this.services.desktop.openOAuthConfig()
+    },
     async cancel(kind: DestinationKind): Promise<void> {
       const provider = providerOf(kind)
       if (provider !== null) {

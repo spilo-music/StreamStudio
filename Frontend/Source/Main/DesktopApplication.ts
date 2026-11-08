@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
 import { BackendEndpointFactory } from './BackendEndpointFactory'
@@ -57,7 +58,7 @@ export class DesktopApplication {
     )
     const window = new MainWindow(join(app.getAppPath(), 'Dist', 'Preload', 'Preload.cjs'), {
       devServerUrl: process.env['VITE_DEV_SERVER_URL'],
-      indexFile: join(app.getAppPath(), 'Dist', 'Renderer', 'Index.html')
+      indexFile: this.findIndexFile()
     })
     this.supervisor = supervisor
     this.window = window
@@ -69,6 +70,12 @@ export class DesktopApplication {
     ).register()
     supervisor.start()
     await window.open()
+  }
+
+  private findIndexFile(): string {
+    const directory = join(app.getAppPath(), 'Dist', 'Renderer')
+    const found = ['Index.html', 'index.html'].find((name) => existsSync(join(directory, name)))
+    return join(directory, found ?? 'Index.html')
   }
 
   private resolveBackendExecutable(): string {

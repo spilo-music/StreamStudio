@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { Shell } from './Shell'
 
 await Shell.run(['bun', 'run', 'lint'], Shell.path('Frontend'))
+await Shell.run(['bun', 'run', 'lint'], Shell.path('Installer'))
 
 const clangFormat = Bun.which('clang-format')
 if (clangFormat === null) {

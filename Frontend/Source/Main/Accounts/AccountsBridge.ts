@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { app, ipcMain, safeStorage, shell } from 'electron'
@@ -99,6 +99,21 @@ export class AccountsBridge {
         throw new Error('Unknown platform')
       }
       return this.service.link(provider)
+    })
+    ipcMain.handle(BridgeChannels.AccountsOpenConfig, () => {
+      const path = join(app.getPath('userData'), 'oauth.local.json')
+      if (!existsSync(path)) {
+        mkdirSync(dirname(path), { recursive: true })
+        writeFileSync(
+          path,
+          JSON.stringify(
+            { twitch: { clientId: '' }, youtube: { clientId: '', clientSecret: '' } },
+            null,
+            2
+          ) + '\n'
+        )
+      }
+      shell.showItemInFolder(path)
     })
     ipcMain.handle(BridgeChannels.AccountsCancel, (_event, provider: unknown) => {
       if (isProvider(provider)) {

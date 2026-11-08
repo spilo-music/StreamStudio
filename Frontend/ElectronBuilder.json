@@ -12,10 +12,15 @@
     {
       "from": "Resources/Backend",
       "to": "Backend",
-      "filter": ["**/*", "!**/*.pdb", "!**/*.ilk"]
+      "filter": ["**/*", "!**/*.pdb", "!**/*.ilk", "!**/obs-bro/**"]
+    },
+    {
+      "from": "../Installer/Dist",
+      "to": "Uninstaller"
     }
   ],
   "win": {
-    "target": ["dir"]
+    "target": ["dir"],
+    "icon": "../Installer/Assets/Icon.ico"
   }
 }

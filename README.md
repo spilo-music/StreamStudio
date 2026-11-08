@@ -169,6 +169,19 @@ Setup: copy `oauth.local.example.json` to `oauth.local.json` (git-ignored) next 
 
 Settings, General, Run Auto Settings measures the computer and the connection and fills in the output settings. It reads the processor threads, memory, graphics vendor and display size, then runs a short upload test against Cloudflare's public speed test (about six seconds of dummy data, three parallel streams, the first 1.2 seconds ignored as warm-up). The bitrate is the measured upload times a safety share (70 percent, less on a jittery line) divided by the number of enabled destinations, capped by the lowest platform limit. Resolution and frame rate are the lower of what the bitrate and the hardware can carry. The result is shown as a before and after table and nothing changes until you apply it and press OK.
 
+## Installer
+
+`bun run package` builds the backend, the app and then `Installer/Release/StreamStudio-Setup-<version>.exe`, a single branded setup program (Electron and Vue, same look as the app). It has a welcome screen, install folder and shortcut options, a progress screen and a finish screen. Run again on a machine that has the app and it offers update, repair and uninstall.
+
+How it works:
+
+- The program files are a zip appended to the end of the setup exe. The installer reads it in place, extracts into `<folder>.installing`, then swaps it into place, so a failed update keeps the old version.
+- It installs per user (default `%LOCALAPPDATA%\Programs\StreamStudio`), needs no administrator rights, and refuses system folders, drive roots and folders that already hold other files. A folder is only ever removed if it carries the `StreamStudio.install.json` marker.
+- It writes shortcuts and an Apps and features entry under `HKCU`. The uninstall command is `StreamStudio.exe --uninstall`, which loads the same wizard from `resources/Uninstaller`, so no second copy of the installer is stored.
+- Uninstall can optionally delete settings, scenes and connected accounts.
+- Silent mode for scripts and tests: `StreamStudio-Setup-<version>.exe --silent --dir=<folder> --no-desktop-shortcut --no-start-menu --no-launch --log=<file>`, and `StreamStudio.exe --uninstall --silent [--remove-data]`.
+- `bun Scripts/MakeIcon.ts` in `Installer/` regenerates the icon and splash from `Assets/*.svg`.
+
 ## Getting libobs
 
 libobs is not on a package manager, and it is large, so it is not fetched automatically. Two ways to point the build at it:

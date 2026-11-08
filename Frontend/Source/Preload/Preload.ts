@@ -99,6 +99,10 @@ class ElectronDesktopBridge implements DesktopBridge {
     return ipcRenderer.invoke(BridgeChannels.AccountsCancel, provider) as Promise<void>
   }
 
+  public openOAuthConfig(): Promise<void> {
+    return ipcRenderer.invoke(BridgeChannels.AccountsOpenConfig) as Promise<void>
+  }
+
   public unlinkAccount(provider: AccountProvider): Promise<void> {
     return ipcRenderer.invoke(BridgeChannels.AccountsUnlink, provider) as Promise<void>
   }
@@ -177,6 +181,7 @@ contextBridge.exposeInMainWorld('desktop', {
   getAccounts: () => bridge.getAccounts(),
   linkAccount: (provider: AccountProvider) => bridge.linkAccount(provider),
   cancelAccountLink: (provider: AccountProvider) => bridge.cancelAccountLink(provider),
+  openOAuthConfig: () => bridge.openOAuthConfig(),
   unlinkAccount: (provider: AccountProvider) => bridge.unlinkAccount(provider),
   prepareStream: (provider: AccountProvider, info: StreamInfoInput) =>
     bridge.prepareStream(provider, info),

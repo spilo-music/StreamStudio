@@ -1,0 +1,75 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: #0a0b0c;
+  color: #f2f3f5;
+  font-family: 'Inter Variable', Inter, system-ui, sans-serif;
+  font-size: 13px;
+  overflow: hidden;
+  user-select: none;
+}
+
+.drag {
+  -webkit-app-region: drag;
+}
+
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex h-9 items-center justify-center rounded-md px-4 text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40;
+  }
+  .btn-primary {
+    @apply bg-primary text-surface-window hover:bg-primary-light;
+  }
+  .btn-ghost {
+    @apply text-content-secondary hover:bg-surface-hover;
+  }
+  .btn-danger {
+    @apply bg-status-danger text-white hover:brightness-110;
+  }
+  .field {
+    @apply h-9 w-full rounded-md border border-transparent bg-surface-field px-3 text-[13px] text-content-primary outline-none focus:border-primary/60;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.rise {
+  animation: rise 0.28s ease-out both;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.shimmer {
+  background-image: linear-gradient(90deg, #3bc40f 0%, #7dff4f 50%, #3bc40f 100%);
+  background-size: 200% 100%;
+  animation: shimmer 2.4s linear infinite;
+}

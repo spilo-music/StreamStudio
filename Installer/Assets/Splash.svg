@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 270">
+  <rect width="480" height="270" fill="#0a0b0c"/>
+  <circle cx="60" cy="30" r="150" fill="#53fc18" opacity="0.10"/>
+  <g transform="translate(176 52) scale(0.48)">
+    <rect width="256" height="256" rx="58" fill="#53fc18"/>
+    <g fill="none" stroke="#0a0b0c" stroke-width="16" stroke-linecap="round">
+      <path d="M92 90a54 54 0 0 0 0 76"/>
+      <path d="M164 90a54 54 0 0 1 0 76"/>
+      <path d="M66 62a90 90 0 0 0 0 132"/>
+      <path d="M190 62a90 90 0 0 1 0 132"/>
+    </g>
+    <circle cx="128" cy="128" r="22" fill="#0a0b0c"/>
+  </g>
+  <text x="240" y="208" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="700" fill="#f2f3f5">StreamStudio Setup</text>
+  <text x="240" y="232" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#7d838c">Preparing the installer...</text>
+</svg>

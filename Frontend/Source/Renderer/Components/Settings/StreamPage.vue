@@ -73,9 +73,15 @@ function remove(index: number): void {
       <SettingsRow v-if="providerOf(destination.kind) !== null" label="Account" tag="div">
         <div
           v-if="accounts.statusOf(destination.kind)?.configured !== true"
-          class="text-content-muted"
+          class="flex items-center gap-2 text-content-muted"
         >
-          Not configured. Add the client ID to oauth.local.json.
+          <span class="flex-1">Not configured. Add your client IDs to oauth.local.json.</span>
+          <Button
+            size="small"
+            severity="secondary"
+            label="Open config file"
+            @click="accounts.openConfig()"
+          />
         </div>
         <div v-else-if="accounts.isLinked(destination.kind)" class="flex items-center gap-2">
           <span class="flex-1 truncate"
