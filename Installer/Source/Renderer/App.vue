@@ -258,7 +258,7 @@ onBeforeUnmount(() => {
         <label class="mt-5 flex cursor-pointer items-start gap-2.5">
           <input v-model="removeUserData" type="checkbox" class="mt-0.5 h-4 w-4 accent-[#e5334f]" />
           <span>
-            Also delete my settings, scenes and connected accounts
+            Also delete my settings, scenes and connected accounts (cannot be undone)
             <span class="block text-2xs text-content-muted"
               >Leave this off to keep them for a later reinstall.</span
             >

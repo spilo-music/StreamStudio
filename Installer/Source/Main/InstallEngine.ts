@@ -10,7 +10,7 @@ import {
   checkInstallDirectory,
   MarkerFile,
   stagingDir,
-  UserDataFolder
+  UserDataFolders
 } from './InstallPaths'
 import type { Environment, FileSystemProbe } from './InstallPaths'
 import type { Registry } from './Registry'
@@ -153,7 +153,7 @@ export class InstallEngine {
     options: UninstallOptions,
     report: ProgressReporter,
     keepFile = ''
-  ): Promise<boolean> {
+  ): Promise<string[]> {
     if (!canRemoveInstall(dir, nodeProbe)) {
       throw new Error('This folder was not installed by StreamStudio, so it will not be removed.')
     }
@@ -164,6 +164,7 @@ export class InstallEngine {
     this.deps.shortcuts.remove(this.startMenuShortcut())
     report({ phase: 'removing', fraction: 0.35, detail: 'Removing program files' })
     const entries = await readdir(dir)
+    const deferred: string[] = []
     let leftover = false
     for (const [index, entry] of entries.entries()) {
       const path = join(dir, entry)
@@ -184,13 +185,22 @@ export class InstallEngine {
     }
     if (options.removeUserData) {
       report({ phase: 'removing', fraction: 0.9, detail: 'Removing settings and accounts' })
-      await rm(join(this.deps.appData, UserDataFolder), { recursive: true, force: true })
+      for (const folder of UserDataFolders) {
+        const path = join(this.deps.appData, folder)
+        try {
+          await rm(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 })
+        } catch {
+          deferred.push(path)
+        }
+      }
     }
     await this.deps.registry.unregister()
-    if (!leftover) {
+    if (leftover) {
+      deferred.push(dir)
+    } else {
       await rm(dir, { recursive: true, force: true })
     }
     report({ phase: 'done', fraction: 1, detail: 'Finished' })
-    return leftover
+    return deferred
   }
 }

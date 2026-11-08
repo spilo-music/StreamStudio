@@ -209,7 +209,7 @@ describe('InstallEngine', () => {
     mkdirSync(userData, { recursive: true })
     writeFileSync(join(userData, 'accounts.bin'), 'secret')
     const leftover = await engine.uninstall(dir, { removeUserData: false }, () => undefined)
-    expect(leftover).toBe(false)
+    expect(leftover).toEqual([])
     expect(existsSync(dir)).toBe(false)
     expect(existsSync(userData)).toBe(true)
 
@@ -248,7 +248,7 @@ describe('InstallEngine', () => {
       () => undefined,
       join(dir, 'StreamStudio.exe')
     )
-    expect(leftover).toBe(true)
+    expect(leftover).toEqual([dir])
     expect(existsSync(join(dir, 'StreamStudio.exe'))).toBe(true)
     expect(existsSync(join(dir, 'other.dll'))).toBe(false)
   })

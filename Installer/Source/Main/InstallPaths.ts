@@ -6,7 +6,7 @@ export const MarkerFile = 'StreamStudio.install.json'
 export const AppExecutable = 'StreamStudio.exe'
 export const RegistryKey =
   'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\StreamStudio'
-export const UserDataFolder = 'stream-studio-frontend'
+export const UserDataFolders = ['stream-studio-frontend', 'StreamStudio']
 
 export interface FileSystemProbe {
   exists(path: string): boolean

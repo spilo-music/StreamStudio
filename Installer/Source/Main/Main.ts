@@ -21,8 +21,16 @@ import { locatePayload, zipExtractor } from './ZipExtractor'
 
 process.noAsar = true
 
-const here = dirname(fileURLToPath(import.meta.url))
 const options = parseArguments(process.argv.slice(1))
+
+const profileFolder = join(
+  app.getPath('temp'),
+  options.mode === 'uninstall' ? 'StreamStudio-Uninstall' : 'StreamStudio-Setup'
+)
+app.setPath('userData', profileFolder)
+app.setPath('sessionData', profileFolder)
+
+const here = dirname(fileURLToPath(import.meta.url))
 
 function environment(): Environment {
   return {
@@ -54,7 +62,7 @@ function log(line: string): void {
 const registry = new Registry(runCommand)
 let window: BrowserWindow | null = null
 let installedTarget = ''
-let leftoverDir = ''
+const deferredRemovals: string[] = [profileFolder]
 
 function createEngine(): InstallEngine {
   return new InstallEngine({
@@ -103,13 +111,19 @@ function sendProgress(progress: InstallProgress): void {
   window?.webContents.send(InstallerChannels.Progress, progress)
 }
 
-function scheduleCleanup(dir: string): void {
+function scheduleCleanup(): void {
+  const paths = deferredRemovals.filter((path) => path !== '' && !path.includes('"'))
+  if (paths.length === 0) {
+    return
+  }
   const script = join(tmpdir(), `streamstudio-cleanup-${String(Date.now())}.cmd`)
+  const commands = paths.map((path) => `rmdir /s /q "${path}"`)
   writeFileSync(
     script,
-    ['@echo off', 'ping 127.0.0.1 -n 4 >nul', `rmdir /s /q "${dir}"`, 'del "%~f0"', ''].join('\r\n')
+    ['@echo off', 'ping 127.0.0.1 -n 4 >nul', ...commands, 'del "%~f0"', ''].join('\r\n')
   )
   spawn('cmd.exe', ['/c', script], { detached: true, stdio: 'ignore', windowsHide: true }).unref()
+  deferredRemovals.length = 0
 }
 
 async function runInstall(chosen: InstallOptions): Promise<void> {
@@ -123,10 +137,7 @@ async function runUninstall(chosen: UninstallOptions): Promise<void> {
     throw new Error('StreamStudio is not installed.')
   }
   const own = process.execPath.toLowerCase().startsWith(dir.toLowerCase()) ? process.execPath : ''
-  const leftover = await createEngine().uninstall(dir, chosen, sendProgress, own)
-  if (leftover) {
-    leftoverDir = dir
-  }
+  deferredRemovals.push(...(await createEngine().uninstall(dir, chosen, sendProgress, own)))
 }
 
 function launchInstalled(): void {
@@ -220,9 +231,6 @@ async function runSilent(): Promise<number> {
   try {
     if (options.mode === 'uninstall') {
       await runUninstall({ removeUserData: options.removeUserData })
-      if (leftoverDir !== '') {
-        scheduleCleanup(leftoverDir)
-      }
     } else {
       const dir = options.dir === '' ? defaultInstallDir(environment()) : options.dir
       await runInstall({
@@ -236,9 +244,11 @@ async function runSilent(): Promise<number> {
       }
     }
     log('result ok')
+    scheduleCleanup()
     return 0
   } catch (error) {
     log(`result failed ${error instanceof Error ? error.message : String(error)}`)
+    scheduleCleanup()
     return 1
   }
 }
@@ -249,9 +259,7 @@ async function main(): Promise<void> {
     return
   }
   app.on('window-all-closed', () => {
-    if (leftoverDir !== '') {
-      scheduleCleanup(leftoverDir)
-    }
+    scheduleCleanup()
     app.quit()
   })
   await app.whenReady()
