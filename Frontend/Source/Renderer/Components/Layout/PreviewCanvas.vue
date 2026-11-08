@@ -60,6 +60,10 @@ const canvasStyle = computed(() => ({
 
 const message = computed(() => {
   if (!isOnline.value) {
+    const supervisor = connection.supervisor
+    if (supervisor !== null && (supervisor.state === 'Failed' || supervisor.restartCount >= 2)) {
+      return 'The background engine could not start. Reinstall StreamStudio, and if it keeps happening send the log files from %APPDATA%/stream-studio-frontend/logs.'
+    }
     return 'Waiting for the backend...'
   }
   if (mode.value === 'Unavailable') {
