@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { Trash2 } from 'lucide-vue-next'
 import Button from 'primevue/button'
+import Dialog from 'primevue/dialog'
 import InputNumber from 'primevue/inputnumber'
 import InputText from 'primevue/inputtext'
 import Password from 'primevue/password'
 import Select from 'primevue/select'
 import ToggleSwitch from 'primevue/toggleswitch'
+import { ref } from 'vue'
 import DestinationBadge from '@Renderer/Components/Common/DestinationBadge.vue'
 import SettingsRow from '@Renderer/Components/Settings/SettingsRow.vue'
 import SettingsSection from '@Renderer/Components/Settings/SettingsSection.vue'
-import type { StreamSettings } from '@Renderer/Models/SettingsModel'
+import type { DestinationConfig, StreamSettings } from '@Renderer/Models/SettingsModel'
 import { providerOf, useAccountsStore } from '@Renderer/Stores/AccountsStore'
 import {
   createDestination,
@@ -19,6 +21,15 @@ import {
 
 const model = defineModel<StreamSettings>({ required: true })
 const accounts = useAccountsStore()
+const disconnecting = ref<DestinationConfig | null>(null)
+
+async function confirmDisconnect(): Promise<void> {
+  const target = disconnecting.value
+  disconnecting.value = null
+  if (target !== null) {
+    await accounts.unlink(target.kind)
+  }
+}
 
 const protocols = [
   { label: 'RTMP / RTMPS', value: 'Rtmp' },
@@ -65,7 +76,7 @@ function remove(index: number): void {
           <Trash2 :size="14" />
         </Button>
       </div>
-      <SettingsRow v-if="providerOf(destination.kind) !== null" label="Account">
+      <SettingsRow v-if="providerOf(destination.kind) !== null" label="Account" tag="div">
         <div
           v-if="accounts.statusOf(destination.kind)?.configured !== true"
           class="text-content-muted"
@@ -78,9 +89,10 @@ function remove(index: number): void {
           >
           <Button
             size="small"
-            severity="secondary"
+            severity="danger"
+            outlined
             label="Disconnect"
-            @click="accounts.unlink(destination.kind)"
+            @click="disconnecting = destination"
           />
         </div>
         <div
@@ -164,4 +176,21 @@ function remove(index: number): void {
       />
     </SettingsRow>
   </SettingsSection>
+  <Dialog
+    :visible="disconnecting !== null"
+    modal
+    header="Disconnect account?"
+    :draggable="false"
+    :style="{ width: '26rem', maxWidth: '94vw' }"
+    @update:visible="disconnecting = null"
+  >
+    <p class="mb-5 text-content-secondary">
+      Disconnect {{ disconnecting?.name }}? The saved sign-in is removed, and you will need to
+      connect again before you can stream there without a stream key.
+    </p>
+    <div class="flex justify-end gap-2">
+      <Button text severity="secondary" label="Cancel" @click="disconnecting = null" />
+      <Button severity="danger" label="Disconnect" @click="confirmDisconnect" />
+    </div>
+  </Dialog>
 </template>
