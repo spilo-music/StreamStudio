@@ -72,6 +72,7 @@ function handleChange(value: number | number[]): void {
       <span class="font-mono text-2xs tabular-nums" :class="readoutTone">{{ readout }} dB</span>
     </div>
     <Select
+      v-if="props.channel.deviceId !== ''"
       class="mixer-select mb-1.5"
       size="small"
       fluid

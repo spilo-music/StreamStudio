@@ -239,6 +239,25 @@ EncoderPtr CreateOutputEncoder(const OutputConfiguration& configuration, const V
 
 }
 
+namespace {
+
+bool CollectAudioItem(obs_scene_t*, obs_sceneitem_t* item, void* context) {
+    auto* list = static_cast<std::vector<obs_source_t*>*>(context);
+    obs_source_t* source = obs_sceneitem_get_source(item);
+    if (source != nullptr && (obs_source_get_output_flags(source) & OBS_SOURCE_AUDIO) != 0 &&
+        std::find(list->begin(), list->end(), source) == list->end()) {
+        list->push_back(source);
+    }
+    return true;
+}
+
+struct SceneMeter {
+    obs_source_t* source{nullptr};
+    std::unique_ptr<LevelMeter> meter;
+};
+
+}
+
 struct LibObsGateway::Implementation {
     mutable std::mutex mutex;
     bool started{false};
@@ -247,6 +266,57 @@ struct LibObsGateway::Implementation {
     std::map<std::string, SourcePtr> audioSources;
     std::map<std::string, std::unique_ptr<LevelMeter>> levelMeters;
     std::map<std::string, std::string> audioDeviceIds;
+    std::map<std::string, SceneMeter> sceneMeters;
+
+    std::vector<obs_source_t*> SceneAudioSources() const {
+        std::vector<obs_source_t*> found;
+        const auto scene = scenes.find(activeScene);
+        if (scene != scenes.end()) {
+            obs_scene_enum_items(scene->second.get(), &CollectAudioItem, &found);
+        }
+        found.erase(std::remove_if(found.begin(), found.end(),
+                                   [this](obs_source_t* source) {
+                                       return audioSources.find(obs_source_get_name(source)) != audioSources.end();
+                                   }),
+                    found.end());
+        return found;
+    }
+
+    obs_source_t* FindAudioSource(const std::string& name) const {
+        const auto global = audioSources.find(name);
+        if (global != audioSources.end()) {
+            return global->second.get();
+        }
+        for (obs_source_t* source : SceneAudioSources()) {
+            if (name == obs_source_get_name(source)) {
+                return source;
+            }
+        }
+        return nullptr;
+    }
+
+    void SyncSceneAudio() {
+        std::set<std::string> present;
+        for (obs_source_t* source : SceneAudioSources()) {
+            const std::string name = obs_source_get_name(source);
+            present.insert(name);
+            auto existing = sceneMeters.find(name);
+            if (existing == sceneMeters.end() || existing->second.source != source) {
+                SceneMeter entry;
+                entry.source = source;
+                entry.meter = std::make_unique<LevelMeter>(source);
+                sceneMeters[name] = std::move(entry);
+            }
+        }
+        for (auto it = sceneMeters.begin(); it != sceneMeters.end();) {
+            if (present.find(it->first) == present.end()) {
+                it = sceneMeters.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+
     OutputPipeline stream;
     OutputPipeline recording;
     std::mutex previewMutex;
@@ -674,6 +744,7 @@ void LibObsGateway::Shutdown() {
     for (std::uint32_t channel = 0; channel < 3; ++channel) {
         obs_set_output_source(channel, nullptr);
     }
+    implementation_->sceneMeters.clear();
     implementation_->levelMeters.clear();
     implementation_->audioSources.clear();
     implementation_->scenes.clear();
@@ -1502,6 +1573,12 @@ std::vector<Protocol::AudioChannelInfo> LibObsGateway::ListAudioChannels() const
             name == "Microphone" ? Protocol::AudioDeviceKind::Input : Protocol::AudioDeviceKind::Output,
             obs_source_get_monitoring_enabled(source.get())});
     }
+    implementation_->SyncSceneAudio();
+    for (obs_source_t* source : implementation_->SceneAudioSources()) {
+        result.push_back(Protocol::AudioChannelInfo{obs_source_get_name(source), obs_source_get_volume(source),
+                                                    obs_source_muted(source), "", Protocol::AudioDeviceKind::Output,
+                                                    obs_source_get_monitoring_enabled(source)});
+    }
     return result;
 }
 
@@ -1513,16 +1590,22 @@ std::vector<Protocol::AudioLevel> LibObsGateway::ReadAudioLevels() const {
         const bool muted = source != implementation_->audioSources.end() && obs_source_muted(source->second.get());
         result.push_back(Protocol::AudioLevel{name, muted ? -100.0 : meter->PeakDb(), muted ? -100.0 : meter->RmsDb()});
     }
+    implementation_->SyncSceneAudio();
+    for (const auto& [name, entry] : implementation_->sceneMeters) {
+        const bool muted = obs_source_muted(entry.source);
+        result.push_back(Protocol::AudioLevel{name, muted ? -100.0 : entry.meter->PeakDb(),
+                                              muted ? -100.0 : entry.meter->RmsDb()});
+    }
     return result;
 }
 
 Status LibObsGateway::SetAudioVolume(const std::string& name, double volume) {
     std::lock_guard lock(implementation_->mutex);
-    const auto found = implementation_->audioSources.find(name);
-    if (found == implementation_->audioSources.end()) {
+    obs_source_t* source = implementation_->FindAudioSource(name);
+    if (source == nullptr) {
         return Fail(Protocol::ErrorCode::NotFound, "audio channel not found: " + name);
     }
-    obs_source_set_volume(found->second.get(), static_cast<float>(volume));
+    obs_source_set_volume(source, static_cast<float>(volume));
     return {};
 }
 
@@ -1541,11 +1624,11 @@ Status LibObsGateway::SetAudioDevice(const std::string& name, const std::string&
 
 Status LibObsGateway::SetAudioMonitoring(const std::string& name, bool enabled) {
     std::lock_guard lock(implementation_->mutex);
-    const auto found = implementation_->audioSources.find(name);
-    if (found == implementation_->audioSources.end()) {
+    obs_source_t* source = implementation_->FindAudioSource(name);
+    if (source == nullptr) {
         return Fail(Protocol::ErrorCode::NotFound, "audio channel not found: " + name);
     }
-    obs_source_set_monitoring_enabled(found->second.get(), enabled);
+    obs_source_set_monitoring_enabled(source, enabled);
     return {};
 }
 
@@ -1580,11 +1663,11 @@ Status LibObsGateway::ReorderSources(const std::string& sceneName, const std::ve
 
 Status LibObsGateway::SetAudioMuted(const std::string& name, bool muted) {
     std::lock_guard lock(implementation_->mutex);
-    const auto found = implementation_->audioSources.find(name);
-    if (found == implementation_->audioSources.end()) {
+    obs_source_t* source = implementation_->FindAudioSource(name);
+    if (source == nullptr) {
         return Fail(Protocol::ErrorCode::NotFound, "audio channel not found: " + name);
     }
-    obs_source_set_muted(found->second.get(), muted);
+    obs_source_set_muted(source, muted);
     return {};
 }
 

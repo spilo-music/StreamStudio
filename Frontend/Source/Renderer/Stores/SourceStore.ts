@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import type { SourceInfo, SourceLayoutItem } from '@Protocol/ProtocolTypes'
 import type { Rect } from '@Renderer/Services/PreviewGeometry'
+import { useAudioStore } from './AudioStore'
 import { useSceneStore } from './SceneStore'
 import { useUiStore } from './UiStore'
 
@@ -125,6 +126,7 @@ export const useSourceStore = defineStore('sources', {
         useUiStore().reportError(error)
       }
       await this.refreshLayout()
+      await useAudioStore().refreshChannels()
     },
     async add(kind: string, name: string): Promise<boolean> {
       const sceneName = useSceneStore().activeSceneName
