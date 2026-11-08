@@ -1,6 +1,6 @@
 {
   "name": "stream-studio-frontend",
-  "version": "0.2.7",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "main": "Dist/Main/Main.js",
@@ -16,7 +16,7 @@
     "lint": "bunx --bun eslint Source Tests && bunx --bun prettier --check Source Tests",
     "format": "bunx --bun prettier --write Source Tests",
     "test": "bun test",
-    "package": "bunx --bun electron-builder --config ElectronBuilder.json --win"
+    "package": "bun Scripts/StageOauth.ts && bunx --bun electron-builder --config ElectronBuilder.json --win"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",

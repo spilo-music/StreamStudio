@@ -71,6 +71,7 @@ export class AccountsBridge {
     const candidates = [
       process.env['STREAMSTUDIO_OAUTH_FILE'] ?? '',
       join(app.getPath('userData'), 'oauth.local.json'),
+      join(process.resourcesPath, 'oauth.default.json'),
       join(app.getAppPath(), '..', 'oauth.local.json'),
       join(app.getAppPath(), 'oauth.local.json')
     ].filter((candidate) => candidate !== '')

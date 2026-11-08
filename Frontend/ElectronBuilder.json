@@ -17,6 +17,11 @@
     {
       "from": "../Installer/Dist",
       "to": "Uninstaller"
+    },
+    {
+      "from": "Resources",
+      "to": ".",
+      "filter": ["oauth.default.json"]
     }
   ],
   "win": {

@@ -163,7 +163,9 @@ Settings → Video → Preview scaling picks `Fill` (default, covers the whole p
 
 Settings, Streaming shows an Account row for Twitch and YouTube destinations. Connect starts the OAuth device code flow: the app shows a code, opens the platform's activation page, and finishes when you approve. Once linked, the stream key and server are fetched automatically at Go Live, the title and category are pushed to the platform, and no key needs to be typed. Twitch categories are searched live in the Go Live dialog. For YouTube a stream and a broadcast (auto start, auto stop) are created and bound with the chosen visibility.
 
-Setup: copy `oauth.local.example.json` to `oauth.local.json` (git-ignored) next to this README and fill in the client IDs (Twitch needs only the client ID, Google needs the client ID and secret). The file is looked up via `STREAMSTUDIO_OAUTH_FILE`, the user data folder, then the project folder. Tokens are stored encrypted with the OS (Electron safeStorage, DPAPI on Windows) in the user data folder and never reach the renderer.
+Release builds bundle your `oauth.local.json` as the default sign-in configuration (`bun run package` copies it into `resources/oauth.default.json`, git-ignored), so people who download the installer can press Connect without setting anything up. A file in the user data folder still wins, which lets anyone use their own client IDs. Anything inside a distributed app can be extracted, so only put client IDs there that are meant for public apps: the Twitch client must be a public client without a secret, and the Google secret is treated as non-confidential by Google for installed apps.
+
+Setup for development: copy `oauth.local.example.json` to `oauth.local.json` (git-ignored) next to this README and fill in the client IDs (Twitch needs only the client ID, Google needs the client ID and secret). The file is looked up via `STREAMSTUDIO_OAUTH_FILE`, the user data folder, then the project folder. Tokens are stored encrypted with the OS (Electron safeStorage, DPAPI on Windows) in the user data folder and never reach the renderer.
 
 ## Automatic settings
 
