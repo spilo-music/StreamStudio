@@ -58,13 +58,7 @@ function remove(index: number): void {
     >
       <div class="mb-1 flex items-center gap-2.5">
         <DestinationBadge :kind="destination.kind" />
-        <InputText
-          v-model="destination.name"
-          class="flex-1"
-          size="small"
-          autocomplete="off"
-          :aria-label="`${destination.name} name`"
-        />
+        <span class="flex-1 truncate font-medium">{{ destination.name }}</span>
         <ToggleSwitch v-model="destination.enabled" :aria-label="`${destination.name} enabled`" />
         <Button
           text
