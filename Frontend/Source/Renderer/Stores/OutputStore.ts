@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { toRaw } from 'vue'
 import type { StreamPreparation } from '@Common/AccountContract'
 import type { DestinationStatus, StreamState } from '@Protocol/ProtocolTypes'
 import {
@@ -112,7 +113,7 @@ export const useOutputStore = defineStore('output', {
           try {
             prepared.set(
               destination.id,
-              await this.services.desktop.prepareStream(provider, destination.info)
+              await this.services.desktop.prepareStream(provider, { ...toRaw(destination.info) })
             )
           } catch (error) {
             const reason = error instanceof Error ? error.message : 'Could not prepare the stream'
