@@ -6,7 +6,16 @@ import type { VideoSettings } from '@Renderer/Models/SettingsModel'
 
 const model = defineModel<VideoSettings>({ required: true })
 
-const resolutions = ['3840x2160', '2560x1440', '1920x1080', '1600x900', '1366x768', '1280x720']
+const resolutions = [
+  '3840x2160',
+  '2560x1440',
+  '1920x1080',
+  '1600x900',
+  '1366x768',
+  '1280x720',
+  '854x480',
+  '640x360'
+]
 const filters = ['Bilinear', 'Bicubic', 'Lanczos', 'Area']
 const frameRates = [24, 25, 30, 48, 50, 60, 120]
 const previewScalings = [

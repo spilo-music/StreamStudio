@@ -6,11 +6,14 @@ import { ref } from 'vue'
 import type { Component } from 'vue'
 import AdvancedPage from '@Renderer/Components/Settings/AdvancedPage.vue'
 import AudioPage from '@Renderer/Components/Settings/AudioPage.vue'
+import AutoSettingsDialog from '@Renderer/Components/Dialogs/AutoSettingsDialog.vue'
 import GeneralPage from '@Renderer/Components/Settings/GeneralPage.vue'
 import HotkeysPage from '@Renderer/Components/Settings/HotkeysPage.vue'
 import OutputPage from '@Renderer/Components/Settings/OutputPage.vue'
 import StreamPage from '@Renderer/Components/Settings/StreamPage.vue'
 import VideoPage from '@Renderer/Components/Settings/VideoPage.vue'
+import { applyRecommendation } from '@Renderer/Services/AutoSettings'
+import type { Recommendation } from '@Renderer/Services/AutoSettings'
 import { validateUrl } from '@Renderer/Services/Destinations'
 import { useMotion } from '@Renderer/Services/UseMotion'
 import { useSettingsStore } from '@Renderer/Stores/SettingsStore'
@@ -33,6 +36,13 @@ const ui = useUiStore()
 const motion = useMotion()
 const draft = ref(settings.snapshot())
 const page = ref<PageId>('Stream')
+const autoOpen = ref(false)
+
+function applyAuto(recommendation: Recommendation): void {
+  applyRecommendation(draft.value, recommendation)
+  autoOpen.value = false
+  ui.notify('Automatic settings are filled in. Press OK to save them.', 'info')
+}
 
 function apply(): boolean {
   const broken = draft.value.stream.destinations.find(
@@ -84,7 +94,11 @@ function accept(): void {
           @enter="(el, done) => motion.enterPage(el as Element, done)"
           @leave="(el, done) => motion.leavePage(el as Element, done)"
         >
-          <GeneralPage v-if="page === 'General'" v-model="draft.general" />
+          <GeneralPage
+            v-if="page === 'General'"
+            v-model="draft.general"
+            @auto-settings="autoOpen = true"
+          />
           <StreamPage v-else-if="page === 'Stream'" v-model="draft.stream" />
           <OutputPage v-else-if="page === 'Output'" v-model="draft.output" />
           <AudioPage v-else-if="page === 'Audio'" v-model="draft.audio" />
@@ -102,4 +116,10 @@ function accept(): void {
       <Button label="OK" @click="accept" />
     </template>
   </Dialog>
+  <AutoSettingsDialog
+    v-if="autoOpen"
+    :settings="draft"
+    @apply="applyAuto"
+    @close="autoOpen = false"
+  />
 </template>

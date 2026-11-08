@@ -165,6 +165,10 @@ Settings, Streaming shows an Account row for Twitch and YouTube destinations. Co
 
 Setup: copy `oauth.local.example.json` to `oauth.local.json` (git-ignored) next to this README and fill in the client IDs (Twitch needs only the client ID, Google needs the client ID and secret). The file is looked up via `STREAMSTUDIO_OAUTH_FILE`, the user data folder, then the project folder. Tokens are stored encrypted with the OS (Electron safeStorage, DPAPI on Windows) in the user data folder and never reach the renderer.
 
+## Automatic settings
+
+Settings, General, Run Auto Settings measures the computer and the connection and fills in the output settings. It reads the processor threads, memory, graphics vendor and display size, then runs a short upload test against Cloudflare's public speed test (about six seconds of dummy data, three parallel streams, the first 1.2 seconds ignored as warm-up). The bitrate is the measured upload times a safety share (70 percent, less on a jittery line) divided by the number of enabled destinations, capped by the lowest platform limit. Resolution and frame rate are the lower of what the bitrate and the hardware can carry. The result is shown as a before and after table and nothing changes until you apply it and press OK.
+
 ## Getting libobs
 
 libobs is not on a package manager, and it is large, so it is not fetched automatically. Two ways to point the build at it:

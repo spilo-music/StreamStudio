@@ -6,6 +6,7 @@ import type {
   StreamInfoInput,
   StreamPreparation
 } from './AccountContract'
+import type { HardwareInfo, NetworkProgress, NetworkResult } from './SystemContract'
 
 export type SupervisorState = 'Stopped' | 'Starting' | 'Running' | 'Restarting' | 'Failed'
 
@@ -45,6 +46,10 @@ export interface DesktopBridge {
   prepareStream(provider: AccountProvider, info: StreamInfoInput): Promise<StreamPreparation>
   searchCategories(query: string): Promise<CategoryMatch[]>
   onAccountsChanged(listener: (accounts: AccountStatus[]) => void): Unsubscribe
+  getHardware(): Promise<HardwareInfo>
+  measureNetwork(): Promise<NetworkResult>
+  cancelNetworkTest(): Promise<void>
+  onNetworkProgress(listener: (progress: NetworkProgress) => void): Unsubscribe
 }
 
 export const BridgeChannels = {
@@ -61,5 +66,9 @@ export const BridgeChannels = {
   AccountsUnlink: 'accounts:unlink',
   AccountsPrepare: 'accounts:prepare',
   AccountsSearch: 'accounts:search',
-  AccountsChanged: 'accounts:changed'
+  AccountsChanged: 'accounts:changed',
+  SystemHardware: 'system:hardware',
+  SystemNetwork: 'system:network',
+  SystemNetworkCancel: 'system:networkCancel',
+  SystemNetworkProgress: 'system:networkProgress'
 } as const

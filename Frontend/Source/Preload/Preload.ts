@@ -10,6 +10,7 @@ import type {
   StreamInfoInput,
   StreamPreparation
 } from '@Common/AccountContract'
+import type { HardwareInfo, NetworkProgress, NetworkResult } from '@Common/SystemContract'
 import type {
   BackendEndpoint,
   DesktopBridge,
@@ -127,6 +128,28 @@ class ElectronDesktopBridge implements DesktopBridge {
     }
   }
 
+  public getHardware(): Promise<HardwareInfo> {
+    return ipcRenderer.invoke(BridgeChannels.SystemHardware) as Promise<HardwareInfo>
+  }
+
+  public measureNetwork(): Promise<NetworkResult> {
+    return ipcRenderer.invoke(BridgeChannels.SystemNetwork) as Promise<NetworkResult>
+  }
+
+  public cancelNetworkTest(): Promise<void> {
+    return ipcRenderer.invoke(BridgeChannels.SystemNetworkCancel) as Promise<void>
+  }
+
+  public onNetworkProgress(listener: (progress: NetworkProgress) => void): Unsubscribe {
+    const handler = (_event: IpcRendererEvent, progress: NetworkProgress): void => {
+      listener(progress)
+    }
+    ipcRenderer.on(BridgeChannels.SystemNetworkProgress, handler)
+    return () => {
+      ipcRenderer.removeListener(BridgeChannels.SystemNetworkProgress, handler)
+    }
+  }
+
   public onSupervisorStatus(listener: (status: SupervisorStatus) => void): Unsubscribe {
     const handler = (_event: IpcRendererEvent, status: SupervisorStatus): void => {
       listener(status)
@@ -159,5 +182,10 @@ contextBridge.exposeInMainWorld('desktop', {
     bridge.prepareStream(provider, info),
   searchCategories: (query: string) => bridge.searchCategories(query),
   onAccountsChanged: (listener: (accounts: AccountStatus[]) => void) =>
-    bridge.onAccountsChanged(listener)
+    bridge.onAccountsChanged(listener),
+  getHardware: () => bridge.getHardware(),
+  measureNetwork: () => bridge.measureNetwork(),
+  cancelNetworkTest: () => bridge.cancelNetworkTest(),
+  onNetworkProgress: (listener: (progress: NetworkProgress) => void) =>
+    bridge.onNetworkProgress(listener)
 } satisfies DesktopBridge)
