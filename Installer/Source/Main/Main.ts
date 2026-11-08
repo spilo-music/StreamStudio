@@ -118,12 +118,15 @@ function scheduleCleanup(): void {
   const quoted = paths.map((path) => `'${path.replaceAll("'", "''")}'`).join(',')
   const command = `Start-Sleep -Seconds 3; foreach ($p in @(${quoted})) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue }`
   spawn(
-    'powershell.exe',
+    'cmd.exe',
     [
+      '/c',
+      'start',
+      '""',
+      '/b',
+      'powershell.exe',
       '-NoProfile',
       '-NonInteractive',
-      '-WindowStyle',
-      'Hidden',
       '-ExecutionPolicy',
       'Bypass',
       '-Command',
