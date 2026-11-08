@@ -52,6 +52,9 @@ class ElectronDesktopBridge implements DesktopBridge {
       return false
     }
     const frame = surface.getVideoFrame()
+    context.globalCompositeOperation = 'source-over'
+    context.fillStyle = '#000'
+    context.fillRect(0, 0, width, height)
     context.imageSmoothingEnabled = true
     context.imageSmoothingQuality = 'high'
     context.drawImage(frame, 0, 0, width, height)
