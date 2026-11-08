@@ -64,6 +64,7 @@ public:
     Status SetAudioVolume(const std::string& name, double volume) override;
     Status SetAudioMuted(const std::string& name, bool muted) override;
     Status SetAudioMonitoring(const std::string& name, bool enabled) override;
+    Status SetAudioSyncOffset(const std::string& name, int offsetMs) override;
     Status SetAudioDevice(const std::string& name, const std::string& deviceId) override;
     std::vector<Protocol::AudioLevel> ReadAudioLevels() const override;
 

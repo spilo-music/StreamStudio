@@ -520,6 +520,7 @@ struct AudioChannelInfo {
     std::string deviceId{};
     AudioDeviceKind kind{};
     bool monitoring{};
+    std::int64_t syncOffsetMs{};
 };
 
 inline void to_json(nlohmann::json& target, const AudioChannelInfo& value) {
@@ -529,7 +530,8 @@ inline void to_json(nlohmann::json& target, const AudioChannelInfo& value) {
         {"muted", value.muted},
         {"deviceId", value.deviceId},
         {"kind", value.kind},
-        {"monitoring", value.monitoring}
+        {"monitoring", value.monitoring},
+        {"syncOffsetMs", value.syncOffsetMs}
     };
 }
 
@@ -540,6 +542,7 @@ inline void from_json(const nlohmann::json& source, AudioChannelInfo& value) {
     source.at("deviceId").get_to(value.deviceId);
     source.at("kind").get_to(value.kind);
     source.at("monitoring").get_to(value.monitoring);
+    source.at("syncOffsetMs").get_to(value.syncOffsetMs);
 }
 
 struct AudioDeviceInfo {
@@ -1706,6 +1709,36 @@ inline void from_json(const nlohmann::json& source, AudioSetMonitoringResponse& 
     (void)value;
 }
 
+struct AudioSetSyncOffsetRequest {
+    std::string name{};
+    std::int64_t offsetMs{};
+};
+
+inline void to_json(nlohmann::json& target, const AudioSetSyncOffsetRequest& value) {
+    target = nlohmann::json{
+        {"name", value.name},
+        {"offsetMs", value.offsetMs}
+    };
+}
+
+inline void from_json(const nlohmann::json& source, AudioSetSyncOffsetRequest& value) {
+    source.at("name").get_to(value.name);
+    source.at("offsetMs").get_to(value.offsetMs);
+}
+
+struct AudioSetSyncOffsetResponse {
+};
+
+inline void to_json(nlohmann::json& target, const AudioSetSyncOffsetResponse& value) {
+    (void)value;
+    target = nlohmann::json::object();
+}
+
+inline void from_json(const nlohmann::json& source, AudioSetSyncOffsetResponse& value) {
+    (void)source;
+    (void)value;
+}
+
 struct SourceSetOrderRequest {
     std::string sceneName{};
     std::vector<std::string> sourceNames{};
@@ -1957,6 +1990,7 @@ inline constexpr std::string_view PreviewStop = "Preview.Stop";
 inline constexpr std::string_view SourceGetLayout = "Source.GetLayout";
 inline constexpr std::string_view SourceSetGeometry = "Source.SetGeometry";
 inline constexpr std::string_view AudioSetMonitoring = "Audio.SetMonitoring";
+inline constexpr std::string_view AudioSetSyncOffset = "Audio.SetSyncOffset";
 inline constexpr std::string_view SourceSetOrder = "Source.SetOrder";
 inline constexpr std::string_view OutputConfigure = "Output.Configure";
 inline constexpr std::string_view VideoConfigure = "Video.Configure";

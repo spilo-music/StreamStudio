@@ -9,6 +9,8 @@ namespace StreamStudio {
 namespace {
 
 constexpr const char* DefaultDeviceId = "default";
+constexpr int MinimumSyncOffsetMs = 0;
+constexpr int MaximumSyncOffsetMs = 2000;
 
 bool MentionsMicrophone(const std::string& name) {
     std::string lowered(name);
@@ -61,6 +63,13 @@ Status AudioMixerService::SetMonitoring(const std::string& name, bool enabled) {
         profiles_->Capture();
     }
     return status;
+}
+
+Status AudioMixerService::SetSyncOffset(const std::string& name, int offsetMs) {
+    if (offsetMs < MinimumSyncOffsetMs || offsetMs > MaximumSyncOffsetMs) {
+        return Fail(Protocol::ErrorCode::InvalidPayload, "sync offset must be between 0 and 2000 ms");
+    }
+    return gateway_.SetAudioSyncOffset(name, offsetMs);
 }
 
 std::vector<Protocol::AudioLevel> AudioMixerService::Levels() const {

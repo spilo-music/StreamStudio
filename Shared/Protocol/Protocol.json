@@ -74,7 +74,8 @@
       "muted": "bool",
       "deviceId": "string",
       "kind": "AudioDeviceKind",
-      "monitoring": "bool"
+      "monitoring": "bool",
+      "syncOffsetMs": "int"
     },
     "AudioDeviceInfo": {
       "id": "string",
@@ -346,6 +347,13 @@
       "request": {
         "name": "string",
         "enabled": "bool"
+      },
+      "response": {}
+    },
+    "Audio.SetSyncOffset": {
+      "request": {
+        "name": "string",
+        "offsetMs": "int"
       },
       "response": {}
     },

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Headphones, Volume2, VolumeX } from 'lucide-vue-next'
 import Button from 'primevue/button'
+import InputNumber from 'primevue/inputnumber'
 import Select from 'primevue/select'
 import Slider from 'primevue/slider'
 import { computed } from 'vue'
@@ -18,6 +19,7 @@ const emit = defineEmits<{
   toggleMute: []
   toggleMonitoring: []
   device: [deviceId: string]
+  syncOffset: [offsetMs: number]
   devicesRequested: []
 }>()
 
@@ -56,6 +58,10 @@ function handleShow(): void {
 }
 
 const percent = computed(() => Math.round(props.channel.volume * 100))
+
+function handleOffset(value: number | null): void {
+  emit('syncOffset', Math.min(2000, Math.max(0, Math.round(value ?? 0))))
+}
 
 function handleChange(value: number | number[]): void {
   emit('volume', (Array.isArray(value) ? (value[0] ?? 0) : value) / 100)
@@ -122,6 +128,24 @@ function handleChange(value: number | number[]): void {
       <span class="w-12 text-right font-mono text-[10px] tabular-nums text-content-muted">{{
         gainLabel
       }}</span>
+    </div>
+    <div class="mt-1 flex items-center gap-1.5">
+      <span
+        class="text-[10px] text-content-muted"
+        title="Delays this sound so it lines up with the picture"
+        >Delay</span
+      >
+      <InputNumber
+        class="mixer-offset"
+        size="small"
+        suffix=" ms"
+        :model-value="props.channel.syncOffsetMs"
+        :min="0"
+        :max="2000"
+        :step="10"
+        :aria-label="`${props.channel.name} sync delay`"
+        @update:model-value="handleOffset"
+      />
     </div>
   </div>
 </template>

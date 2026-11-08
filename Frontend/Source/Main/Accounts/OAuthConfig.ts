@@ -30,14 +30,15 @@ export function loadOAuthConfig(
   candidates: readonly string[],
   read: (path: string) => string | null
 ): OAuthConfig {
+  const merged: OAuthConfig = { twitch: null, youtube: null }
   for (const path of candidates) {
     const text = read(path)
-    if (text !== null) {
-      const config = parseOAuthConfig(text)
-      if (config.twitch !== null || config.youtube !== null) {
-        return config
-      }
+    if (text === null) {
+      continue
     }
+    const config = parseOAuthConfig(text)
+    merged.twitch ??= config.twitch
+    merged.youtube ??= config.youtube
   }
-  return { twitch: null, youtube: null }
+  return merged
 }

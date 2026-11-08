@@ -41,6 +41,7 @@ export interface AudioChannelInfo {
   deviceId: string
   kind: AudioDeviceKind
   monitoring: boolean
+  syncOffsetMs: number
 }
 
 export interface AudioDeviceInfo {
@@ -340,6 +341,13 @@ export interface AudioSetMonitoringRequest {
 
 export type AudioSetMonitoringResponse = Record<string, never>
 
+export interface AudioSetSyncOffsetRequest {
+  name: string
+  offsetMs: number
+}
+
+export type AudioSetSyncOffsetResponse = Record<string, never>
+
 export interface SourceSetOrderRequest {
   sceneName: string
   sourceNames: string[]
@@ -425,6 +433,7 @@ export interface CommandMap {
   'Source.GetLayout': { request: SourceGetLayoutRequest; response: SourceGetLayoutResponse }
   'Source.SetGeometry': { request: SourceSetGeometryRequest; response: SourceSetGeometryResponse }
   'Audio.SetMonitoring': { request: AudioSetMonitoringRequest; response: AudioSetMonitoringResponse }
+  'Audio.SetSyncOffset': { request: AudioSetSyncOffsetRequest; response: AudioSetSyncOffsetResponse }
   'Source.SetOrder': { request: SourceSetOrderRequest; response: SourceSetOrderResponse }
   'Output.Configure': { request: OutputConfigureRequest; response: OutputConfigureResponse }
   'Video.Configure': { request: VideoConfigureRequest; response: VideoConfigureResponse }

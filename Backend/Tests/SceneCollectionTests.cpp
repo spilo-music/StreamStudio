@@ -88,6 +88,20 @@ TEST(SceneCollectionTests, RestoresNestedScenesRegardlessOfOrder) {
     EXPECT_EQ(main->front().kind, "scene");
 }
 
+TEST(SceneCollectionTests, RestoresAudioSyncOffsets) {
+    MemoryStorage storage;
+    {
+        Session first(storage);
+        ASSERT_TRUE(first.mixer.SetSyncOffset("Microphone", 120).has_value());
+        ASSERT_TRUE(first.collections.SaveNow().has_value());
+    }
+    Session second(storage);
+    ASSERT_TRUE(second.collections.Restore().has_value());
+    for (const auto& channel : second.mixer.List()) {
+        EXPECT_EQ(channel.syncOffsetMs, channel.name == "Microphone" ? 120 : 0);
+    }
+}
+
 TEST(SceneCollectionTests, RoundTripsScenesSourcesOrderAndAudio) {
     MemoryStorage storage;
     {

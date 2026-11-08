@@ -93,6 +93,16 @@ TEST_F(SceneAudioTests, MonitoringIsStoredPerScene) {
     EXPECT_EQ(mixer.SetMonitoring("Ghost", true).error().code, Protocol::ErrorCode::NotFound);
 }
 
+TEST_F(SceneAudioTests, SyncOffsetIsValidatedAndStored) {
+    ASSERT_TRUE(mixer.SetSyncOffset("Microphone", 250).has_value());
+    EXPECT_EQ(mixer.SetSyncOffset("Microphone", -1).error().code, Protocol::ErrorCode::InvalidPayload);
+    EXPECT_EQ(mixer.SetSyncOffset("Microphone", 2001).error().code, Protocol::ErrorCode::InvalidPayload);
+    EXPECT_EQ(mixer.SetSyncOffset("Ghost", 10).error().code, Protocol::ErrorCode::NotFound);
+    for (const auto& channel : mixer.List()) {
+        EXPECT_EQ(channel.syncOffsetMs, channel.name == "Microphone" ? 250 : 0);
+    }
+}
+
 TEST_F(SceneAudioTests, SourcesCanBeReordered) {
     ASSERT_TRUE(sources.Add("Main Scene", "A", "color_source_v3").has_value());
     ASSERT_TRUE(sources.Add("Main Scene", "B", "color_source_v3").has_value());

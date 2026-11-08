@@ -14,10 +14,11 @@ constexpr std::size_t MaximumScenes = 200;
 constexpr std::size_t MaximumSourcesPerScene = 500;
 constexpr std::size_t MaximumNameBytes = 256;
 
-constexpr std::array<std::string_view, 13> MutatingCommands = {
+constexpr std::array<std::string_view, 14> MutatingCommands = {
     "Scene.Create",       "Scene.Remove",        "Scene.Activate",   "Source.Add",
     "Source.Remove",      "Source.SetProperties", "Source.SetFlags",  "Source.SetGeometry",
-    "Source.SetOrder",    "Audio.SetVolume",     "Audio.SetMuted",   "Audio.SetMonitoring", "Audio.SetDevice"};
+    "Source.SetOrder",    "Audio.SetVolume",     "Audio.SetMuted",   "Audio.SetMonitoring", "Audio.SetDevice",
+    "Audio.SetSyncOffset"};
 
 bool ValidName(const nlohmann::json& value) {
     return value.is_string() && !value.get_ref<const std::string&>().empty() &&
@@ -117,14 +118,17 @@ nlohmann::json SceneCollectionService::Snapshot() const {
         scenes.push_back({{"name", scene.name}, {"sources", std::move(sources)}});
     }
     nlohmann::json devices = nlohmann::json::object();
+    nlohmann::json offsets = nlohmann::json::object();
     for (const auto& channel : gateway_.ListAudioChannels()) {
         devices[channel.name] = channel.deviceId;
+        offsets[channel.name] = channel.syncOffsetMs;
     }
     return {{"version", FormatVersion},
             {"activeScene", active},
             {"scenes", std::move(scenes)},
             {"audioSchema", AudioSchema},
             {"audioDevices", std::move(devices)},
+            {"audioSyncOffsets", std::move(offsets)},
             {"audioProfiles", profiles_.Export()}};
 }
 
@@ -224,6 +228,13 @@ Status SceneCollectionService::Apply(const nlohmann::json& document) {
             }
             if (device.is_string()) {
                 static_cast<void>(gateway_.SetAudioDevice(channel, device.get<std::string>()));
+            }
+        }
+    }
+    if (document.contains("audioSyncOffsets") && document["audioSyncOffsets"].is_object()) {
+        for (const auto& [channel, offset] : document["audioSyncOffsets"].items()) {
+            if (offset.is_number_integer() && offset.get<int>() >= 0 && offset.get<int>() <= 2000) {
+                static_cast<void>(gateway_.SetAudioSyncOffset(channel, offset.get<int>()));
             }
         }
     }

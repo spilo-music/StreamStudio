@@ -132,6 +132,7 @@ public:
     virtual Status SetAudioVolume(const std::string& name, double volume) = 0;
     virtual Status SetAudioMuted(const std::string& name, bool muted) = 0;
     virtual Status SetAudioMonitoring(const std::string& name, bool enabled) = 0;
+    virtual Status SetAudioSyncOffset(const std::string& name, int offsetMs) = 0;
     virtual Status SetAudioDevice(const std::string& name, const std::string& deviceId) = 0;
     virtual std::vector<Protocol::AudioLevel> ReadAudioLevels() const = 0;
 

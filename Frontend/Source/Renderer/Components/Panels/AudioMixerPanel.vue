@@ -24,6 +24,7 @@ const { channels, devices, levels } = storeToRefs(audioStore)
         @volume="(volume) => audioStore.setVolume(channel.name, volume)"
         @toggle-mute="audioStore.toggleMuted(channel.name)"
         @toggle-monitoring="audioStore.toggleMonitoring(channel.name)"
+        @sync-offset="(offsetMs) => audioStore.setSyncOffset(channel.name, offsetMs)"
         @device="(deviceId) => audioStore.setDevice(channel.name, deviceId)"
         @devices-requested="audioStore.loadDevices()"
       />

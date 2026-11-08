@@ -313,6 +313,16 @@ Status SimulatedObsGateway::SetAudioVolume(const std::string& name, double volum
     return {};
 }
 
+Status SimulatedObsGateway::SetAudioSyncOffset(const std::string& name, int offsetMs) {
+    std::lock_guard lock(mutex_);
+    const auto channel = audioChannels_.find(name);
+    if (channel == audioChannels_.end()) {
+        return Fail(Protocol::ErrorCode::NotFound, "audio channel not found: " + name);
+    }
+    channel->second.syncOffsetMs = offsetMs;
+    return {};
+}
+
 Status SimulatedObsGateway::SetAudioMonitoring(const std::string& name, bool enabled) {
     std::lock_guard lock(mutex_);
     const auto channel = audioChannels_.find(name);

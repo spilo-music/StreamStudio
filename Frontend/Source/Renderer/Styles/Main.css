@@ -188,3 +188,14 @@
   height: 1.5rem;
   padding: 0;
 }
+
+.mixer-offset {
+  width: 5.5rem;
+}
+
+.mixer-offset .p-inputnumber-input {
+  min-height: 0;
+  width: 100%;
+  padding: 0.1rem 0.4rem;
+  font-size: 11px;
+}

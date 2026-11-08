@@ -5,7 +5,7 @@ import type {
   StoredAccounts,
   StreamInfoInput
 } from '../Source/Main/Accounts/AccountTypes'
-import { parseOAuthConfig } from '../Source/Main/Accounts/OAuthConfig'
+import { loadOAuthConfig, parseOAuthConfig } from '../Source/Main/Accounts/OAuthConfig'
 
 interface RecordedCall {
   url: string
@@ -87,6 +87,17 @@ describe('parseOAuthConfig', () => {
     )
     expect(config.twitch).toEqual({ clientId: 'a' })
     expect(config.youtube).toBeNull()
+  })
+
+  test('fills missing providers from later files', () => {
+    const files: Record<string, string> = {
+      user: '{"twitch":{"clientId":"mine"},"youtube":{"clientId":"","clientSecret":""}}',
+      bundled:
+        '{"twitch":{"clientId":"shipped"},"youtube":{"clientId":"yt","clientSecret":"secret"}}'
+    }
+    const config = loadOAuthConfig(['user', 'missing', 'bundled'], (path) => files[path] ?? null)
+    expect(config.twitch).toEqual({ clientId: 'mine' })
+    expect(config.youtube).toEqual({ clientId: 'yt', clientSecret: 'secret' })
   })
 
   test('survives garbage', () => {

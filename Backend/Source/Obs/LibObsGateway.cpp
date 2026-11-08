@@ -1622,13 +1622,15 @@ std::vector<Protocol::AudioChannelInfo> LibObsGateway::ListAudioChannels() const
             name, obs_source_get_volume(source.get()), obs_source_muted(source.get()),
             deviceId == implementation_->audioDeviceIds.end() ? "default" : deviceId->second,
             name == "Microphone" ? Protocol::AudioDeviceKind::Input : Protocol::AudioDeviceKind::Output,
-            obs_source_get_monitoring_enabled(source.get())});
+            obs_source_get_monitoring_enabled(source.get()),
+            static_cast<int>(obs_source_get_sync_offset(source.get()) / 1000000)});
     }
     implementation_->SyncSceneAudio();
     for (obs_source_t* source : implementation_->SceneAudioSources()) {
         result.push_back(Protocol::AudioChannelInfo{obs_source_get_name(source), obs_source_get_volume(source),
                                                     obs_source_muted(source), "", Protocol::AudioDeviceKind::Output,
-                                                    obs_source_get_monitoring_enabled(source)});
+                                                    obs_source_get_monitoring_enabled(source),
+                                                    static_cast<int>(obs_source_get_sync_offset(source) / 1000000)});
     }
     return result;
 }
@@ -1670,6 +1672,16 @@ Status LibObsGateway::SetAudioDevice(const std::string& name, const std::string&
     obs_data_set_string(settings.get(), "device_id", deviceId.c_str());
     obs_source_update(found->second.get(), settings.get());
     implementation_->audioDeviceIds[name] = deviceId;
+    return {};
+}
+
+Status LibObsGateway::SetAudioSyncOffset(const std::string& name, int offsetMs) {
+    std::lock_guard lock(implementation_->mutex);
+    obs_source_t* source = implementation_->FindAudioSource(name);
+    if (source == nullptr) {
+        return Fail(Protocol::ErrorCode::NotFound, "audio channel not found: " + name);
+    }
+    obs_source_set_sync_offset(source, static_cast<std::int64_t>(offsetMs) * 1000000);
     return {};
 }
 

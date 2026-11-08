@@ -9,7 +9,8 @@ AudioCommandHandler::AudioCommandHandler(IAudioMixerService& mixer) : mixer_(mix
 std::vector<std::string_view> AudioCommandHandler::Commands() const {
     return {Protocol::CommandNames::AudioList, Protocol::CommandNames::AudioSetVolume,
             Protocol::CommandNames::AudioSetMuted, Protocol::CommandNames::AudioListDevices,
-            Protocol::CommandNames::AudioSetDevice, Protocol::CommandNames::AudioSetMonitoring};
+            Protocol::CommandNames::AudioSetDevice, Protocol::CommandNames::AudioSetMonitoring,
+            Protocol::CommandNames::AudioSetSyncOffset};
 }
 
 Result<nlohmann::json> AudioCommandHandler::Handle(std::string_view command, const nlohmann::json& payload) {
@@ -43,6 +44,13 @@ Result<nlohmann::json> AudioCommandHandler::Handle(std::string_view command, con
             return std::unexpected(request.error());
         }
         return FromStatus(mixer_.SetMonitoring(request->name, request->enabled));
+    }
+    if (command == Protocol::CommandNames::AudioSetSyncOffset) {
+        const auto request = ProtocolCodec::ParsePayload<Protocol::AudioSetSyncOffsetRequest>(payload);
+        if (!request) {
+            return std::unexpected(request.error());
+        }
+        return FromStatus(mixer_.SetSyncOffset(request->name, request->offsetMs));
     }
     const auto request = ProtocolCodec::ParsePayload<Protocol::AudioSetMutedRequest>(payload);
     if (!request) {

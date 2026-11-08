@@ -64,6 +64,20 @@ export const useAudioStore = defineStore('audio', {
         useUiStore().reportError(error)
       }
     },
+    async setSyncOffset(name: string, offsetMs: number): Promise<void> {
+      const channel = this.channels.find((candidate) => candidate.name === name)
+      if (channel === undefined) {
+        return
+      }
+      const previous = channel.syncOffsetMs
+      channel.syncOffsetMs = offsetMs
+      try {
+        await this.services.ipcClient.request('Audio.SetSyncOffset', { name, offsetMs })
+      } catch (error) {
+        channel.syncOffsetMs = previous
+        useUiStore().reportError(error)
+      }
+    },
     async loadDevices(): Promise<void> {
       try {
         this.devices = (await this.services.ipcClient.request('Audio.ListDevices', {})).devices
