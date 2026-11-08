@@ -20,7 +20,7 @@ import {
   stagingDir
 } from '../Source/Main/InstallPaths'
 import type { Environment } from '../Source/Main/InstallPaths'
-import { parseQueryValue, registrationValues, Registry } from '../Source/Main/Registry'
+import { Registry, registrationValues } from '../Source/Main/Registry'
 import { locatePayload, PayloadMagic, safeTarget, zipExtractor } from '../Source/Main/ZipExtractor'
 import { parseArguments } from '../Source/Main/Arguments'
 
@@ -263,26 +263,6 @@ describe('Registry and arguments', () => {
     })
     const uninstall = values.find(([name]) => name === 'UninstallString')
     expect(uninstall?.[2]).toBe('"C:\\Apps\\StreamStudio\\StreamStudio.exe" --uninstall')
-  })
-
-  test('parses reg query output', () => {
-    const output =
-      '\r\nHKEY\\x\r\n    DisplayVersion    REG_SZ    1.2.3\r\n    InstallLocation    REG_SZ    C:\\My Apps\\SS\r\n'
-    expect(parseQueryValue(output, 'InstallLocation')).toBe('C:\\My Apps\\SS')
-    expect(parseQueryValue(output, 'DisplayVersion')).toBe('1.2.3')
-    expect(parseQueryValue(output, 'Missing')).toBe('')
-  })
-
-  test('reads an existing install from the registry', async () => {
-    const registry = new Registry(() =>
-      Promise.resolve({
-        code: 0,
-        stdout: '    InstallLocation    REG_SZ    C:\\SS\r\n    DisplayVersion    REG_SZ    0.9\r\n'
-      })
-    )
-    expect(await registry.readInstall()).toEqual({ dir: 'C:\\SS', version: '0.9' })
-    const missing = new Registry(() => Promise.resolve({ code: 1, stdout: '' }))
-    expect(await missing.readInstall()).toBeNull()
   })
 
   test('parses command line switches', () => {

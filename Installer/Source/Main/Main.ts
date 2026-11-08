@@ -1,6 +1,5 @@
 import { spawn } from 'node:child_process'
-import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { appendFileSync, existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
@@ -112,17 +111,26 @@ function sendProgress(progress: InstallProgress): void {
 }
 
 function scheduleCleanup(): void {
-  const paths = deferredRemovals.filter((path) => path !== '' && !path.includes('"'))
+  const paths = deferredRemovals.filter((path) => path !== '')
   if (paths.length === 0) {
     return
   }
-  const script = join(tmpdir(), `streamstudio-cleanup-${String(Date.now())}.cmd`)
-  const commands = paths.map((path) => `rmdir /s /q "${path}"`)
-  writeFileSync(
-    script,
-    ['@echo off', 'ping 127.0.0.1 -n 4 >nul', ...commands, 'del "%~f0"', ''].join('\r\n')
-  )
-  spawn('cmd.exe', ['/c', script], { detached: true, stdio: 'ignore', windowsHide: true }).unref()
+  const quoted = paths.map((path) => `'${path.replaceAll("'", "''")}'`).join(',')
+  const command = `Start-Sleep -Seconds 3; foreach ($p in @(${quoted})) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue }`
+  spawn(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-WindowStyle',
+      'Hidden',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-Command',
+      command
+    ],
+    { detached: true, stdio: 'ignore', windowsHide: true }
+  ).unref()
   deferredRemovals.length = 0
 }
 
