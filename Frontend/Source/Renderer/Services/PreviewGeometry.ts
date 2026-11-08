@@ -16,7 +16,6 @@ export type HandleName = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
 export const HandleNames: readonly HandleName[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 
 const MinimumSize = 1
-const SnapDistancePixels = 8
 
 export function computeViewport(
   containerWidth: number,
@@ -118,36 +117,4 @@ export function resizeRect(
     }
   }
   return { x: left, y: top, width: right - left, height: bottom - top }
-}
-
-function snapAxis(start: number, size: number, limit: number, threshold: number): number {
-  const candidates = [
-    { edge: start, target: 0 },
-    { edge: start + size / 2, target: limit / 2 },
-    { edge: start + size, target: limit }
-  ]
-  let best = 0
-  let bestDistance = threshold + 1
-  for (const candidate of candidates) {
-    const distance = Math.abs(candidate.edge - candidate.target)
-    if (distance <= threshold && distance < bestDistance) {
-      best = candidate.target - candidate.edge
-      bestDistance = distance
-    }
-  }
-  return start + best
-}
-
-export function snapToCanvas(
-  rect: Rect,
-  canvasWidth: number,
-  canvasHeight: number,
-  scale: number
-): Rect {
-  const threshold = SnapDistancePixels / scale
-  return {
-    ...rect,
-    x: snapAxis(rect.x, rect.width, canvasWidth, threshold),
-    y: snapAxis(rect.y, rect.height, canvasHeight, threshold)
-  }
 }

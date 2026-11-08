@@ -3,7 +3,6 @@ import {
   computeViewport,
   containsPoint,
   resizeRect,
-  snapToCanvas,
   toCanvas,
   toScreen
 } from '../Source/Renderer/Services/PreviewGeometry'
@@ -85,17 +84,5 @@ describe('hit testing and snapping', () => {
   test('detects points inside a rectangle', () => {
     expect(containsPoint({ x: 10, y: 10, width: 20, height: 20 }, 15, 15)).toBe(true)
     expect(containsPoint({ x: 10, y: 10, width: 20, height: 20 }, 31, 15)).toBe(false)
-  })
-
-  test('snaps edges and centre to the canvas', () => {
-    const snapped = snapToCanvas({ x: 3, y: 0, width: 100, height: 100 }, 1920, 1080, 1)
-    expect(snapped.x).toBe(0)
-    const centred = snapToCanvas({ x: 906, y: 400, width: 100, height: 100 }, 1920, 1080, 1)
-    expect(centred.x).toBe(910)
-  })
-
-  test('leaves distant rectangles alone', () => {
-    const rect = { x: 300, y: 300, width: 100, height: 100 }
-    expect(snapToCanvas(rect, 1920, 1080, 1)).toEqual(rect)
   })
 })

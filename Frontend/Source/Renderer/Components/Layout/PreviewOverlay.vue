@@ -6,11 +6,12 @@ import {
   containsPoint,
   HandleNames,
   resizeRect,
-  snapToCanvas,
   toCanvas,
   toScreen
 } from '@Renderer/Services/PreviewGeometry'
 import type { HandleName, Rect } from '@Renderer/Services/PreviewGeometry'
+import { snapMove, snapResize } from '@Renderer/Services/SnapGuides'
+import type { Guide } from '@Renderer/Services/SnapGuides'
 import { useSourceStore } from '@Renderer/Stores/SourceStore'
 
 const props = defineProps<{ fit: boolean }>()
@@ -29,6 +30,8 @@ const { layout, entries, selectedName, canvasWidth, canvasHeight } = storeToRefs
 const root = ref<HTMLDivElement | null>(null)
 const size = ref({ width: 0, height: 0 })
 const hovering = ref(false)
+const guides = ref<Guide[]>([])
+const readout = ref('')
 let observer: ResizeObserver | null = null
 let drag: DragState | null = null
 let pendingRect: Rect | null = null
@@ -105,6 +108,50 @@ const handles = computed(() => {
       handle.y >= 0 &&
       handle.y <= size.value.height
   )
+})
+
+const GuideColors = { center: '#ff2fd6', edge: '#22d3ee', source: '#facc15' } as const
+
+const guideLines = computed(() =>
+  guides.value.map((guide) => {
+    const { scale, offsetX, offsetY } = viewport.value
+    const vertical = guide.axis === 'x'
+    const along = (vertical ? offsetY : offsetX) + guide.start * scale
+    const length = (guide.end - guide.start) * scale
+    const across = (vertical ? offsetX : offsetY) + guide.position * scale
+    return {
+      key: `${guide.axis}:${String(guide.position)}:${guide.kind}`,
+      kind: guide.kind,
+      label: guide.kind === 'center' ? 'Center' : '',
+      color: GuideColors[guide.kind],
+      style: vertical
+        ? {
+            left: `${String(Math.round(across))}px`,
+            top: `${String(along)}px`,
+            width: '1px',
+            height: `${String(length)}px`
+          }
+        : {
+            left: `${String(along)}px`,
+            top: `${String(Math.round(across))}px`,
+            width: `${String(length)}px`,
+            height: '1px'
+          }
+    }
+  })
+)
+
+const readoutStyle = computed(() => {
+  const rect = box.value
+  if (rect === null) {
+    return {}
+  }
+  const below = rect.y + rect.height + 8
+  const top = below + 20 > size.value.height ? Math.max(rect.y - 26, 2) : below
+  return {
+    left: `${String(Math.min(Math.max(rect.x, 2), Math.max(size.value.width - 150, 2)))}px`,
+    top: `${String(top)}px`
+  }
 })
 
 const lockedBox = computed(() => selectedItem.value?.locked === true)
@@ -216,19 +263,39 @@ function onPointerMove(event: PointerEvent): void {
   const scale = viewport.value.scale
   const deltaX = (event.clientX - drag.startClientX) / scale
   const deltaY = (event.clientY - drag.startClientY) / scale
+  const targets = layout.value.filter((item) => item.visible && item.name !== drag?.name)
   if (drag.handle === null) {
     const moved = {
       ...drag.startRect,
       x: drag.startRect.x + deltaX,
       y: drag.startRect.y + deltaY
     }
-    queue(
-      drag.name,
-      event.altKey ? moved : snapToCanvas(moved, canvasWidth.value, canvasHeight.value, scale)
-    )
+    const result = event.altKey
+      ? { rect: moved, guides: [] }
+      : snapMove(moved, targets, canvasWidth.value, canvasHeight.value, scale)
+    show(drag.name, result.rect, result.guides)
     return
   }
-  queue(drag.name, resizeRect(drag.startRect, drag.handle, deltaX, deltaY, !event.shiftKey))
+  const free = resizeRect(drag.startRect, drag.handle, deltaX, deltaY, !event.shiftKey)
+  const result = event.altKey
+    ? { rect: free, guides: [] }
+    : snapResize(
+        free,
+        drag.startRect,
+        drag.handle,
+        !event.shiftKey,
+        targets,
+        canvasWidth.value,
+        canvasHeight.value,
+        scale
+      )
+  show(drag.name, result.rect, result.guides)
+}
+
+function show(name: string, rect: Rect, found: Guide[]): void {
+  guides.value = found
+  readout.value = `${String(Math.round(rect.width))} × ${String(Math.round(rect.height))}  at  ${String(Math.round(rect.x))}, ${String(Math.round(rect.y))}`
+  queue(name, rect)
 }
 
 function onPointerUp(event: PointerEvent): void {
@@ -236,13 +303,20 @@ function onPointerUp(event: PointerEvent): void {
     return
   }
   drag = null
+  clearGuides()
   if (root.value?.hasPointerCapture(event.pointerId) === true) {
     root.value.releasePointerCapture(event.pointerId)
   }
 }
 
+function clearGuides(): void {
+  guides.value = []
+  readout.value = ''
+}
+
 function onLostCapture(): void {
   drag = null
+  clearGuides()
 }
 
 function onPointerLeave(): void {
@@ -292,6 +366,26 @@ onBeforeUnmount(() => {
       "
       :style="boxStyle"
     />
+    <div
+      v-for="line in guideLines"
+      :key="line.key"
+      class="pointer-events-none absolute"
+      :style="{ ...line.style, backgroundColor: line.color }"
+    >
+      <span
+        v-if="line.label !== ''"
+        class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded px-1.5 py-0.5 text-2xs font-semibold text-white"
+        :style="{ backgroundColor: line.color }"
+        >{{ line.label }}</span
+      >
+    </div>
+    <div
+      v-if="readout !== ''"
+      class="pointer-events-none absolute rounded bg-black/75 px-2 py-0.5 text-2xs text-white"
+      :style="readoutStyle"
+    >
+      {{ readout }}
+    </div>
     <span
       v-for="handle in handles"
       :key="handle.name"
