@@ -55,8 +55,7 @@ public:
 
     Status StartStream(const StreamTarget& target) override;
     Status StopStream() override;
-    void SetStreamStopHandler(StreamStopHandler handler) override;
-    void SetStreamReconnectHandler(StreamReconnectHandler handler) override;
+    void SetStreamEventHandler(StreamEventHandler handler) override;
 
     Status StartRecording(const std::filesystem::path& path) override;
     Status StopRecording() override;
@@ -75,7 +74,7 @@ public:
     Result<PreviewSize> StartPreviewCapture(int width, int framesPerSecond, PreviewFrameHandler handler) override;
     void StopPreviewCapture() override;
 
-    void SimulateConnectionLoss();
+    void SimulateConnectionLoss(const std::string& destination = "");
     void SetStartStreamFailure(bool shouldFail);
 
 private:
@@ -95,8 +94,7 @@ private:
     VideoConfiguration videoConfiguration_;
     bool failStreamStart_{false};
     std::jthread previewThread_;
-    StreamStopHandler streamStopHandler_;
-    StreamReconnectHandler streamReconnectHandler_;
+    StreamEventHandler streamEventHandler_;
 };
 
 }

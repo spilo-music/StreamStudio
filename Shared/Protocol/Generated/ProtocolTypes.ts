@@ -26,6 +26,9 @@ export type VideoEncoder = (typeof VideoEncoderValues)[number]
 export const ScaleFilterValues = ['Bilinear', 'Bicubic', 'Lanczos', 'Area'] as const
 export type ScaleFilter = (typeof ScaleFilterValues)[number]
 
+export const DestinationStateValues = ['Starting', 'Live', 'Reconnecting', 'Failed', 'Stopped'] as const
+export type DestinationState = (typeof DestinationStateValues)[number]
+
 export interface SceneInfo {
   name: string
   isActive: boolean
@@ -107,6 +110,19 @@ export interface SourceLayoutItem {
   locked: boolean
 }
 
+export interface StreamDestination {
+  id: string
+  protocol: StreamProtocol
+  url: string
+  key: string
+}
+
+export interface DestinationStatus {
+  id: string
+  state: DestinationState
+  reason: string
+}
+
 export interface StreamStateChanged {
   state: StreamState
   reason: string
@@ -118,6 +134,10 @@ export interface SceneListChanged {
 
 export interface AudioLevelsUpdated {
   levels: AudioLevel[]
+}
+
+export interface DestinationsChanged {
+  destinations: DestinationStatus[]
 }
 
 export type SystemPingRequest = Record<string, never>
@@ -369,6 +389,13 @@ export type PreviewStopSharedRequest = Record<string, never>
 
 export type PreviewStopSharedResponse = Record<string, never>
 
+export interface StreamStartMultiRequest {
+  bitrateKbps: number
+  destinations: StreamDestination[]
+}
+
+export type StreamStartMultiResponse = Record<string, never>
+
 export interface CommandMap {
   'System.Ping': { request: SystemPingRequest; response: SystemPingResponse }
   'System.GetInfo': { request: SystemGetInfoRequest; response: SystemGetInfoResponse }
@@ -403,6 +430,7 @@ export interface CommandMap {
   'Video.Configure': { request: VideoConfigureRequest; response: VideoConfigureResponse }
   'Preview.StartShared': { request: PreviewStartSharedRequest; response: PreviewStartSharedResponse }
   'Preview.StopShared': { request: PreviewStopSharedRequest; response: PreviewStopSharedResponse }
+  'Stream.StartMulti': { request: StreamStartMultiRequest; response: StreamStartMultiResponse }
 }
 
 export type CommandName = keyof CommandMap
@@ -412,6 +440,7 @@ export interface EventMap {
   'Stream.StateChanged': StreamStateChanged
   'Scene.ListChanged': SceneListChanged
   'Audio.LevelsUpdated': AudioLevelsUpdated
+  'Stream.DestinationsChanged': DestinationsChanged
 }
 
 export type EventName = keyof EventMap

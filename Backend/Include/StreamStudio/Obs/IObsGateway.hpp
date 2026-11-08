@@ -14,11 +14,19 @@
 
 namespace StreamStudio {
 
+struct StreamDestinationTarget {
+    std::string id;
+    Protocol::StreamProtocol protocol{Protocol::StreamProtocol::Rtmp};
+    std::string url;
+    std::string key;
+};
+
 struct StreamTarget {
     Protocol::StreamProtocol protocol{Protocol::StreamProtocol::Rtmp};
     std::string url;
     std::string key;
     int bitrateKbps{6000};
+    std::vector<StreamDestinationTarget> destinations;
 };
 
 struct OutputCounters {
@@ -28,10 +36,14 @@ struct OutputCounters {
     std::uint64_t streamedBytes{0};
 };
 
-struct StreamStopEvent {
+enum class StreamEventKind { Started, Reconnecting, Reconnected, Stopped };
+
+struct StreamDestinationEvent {
+    std::string destination;
+    StreamEventKind kind{StreamEventKind::Stopped};
     bool requested{false};
-    std::string reason;
     bool retriesExhausted{false};
+    std::string reason;
 };
 
 enum class PreviewFrameKind { RawRgba, H264, SharedSignal };
@@ -75,8 +87,7 @@ struct VideoConfiguration {
 
 using PreviewFrameHandler = std::function<void(const PreviewFrame&)>;
 
-using StreamStopHandler = std::function<void(const StreamStopEvent&)>;
-using StreamReconnectHandler = std::function<void(bool reconnecting)>;
+using StreamEventHandler = std::function<void(const StreamDestinationEvent&)>;
 
 class IObsGateway {
 public:
@@ -112,8 +123,7 @@ public:
 
     virtual Status StartStream(const StreamTarget& target) = 0;
     virtual Status StopStream() = 0;
-    virtual void SetStreamStopHandler(StreamStopHandler handler) = 0;
-    virtual void SetStreamReconnectHandler(StreamReconnectHandler handler) = 0;
+    virtual void SetStreamEventHandler(StreamEventHandler handler) = 0;
 
     virtual Status StartRecording(const std::filesystem::path& path) = 0;
     virtual Status StopRecording() = 0;

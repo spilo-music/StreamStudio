@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <thread>
 
@@ -140,5 +141,89 @@ TEST(StreamOutputManagerTests, StopCancelsPendingReconnect) {
     ASSERT_TRUE(WaitForState(manager, Protocol::StreamState::Reconnecting));
     ASSERT_TRUE(manager.Stop().has_value());
     std::this_thread::sleep_for(100ms);
+    EXPECT_EQ(manager.State(), Protocol::StreamState::Idle);
+}
+
+namespace {
+
+StreamTarget MultiTarget() {
+    StreamTarget target;
+    target.bitrateKbps = 6000;
+    target.destinations.push_back(StreamDestinationTarget{"twitch", Protocol::StreamProtocol::Rtmp, "rtmp://live.example/app", "k1"});
+    target.destinations.push_back(StreamDestinationTarget{"youtube", Protocol::StreamProtocol::Rtmp, "rtmp://a.example/live2", "k2"});
+    return target;
+}
+
+Protocol::DestinationState StateOf(const StreamOutputManager& manager, const std::string& id) {
+    for (const auto& item : manager.Destinations()) {
+        if (item.id == id) {
+            return item.state;
+        }
+    }
+    return Protocol::DestinationState::Stopped;
+}
+
+}
+
+TEST(StreamOutputManagerTests, StartsEveryDestinationAndReportsTheirStates) {
+    SimulatedObsGateway gateway;
+    ASSERT_TRUE(gateway.Initialize(ObsSettings{}).has_value());
+    RecordingEventSink events;
+    auto logger = MakeSilentLogger();
+    StreamOutputManager manager(gateway, events, logger, ReconnectPolicy(ReconnectSettings{3, 10ms, 20ms}));
+
+    ASSERT_TRUE(manager.Start(MultiTarget()).has_value());
+    EXPECT_EQ(manager.State(), Protocol::StreamState::Live);
+    EXPECT_EQ(StateOf(manager, "twitch"), Protocol::DestinationState::Live);
+    EXPECT_EQ(StateOf(manager, "youtube"), Protocol::DestinationState::Live);
+    const auto names = events.Names();
+    EXPECT_NE(std::find(names.begin(), names.end(), std::string("Stream.DestinationsChanged")), names.end());
+
+    ASSERT_TRUE(manager.Stop().has_value());
+    EXPECT_EQ(manager.State(), Protocol::StreamState::Idle);
+    EXPECT_EQ(StateOf(manager, "twitch"), Protocol::DestinationState::Stopped);
+}
+
+TEST(StreamOutputManagerTests, OneFailingDestinationDoesNotStopTheOthers) {
+    SimulatedObsGateway gateway;
+    ASSERT_TRUE(gateway.Initialize(ObsSettings{}).has_value());
+    RecordingEventSink events;
+    auto logger = MakeSilentLogger();
+    StreamOutputManager manager(gateway, events, logger, ReconnectPolicy(ReconnectSettings{3, 10ms, 20ms}));
+
+    ASSERT_TRUE(manager.Start(MultiTarget()).has_value());
+    gateway.SimulateConnectionLoss("youtube");
+    EXPECT_EQ(StateOf(manager, "youtube"), Protocol::DestinationState::Failed);
+    EXPECT_EQ(StateOf(manager, "twitch"), Protocol::DestinationState::Live);
+    EXPECT_EQ(manager.State(), Protocol::StreamState::Live);
+
+    gateway.SimulateConnectionLoss("twitch");
+    EXPECT_EQ(manager.State(), Protocol::StreamState::Failed);
+}
+
+TEST(StreamOutputManagerTests, RejectsBadDestinationLists) {
+    SimulatedObsGateway gateway;
+    ASSERT_TRUE(gateway.Initialize(ObsSettings{}).has_value());
+    RecordingEventSink events;
+    auto logger = MakeSilentLogger();
+    StreamOutputManager manager(gateway, events, logger, ReconnectPolicy(ReconnectSettings{3, 10ms, 20ms}));
+
+    StreamTarget duplicate = MultiTarget();
+    duplicate.destinations[1].id = "twitch";
+    EXPECT_FALSE(manager.Start(duplicate).has_value());
+
+    StreamTarget empty = MultiTarget();
+    empty.destinations[0].url.clear();
+    EXPECT_FALSE(manager.Start(empty).has_value());
+
+    StreamTarget unnamed = MultiTarget();
+    unnamed.destinations[0].id.clear();
+    EXPECT_FALSE(manager.Start(unnamed).has_value());
+
+    StreamTarget many = MultiTarget();
+    for (int index = 0; index < 8; ++index) {
+        many.destinations.push_back(StreamDestinationTarget{"extra" + std::to_string(index), Protocol::StreamProtocol::Rtmp, "rtmp://x/y", "k"});
+    }
+    EXPECT_FALSE(manager.Start(many).has_value());
     EXPECT_EQ(manager.State(), Protocol::StreamState::Idle);
 }

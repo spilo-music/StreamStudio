@@ -93,11 +93,23 @@ private:
     std::atomic<double> rmsDb_{-100.0};
 };
 
+struct DestinationContext {
+    void* implementation{nullptr};
+    std::string id;
+};
+
+struct DestinationOutput {
+    std::unique_ptr<DestinationContext> context;
+    ServicePtr service;
+    OutputPtr output;
+};
+
 struct OutputPipeline {
     OutputPtr output;
     EncoderPtr videoEncoder;
     EncoderPtr audioEncoder;
     ServicePtr service;
+    std::vector<DestinationOutput> destinations;
 };
 
 constexpr std::array<const char*, 14> RuntimePlugins = {
@@ -249,10 +261,10 @@ struct LibObsGateway::Implementation {
     std::vector<std::uint8_t> previewHeaders;
     OutputPtr previewOutput;
     EncoderPtr previewEncoder;
-    StreamStopHandler stopHandler;
+    std::mutex eventMutex;
+    StreamEventHandler eventHandler;
     SharedTexturePreview sharedPreview;
-    StreamReconnectHandler reconnectHandler;
-    bool stopRequested{false};
+    std::atomic<bool> stopRequested{false};
     OutputConfiguration outputConfiguration;
     VideoConfiguration videoConfiguration;
     int previewRequestedWidth{0};
@@ -295,6 +307,7 @@ struct LibObsGateway::Implementation {
     }
 
     void Reset(OutputPipeline& pipeline) {
+        pipeline.destinations.clear();
         pipeline.output.reset();
         pipeline.videoEncoder.reset();
         pipeline.audioEncoder.reset();
@@ -304,43 +317,37 @@ struct LibObsGateway::Implementation {
 
 namespace {
 
-void HandleOutputStop(void* context, calldata_t* parameters) {
-    auto* implementation = static_cast<LibObsGateway::Implementation*>(context);
-    const long long code = calldata_int(parameters, "code");
-    StreamStopHandler handler;
-    bool requested = false;
+void EmitStreamEvent(void* context, StreamEventKind kind, bool requested, const std::string& reason) {
+    auto* destination = static_cast<DestinationContext*>(context);
+    auto* implementation = static_cast<LibObsGateway::Implementation*>(destination->implementation);
+    StreamEventHandler handler;
     {
-        std::lock_guard lock(implementation->mutex);
-        handler = implementation->stopHandler;
-        requested = implementation->stopRequested || code == OBS_OUTPUT_SUCCESS;
+        std::lock_guard lock(implementation->eventMutex);
+        handler = implementation->eventHandler;
     }
     if (handler) {
-        handler(StreamStopEvent{requested, "output stopped with code " + std::to_string(code), true});
+        handler(StreamDestinationEvent{destination->id, kind, requested, true, reason});
     }
+}
+
+void HandleOutputStart(void* context, calldata_t*) {
+    EmitStreamEvent(context, StreamEventKind::Started, false, "");
+}
+
+void HandleOutputStop(void* context, calldata_t* parameters) {
+    auto* destination = static_cast<DestinationContext*>(context);
+    auto* implementation = static_cast<LibObsGateway::Implementation*>(destination->implementation);
+    const long long code = calldata_int(parameters, "code");
+    const bool requested = implementation->stopRequested.load() || code == OBS_OUTPUT_SUCCESS;
+    EmitStreamEvent(context, StreamEventKind::Stopped, requested, "output stopped with code " + std::to_string(code));
 }
 
 void HandleOutputReconnect(void* context, calldata_t*) {
-    auto* implementation = static_cast<LibObsGateway::Implementation*>(context);
-    StreamReconnectHandler handler;
-    {
-        std::lock_guard lock(implementation->mutex);
-        handler = implementation->reconnectHandler;
-    }
-    if (handler) {
-        handler(true);
-    }
+    EmitStreamEvent(context, StreamEventKind::Reconnecting, false, "");
 }
 
 void HandleOutputReconnectSuccess(void* context, calldata_t*) {
-    auto* implementation = static_cast<LibObsGateway::Implementation*>(context);
-    StreamReconnectHandler handler;
-    {
-        std::lock_guard lock(implementation->mutex);
-        handler = implementation->reconnectHandler;
-    }
-    if (handler) {
-        handler(false);
-    }
+    EmitStreamEvent(context, StreamEventKind::Reconnected, false, "");
 }
 
 }
@@ -1299,60 +1306,127 @@ Status LibObsGateway::SetSourceFlags(const std::string& sceneName, const std::st
 }
 
 Status LibObsGateway::StartStream(const StreamTarget& target) {
-    std::lock_guard lock(implementation_->mutex);
+    std::unique_lock lock(implementation_->mutex);
     implementation_->Reset(implementation_->stream);
     implementation_->stopRequested = false;
 
-    const OutputConfiguration& configuration = implementation_->outputConfiguration;
+    std::vector<StreamDestinationTarget> destinations = target.destinations;
+    if (destinations.empty()) {
+        destinations.push_back(StreamDestinationTarget{"default", target.protocol, target.url, target.key});
+    }
+    const OutputConfiguration configuration = implementation_->outputConfiguration;
     const std::size_t attempts = EncoderCandidates(configuration).size();
     Status last = Fail(Protocol::ErrorCode::ObsFailure, "stream output could not be started");
+    std::vector<StreamDestinationEvent> failures;
     for (std::size_t attempt = 0; attempt < attempts; ++attempt) {
         implementation_->Reset(implementation_->stream);
-        DataPtr outputSettings = implementation_->MakeData();
-        ServicePtr service;
-        const char* outputId = "rtmp_output";
-        if (target.protocol == Protocol::StreamProtocol::Rtmp) {
-            DataPtr serviceSettings = implementation_->MakeData();
-            obs_data_set_string(serviceSettings.get(), "server", target.url.c_str());
-            obs_data_set_string(serviceSettings.get(), "key", target.key.c_str());
-            service.reset(obs_service_create("rtmp_custom", "StreamService", serviceSettings.get(), nullptr));
-            if (!service) {
-                return Fail(Protocol::ErrorCode::ObsFailure, "rtmp service unavailable");
-            }
-        } else {
-            outputId = "ffmpeg_mpegts_muxer";
-            std::string address = target.url;
-            if (!target.key.empty()) {
-                address += (address.find('?') == std::string::npos ? "?" : "&");
-                address += "streamid=" + target.key;
-            }
-            obs_data_set_string(outputSettings.get(), "path", address.c_str());
-            obs_data_set_string(outputSettings.get(), "url", address.c_str());
-        }
-
-        if (auto status = implementation_->BuildPipeline(implementation_->stream, outputId, "StreamOutput",
-                                                         target.bitrateKbps, outputSettings.get(), std::move(service),
-                                                         attempt);
-            !status) {
-            last = status;
+        failures.clear();
+        OutputPipeline& pipeline = implementation_->stream;
+        obs_video_info info{};
+        obs_get_video_info(&info);
+        std::string usedEncoder;
+        pipeline.videoEncoder = CreateOutputEncoder(configuration, implementation_->videoConfiguration, info,
+                                                    target.bitrateKbps, 0, attempt, usedEncoder);
+        DataPtr audioSettings = implementation_->MakeData();
+        obs_data_set_int(audioSettings.get(), "bitrate", configuration.audioBitrateKbps);
+        pipeline.audioEncoder.reset(
+            obs_audio_encoder_create("ffmpeg_aac", "AudioEncoder", audioSettings.get(), 0, nullptr));
+        if (!pipeline.videoEncoder || !pipeline.audioEncoder) {
+            last = Fail(Protocol::ErrorCode::ObsFailure, "encoders unavailable");
             continue;
         }
-        obs_output_set_reconnect_settings(
-            implementation_->stream.output.get(),
-            configuration.reconnectEnabled ? configuration.reconnectMaxAttempts : 0,
-            configuration.reconnectDelaySeconds);
-        signal_handler_t* signals = obs_output_get_signal_handler(implementation_->stream.output.get());
-        signal_handler_connect(signals, "stop", HandleOutputStop, implementation_.get());
-        signal_handler_connect(signals, "reconnect", HandleOutputReconnect, implementation_.get());
-        signal_handler_connect(signals, "reconnect_success", HandleOutputReconnectSuccess, implementation_.get());
-        if (obs_output_start(implementation_->stream.output.get())) {
-            return {};
+        obs_encoder_set_audio(pipeline.audioEncoder.get(), obs_get_audio());
+        std::printf("[output] streaming to %zu destination(s) with the %s encoder at %dx%d\n", destinations.size(),
+                    usedEncoder.c_str(), implementation_->videoConfiguration.outputWidth,
+                    implementation_->videoConfiguration.outputHeight);
+        std::fflush(stdout);
+
+        bool firstFailed = false;
+        std::size_t started = 0;
+        for (std::size_t index = 0; index < destinations.size(); ++index) {
+            const StreamDestinationTarget& destination = destinations[index];
+            DestinationOutput entry;
+            entry.context = std::make_unique<DestinationContext>();
+            entry.context->implementation = implementation_.get();
+            entry.context->id = destination.id;
+            DataPtr outputSettings = implementation_->MakeData();
+            const char* outputId = "rtmp_output";
+            if (destination.protocol == Protocol::StreamProtocol::Rtmp) {
+                DataPtr serviceSettings = implementation_->MakeData();
+                obs_data_set_string(serviceSettings.get(), "server", destination.url.c_str());
+                obs_data_set_string(serviceSettings.get(), "key", destination.key.c_str());
+                entry.service.reset(
+                    obs_service_create("rtmp_custom", "StreamService", serviceSettings.get(), nullptr));
+                if (!entry.service) {
+                    failures.push_back(StreamDestinationEvent{destination.id, StreamEventKind::Stopped, false, true,
+                                                              "rtmp service unavailable"});
+                    firstFailed = firstFailed || index == 0;
+                    continue;
+                }
+            } else {
+                outputId = "ffmpeg_mpegts_muxer";
+                std::string address = destination.url;
+                if (!destination.key.empty()) {
+                    address += (address.find('?') == std::string::npos ? "?" : "&");
+                    address += "streamid=" + destination.key;
+                }
+                obs_data_set_string(outputSettings.get(), "path", address.c_str());
+                obs_data_set_string(outputSettings.get(), "url", address.c_str());
+            }
+            entry.output.reset(obs_output_create(outputId, ("StreamOutput " + destination.id).c_str(),
+                                                 outputSettings.get(), nullptr));
+            if (!entry.output) {
+                failures.push_back(StreamDestinationEvent{destination.id, StreamEventKind::Stopped, false, true,
+                                                          "output unavailable"});
+                firstFailed = firstFailed || index == 0;
+                continue;
+            }
+            obs_output_set_video_encoder(entry.output.get(), pipeline.videoEncoder.get());
+            obs_output_set_audio_encoder(entry.output.get(), pipeline.audioEncoder.get(), 0);
+            if (entry.service) {
+                obs_output_set_service(entry.output.get(), entry.service.get());
+            }
+            obs_output_set_reconnect_settings(entry.output.get(),
+                                              configuration.reconnectEnabled ? configuration.reconnectMaxAttempts : 0,
+                                              configuration.reconnectDelaySeconds);
+            signal_handler_t* signals = obs_output_get_signal_handler(entry.output.get());
+            signal_handler_connect(signals, "start", HandleOutputStart, entry.context.get());
+            signal_handler_connect(signals, "stop", HandleOutputStop, entry.context.get());
+            signal_handler_connect(signals, "reconnect", HandleOutputReconnect, entry.context.get());
+            signal_handler_connect(signals, "reconnect_success", HandleOutputReconnectSuccess, entry.context.get());
+            if (obs_output_start(entry.output.get())) {
+                ++started;
+                pipeline.destinations.push_back(std::move(entry));
+                continue;
+            }
+            const char* error = obs_output_get_last_error(entry.output.get());
+            const std::string message = error != nullptr ? error : "output start failed";
+            failures.push_back(StreamDestinationEvent{destination.id, StreamEventKind::Stopped, false, true, message});
+            if (index == 0) {
+                firstFailed = true;
+                last = Fail(Protocol::ErrorCode::ObsFailure, message);
+                break;
+            }
         }
-        const char* error = obs_output_get_last_error(implementation_->stream.output.get());
-        last = Fail(Protocol::ErrorCode::ObsFailure, error != nullptr ? error : "output start failed");
-        signal_handler_disconnect(signals, "stop", HandleOutputStop, implementation_.get());
-        signal_handler_disconnect(signals, "reconnect", HandleOutputReconnect, implementation_.get());
-        signal_handler_disconnect(signals, "reconnect_success", HandleOutputReconnectSuccess, implementation_.get());
+        if (firstFailed && started == 0) {
+            continue;
+        }
+        if (started == 0) {
+            last = Fail(Protocol::ErrorCode::ObsFailure, failures.empty() ? "no destination could be started" : failures.front().reason);
+            break;
+        }
+        StreamEventHandler handler;
+        {
+            std::lock_guard eventLock(implementation_->eventMutex);
+            handler = implementation_->eventHandler;
+        }
+        lock.unlock();
+        if (handler) {
+            for (const auto& failure : failures) {
+                handler(failure);
+            }
+        }
+        return {};
     }
     implementation_->Reset(implementation_->stream);
     return last;
@@ -1360,22 +1434,20 @@ Status LibObsGateway::StartStream(const StreamTarget& target) {
 
 Status LibObsGateway::StopStream() {
     std::lock_guard lock(implementation_->mutex);
-    if (!implementation_->stream.output) {
+    OutputPipeline& pipeline = implementation_->stream;
+    if (pipeline.destinations.empty()) {
         return {};
     }
     implementation_->stopRequested = true;
-    obs_output_stop(implementation_->stream.output.get());
+    for (auto& destination : pipeline.destinations) {
+        obs_output_stop(destination.output.get());
+    }
     return {};
 }
 
-void LibObsGateway::SetStreamReconnectHandler(StreamReconnectHandler handler) {
-    std::lock_guard lock(implementation_->mutex);
-    implementation_->reconnectHandler = std::move(handler);
-}
-
-void LibObsGateway::SetStreamStopHandler(StreamStopHandler handler) {
-    std::lock_guard lock(implementation_->mutex);
-    implementation_->stopHandler = std::move(handler);
+void LibObsGateway::SetStreamEventHandler(StreamEventHandler handler) {
+    std::lock_guard lock(implementation_->eventMutex);
+    implementation_->eventHandler = std::move(handler);
 }
 
 Status LibObsGateway::StartRecording(const std::filesystem::path& path) {
@@ -1522,9 +1594,9 @@ OutputCounters LibObsGateway::ReadCounters() const {
     counters.framesPerSecond = obs_get_active_fps();
     counters.totalFrames = obs_get_total_frames();
     counters.droppedFrames = obs_get_lagged_frames();
-    if (implementation_->stream.output) {
-        counters.streamedBytes = obs_output_get_total_bytes(implementation_->stream.output.get());
-        counters.droppedFrames += obs_output_get_frames_dropped(implementation_->stream.output.get());
+    for (const auto& destination : implementation_->stream.destinations) {
+        counters.streamedBytes += obs_output_get_total_bytes(destination.output.get());
+        counters.droppedFrames += obs_output_get_frames_dropped(destination.output.get());
     }
     return counters;
 }

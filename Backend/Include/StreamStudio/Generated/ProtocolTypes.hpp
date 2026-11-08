@@ -441,6 +441,61 @@ inline void from_json(const nlohmann::json& source, ScaleFilter& value) {
     value = *parsed;
 }
 
+enum class DestinationState {
+    Starting,
+    Live,
+    Reconnecting,
+    Failed,
+    Stopped
+};
+
+inline std::string_view ToString(DestinationState value) {
+    switch (value) {
+    case DestinationState::Starting:
+        return "Starting";
+    case DestinationState::Live:
+        return "Live";
+    case DestinationState::Reconnecting:
+        return "Reconnecting";
+    case DestinationState::Failed:
+        return "Failed";
+    case DestinationState::Stopped:
+        return "Stopped";
+    }
+    return "";
+}
+
+inline std::optional<DestinationState> ParseDestinationState(std::string_view text) {
+    if (text == "Starting") {
+        return DestinationState::Starting;
+    }
+    if (text == "Live") {
+        return DestinationState::Live;
+    }
+    if (text == "Reconnecting") {
+        return DestinationState::Reconnecting;
+    }
+    if (text == "Failed") {
+        return DestinationState::Failed;
+    }
+    if (text == "Stopped") {
+        return DestinationState::Stopped;
+    }
+    return std::nullopt;
+}
+
+inline void to_json(nlohmann::json& target, const DestinationState& value) {
+    target = std::string(ToString(value));
+}
+
+inline void from_json(const nlohmann::json& source, DestinationState& value) {
+    const auto parsed = ParseDestinationState(source.get<std::string>());
+    if (!parsed) {
+        throw std::invalid_argument("invalid DestinationState value");
+    }
+    value = *parsed;
+}
+
 struct SceneInfo {
     std::string name{};
     bool isActive{};
@@ -702,6 +757,49 @@ inline void from_json(const nlohmann::json& source, SourceLayoutItem& value) {
     source.at("locked").get_to(value.locked);
 }
 
+struct StreamDestination {
+    std::string id{};
+    StreamProtocol protocol{};
+    std::string url{};
+    std::string key{};
+};
+
+inline void to_json(nlohmann::json& target, const StreamDestination& value) {
+    target = nlohmann::json{
+        {"id", value.id},
+        {"protocol", value.protocol},
+        {"url", value.url},
+        {"key", value.key}
+    };
+}
+
+inline void from_json(const nlohmann::json& source, StreamDestination& value) {
+    source.at("id").get_to(value.id);
+    source.at("protocol").get_to(value.protocol);
+    source.at("url").get_to(value.url);
+    source.at("key").get_to(value.key);
+}
+
+struct DestinationStatus {
+    std::string id{};
+    DestinationState state{};
+    std::string reason{};
+};
+
+inline void to_json(nlohmann::json& target, const DestinationStatus& value) {
+    target = nlohmann::json{
+        {"id", value.id},
+        {"state", value.state},
+        {"reason", value.reason}
+    };
+}
+
+inline void from_json(const nlohmann::json& source, DestinationStatus& value) {
+    source.at("id").get_to(value.id);
+    source.at("state").get_to(value.state);
+    source.at("reason").get_to(value.reason);
+}
+
 struct StreamStateChanged {
     StreamState state{};
     std::string reason{};
@@ -745,6 +843,20 @@ inline void to_json(nlohmann::json& target, const AudioLevelsUpdated& value) {
 
 inline void from_json(const nlohmann::json& source, AudioLevelsUpdated& value) {
     source.at("levels").get_to(value.levels);
+}
+
+struct DestinationsChanged {
+    std::vector<DestinationStatus> destinations{};
+};
+
+inline void to_json(nlohmann::json& target, const DestinationsChanged& value) {
+    target = nlohmann::json{
+        {"destinations", value.destinations}
+    };
+}
+
+inline void from_json(const nlohmann::json& source, DestinationsChanged& value) {
+    source.at("destinations").get_to(value.destinations);
 }
 
 struct SystemPingRequest {
@@ -1786,6 +1898,36 @@ inline void from_json(const nlohmann::json& source, PreviewStopSharedResponse& v
     (void)value;
 }
 
+struct StreamStartMultiRequest {
+    std::int64_t bitrateKbps{};
+    std::vector<StreamDestination> destinations{};
+};
+
+inline void to_json(nlohmann::json& target, const StreamStartMultiRequest& value) {
+    target = nlohmann::json{
+        {"bitrateKbps", value.bitrateKbps},
+        {"destinations", value.destinations}
+    };
+}
+
+inline void from_json(const nlohmann::json& source, StreamStartMultiRequest& value) {
+    source.at("bitrateKbps").get_to(value.bitrateKbps);
+    source.at("destinations").get_to(value.destinations);
+}
+
+struct StreamStartMultiResponse {
+};
+
+inline void to_json(nlohmann::json& target, const StreamStartMultiResponse& value) {
+    (void)value;
+    target = nlohmann::json::object();
+}
+
+inline void from_json(const nlohmann::json& source, StreamStartMultiResponse& value) {
+    (void)source;
+    (void)value;
+}
+
 namespace CommandNames {
 inline constexpr std::string_view SystemPing = "System.Ping";
 inline constexpr std::string_view SystemGetInfo = "System.GetInfo";
@@ -1820,6 +1962,7 @@ inline constexpr std::string_view OutputConfigure = "Output.Configure";
 inline constexpr std::string_view VideoConfigure = "Video.Configure";
 inline constexpr std::string_view PreviewStartShared = "Preview.StartShared";
 inline constexpr std::string_view PreviewStopShared = "Preview.StopShared";
+inline constexpr std::string_view StreamStartMulti = "Stream.StartMulti";
 }
 
 namespace EventNames {
@@ -1827,6 +1970,7 @@ inline constexpr std::string_view StatsUpdated = "Stats.Updated";
 inline constexpr std::string_view StreamStateChanged = "Stream.StateChanged";
 inline constexpr std::string_view SceneListChanged = "Scene.ListChanged";
 inline constexpr std::string_view AudioLevelsUpdated = "Audio.LevelsUpdated";
+inline constexpr std::string_view StreamDestinationsChanged = "Stream.DestinationsChanged";
 }
 
 }

@@ -54,6 +54,13 @@
       "Bicubic",
       "Lanczos",
       "Area"
+    ],
+    "DestinationState": [
+      "Starting",
+      "Live",
+      "Reconnecting",
+      "Failed",
+      "Stopped"
     ]
   },
   "structs": {
@@ -128,6 +135,17 @@
       "rotation": "double",
       "visible": "bool",
       "locked": "bool"
+    },
+    "StreamDestination": {
+      "id": "string",
+      "protocol": "StreamProtocol",
+      "url": "string",
+      "key": "string"
+    },
+    "DestinationStatus": {
+      "id": "string",
+      "state": "DestinationState",
+      "reason": "string"
     }
   },
   "commands": {
@@ -379,13 +397,21 @@
     "Preview.StopShared": {
       "request": {},
       "response": {}
+    },
+    "Stream.StartMulti": {
+      "request": {
+        "bitrateKbps": "int",
+        "destinations": "StreamDestination[]"
+      },
+      "response": {}
     }
   },
   "events": {
     "Stats.Updated": "StatsSnapshot",
     "Stream.StateChanged": "StreamStateChanged",
     "Scene.ListChanged": "SceneListChanged",
-    "Audio.LevelsUpdated": "AudioLevelsUpdated"
+    "Audio.LevelsUpdated": "AudioLevelsUpdated",
+    "Stream.DestinationsChanged": "DestinationsChanged"
   },
   "eventStructs": {
     "StreamStateChanged": {
@@ -397,6 +423,9 @@
     },
     "AudioLevelsUpdated": {
       "levels": "AudioLevel[]"
+    },
+    "DestinationsChanged": {
+      "destinations": "DestinationStatus[]"
     }
   }
 }

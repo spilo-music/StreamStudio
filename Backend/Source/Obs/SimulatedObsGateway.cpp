@@ -26,7 +26,7 @@ void SimulatedObsGateway::Shutdown() {
     previewThread_ = std::jthread();
     scenes_.clear();
     audioChannels_.clear();
-    streamStopHandler_ = nullptr;
+    streamEventHandler_ = nullptr;
     initialized_ = false;
 }
 
@@ -221,12 +221,26 @@ Result<Protocol::VideoConfigureResponse> SimulatedObsGateway::ConfigureVideo(con
 }
 
 Status SimulatedObsGateway::StartStream(const StreamTarget& target) {
-    std::lock_guard lock(mutex_);
-    if (failStreamStart_) {
-        return Fail(Protocol::ErrorCode::ObsFailure, "simulated stream start failure");
+    StreamEventHandler handler;
+    StreamTarget normalized = target;
+    if (normalized.destinations.empty()) {
+        normalized.destinations.push_back(
+            StreamDestinationTarget{"default", target.protocol, target.url, target.key});
     }
-    activeStream_ = target;
-    streamStartedAt_ = Clock::now();
+    {
+        std::lock_guard lock(mutex_);
+        if (failStreamStart_) {
+            return Fail(Protocol::ErrorCode::ObsFailure, "simulated stream start failure");
+        }
+        activeStream_ = normalized;
+        streamStartedAt_ = Clock::now();
+        handler = streamEventHandler_;
+    }
+    if (handler) {
+        for (const auto& destination : normalized.destinations) {
+            handler(StreamDestinationEvent{destination.id, StreamEventKind::Started, false, false, ""});
+        }
+    }
     return {};
 }
 
@@ -236,14 +250,9 @@ Status SimulatedObsGateway::StopStream() {
     return {};
 }
 
-void SimulatedObsGateway::SetStreamReconnectHandler(StreamReconnectHandler handler) {
+void SimulatedObsGateway::SetStreamEventHandler(StreamEventHandler handler) {
     std::lock_guard lock(mutex_);
-    streamReconnectHandler_ = std::move(handler);
-}
-
-void SimulatedObsGateway::SetStreamStopHandler(StreamStopHandler handler) {
-    std::lock_guard lock(mutex_);
-    streamStopHandler_ = std::move(handler);
+    streamEventHandler_ = std::move(handler);
 }
 
 Status SimulatedObsGateway::StartRecording(const std::filesystem::path&) {
@@ -424,18 +433,32 @@ void SimulatedObsGateway::StopPreviewCapture() {
     }
 }
 
-void SimulatedObsGateway::SimulateConnectionLoss() {
-    StreamStopHandler handler;
+void SimulatedObsGateway::SimulateConnectionLoss(const std::string& destination) {
+    StreamEventHandler handler;
+    std::vector<std::string> lost;
     {
         std::lock_guard lock(mutex_);
         if (!activeStream_) {
             return;
         }
-        activeStream_.reset();
-        handler = streamStopHandler_;
+        auto& active = activeStream_->destinations;
+        for (auto it = active.begin(); it != active.end();) {
+            if (destination.empty() || it->id == destination) {
+                lost.push_back(it->id);
+                it = active.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        if (active.empty()) {
+            activeStream_.reset();
+        }
+        handler = streamEventHandler_;
     }
     if (handler) {
-        handler(StreamStopEvent{false, "simulated connection loss"});
+        for (const auto& id : lost) {
+            handler(StreamDestinationEvent{id, StreamEventKind::Stopped, false, false, "simulated connection loss"});
+        }
     }
 }
 

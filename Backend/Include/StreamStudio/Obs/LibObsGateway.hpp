@@ -42,8 +42,7 @@ public:
 
     Status StartStream(const StreamTarget& target) override;
     Status StopStream() override;
-    void SetStreamStopHandler(StreamStopHandler handler) override;
-    void SetStreamReconnectHandler(StreamReconnectHandler handler) override;
+    void SetStreamEventHandler(StreamEventHandler handler) override;
 
     Status StartRecording(const std::filesystem::path& path) override;
     Status StopRecording() override;
