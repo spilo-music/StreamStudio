@@ -135,8 +135,8 @@ void ForwardObsLog(int level, const char* format, va_list arguments, void*) {
 }
 
 bool LoadPlugin(const std::filesystem::path& root, const std::string& name) {
-    const std::string binary = (root / "core" / name / name).generic_string();
-    const std::string data = (root / "core" / name / "data").generic_string();
+    const std::string binary = PathToUtf8(root / "core" / name / name);
+    const std::string data = PathToUtf8(root / "core" / name / "data");
     obs_module_t* module = nullptr;
     if (obs_open_module(&module, binary.c_str(), data.c_str()) != MODULE_SUCCESS) {
         return false;
@@ -617,7 +617,7 @@ Status LibObsGateway::Initialize(const ObsSettings& settings) {
         return Fail(Protocol::ErrorCode::ObsFailure, "obs_reset_audio failed");
     }
 
-    const std::string coreData = (runtimeRoot / "data" / "libobs").generic_string() + "/";
+    const std::string coreData = PathToUtf8(runtimeRoot / "data" / "libobs") + "/";
     obs_add_data_path(coreData.c_str());
     std::size_t loadedPlugins = 0;
     for (const char* plugin : RuntimePlugins) {
@@ -1458,7 +1458,7 @@ Status LibObsGateway::StartRecording(const std::filesystem::path& path) {
     for (std::size_t attempt = 0; attempt < attempts; ++attempt) {
         implementation_->Reset(implementation_->recording);
         DataPtr outputSettings = implementation_->MakeData();
-        obs_data_set_string(outputSettings.get(), "path", path.string().c_str());
+        obs_data_set_string(outputSettings.get(), "path", PathToUtf8(path).c_str());
         const std::string extension = path.extension().string();
         if (extension == ".mp4" || extension == ".mov") {
             obs_data_set_string(outputSettings.get(), "muxer_settings",

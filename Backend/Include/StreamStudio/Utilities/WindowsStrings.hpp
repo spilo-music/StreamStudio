@@ -1,5 +1,6 @@
 #pragma once
 
+#include <filesystem>
 #include <string>
 
 #include <windows.h>
@@ -20,6 +21,10 @@ inline std::string WideToUtf8(const wchar_t* text, int length = -1) {
         result.pop_back();
     }
     return result;
+}
+
+inline std::string PathToUtf8(const std::filesystem::path& path) {
+    return WideToUtf8(path.generic_wstring().c_str());
 }
 
 }
