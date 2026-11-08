@@ -180,6 +180,9 @@ Status SceneCollectionService::Apply(const nlohmann::json& document) {
                 return status;
             }
         }
+    }
+    for (const auto& scene : document["scenes"]) {
+        const std::string name = scene["name"].get<std::string>();
         const auto& sources = scene["sources"];
         for (auto source = sources.rbegin(); source != sources.rend(); ++source) {
             const std::string sourceName = (*source)["name"].get<std::string>();

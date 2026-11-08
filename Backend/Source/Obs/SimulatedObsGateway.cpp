@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "StreamStudio/Scenes/SceneNesting.hpp"
+
 namespace StreamStudio {
 
 Status SimulatedObsGateway::Initialize(const ObsSettings& settings) {
@@ -50,6 +52,11 @@ Status SimulatedObsGateway::RemoveScene(const std::string& name) {
     std::lock_guard lock(mutex_);
     if (scenes_.erase(name) == 0) {
         return Fail(Protocol::ErrorCode::NotFound, "scene not found: " + name);
+    }
+    for (auto& [sceneName, sources] : scenes_) {
+        std::erase_if(sources, [&name](const SimulatedSource& source) {
+            return source.kind == SceneSourceKind && source.name == name;
+        });
     }
     if (activeScene_ == name) {
         activeScene_ = scenes_.empty() ? std::string() : scenes_.begin()->first;
@@ -100,6 +107,26 @@ Status SimulatedObsGateway::AddSource(const std::string& sceneName, const std::s
     }
     if (FindSource(scenes_, sceneName, sourceName) != nullptr) {
         return Fail(Protocol::ErrorCode::AlreadyExists, "source already exists: " + sourceName);
+    }
+    if (kind == SceneSourceKind) {
+        if (!scenes_.contains(sourceName)) {
+            return Fail(Protocol::ErrorCode::NotFound, "scene not found: " + sourceName);
+        }
+        const auto nested = [this](const std::string& name) {
+            std::vector<std::string> children;
+            const auto found = scenes_.find(name);
+            if (found != scenes_.end()) {
+                for (const auto& source : found->second) {
+                    if (source.kind == SceneSourceKind) {
+                        children.push_back(source.name);
+                    }
+                }
+            }
+            return children;
+        };
+        if (CreatesSceneCycle(sceneName, sourceName, nested)) {
+            return Fail(Protocol::ErrorCode::InvalidPayload, "a scene cannot contain itself: " + sourceName);
+        }
     }
     scene->second.insert(scene->second.begin(), SimulatedSource{sourceName, kind, true, false, nlohmann::json::object()});
     return {};

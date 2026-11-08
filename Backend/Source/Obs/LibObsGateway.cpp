@@ -21,6 +21,7 @@
 #include <graphics/matrix4.h>
 #include <graphics/vec3.h>
 
+#include "StreamStudio/Scenes/SceneNesting.hpp"
 #include "StreamStudio/Sources/NativeValueCodec.hpp"
 #include "StreamStudio/Utilities/WindowsStrings.hpp"
 #include <windows.h>
@@ -241,9 +242,27 @@ EncoderPtr CreateOutputEncoder(const OutputConfiguration& configuration, const V
 
 namespace {
 
+bool CollectNestedScene(obs_scene_t*, obs_sceneitem_t* item, void* context) {
+    auto* names = static_cast<std::vector<std::string>*>(context);
+    obs_source_t* source = obs_sceneitem_get_source(item);
+    if (source != nullptr && obs_scene_from_source(source) != nullptr) {
+        names->push_back(obs_source_get_name(source));
+    }
+    return true;
+}
+
 bool CollectAudioItem(obs_scene_t*, obs_sceneitem_t* item, void* context) {
     auto* list = static_cast<std::vector<obs_source_t*>*>(context);
     obs_source_t* source = obs_sceneitem_get_source(item);
+    thread_local int depth = 0;
+    if (source != nullptr && depth < 8) {
+        if (obs_scene_t* nested = obs_scene_from_source(source)) {
+            ++depth;
+            obs_scene_enum_items(nested, &CollectAudioItem, list);
+            --depth;
+            return true;
+        }
+    }
     if (source != nullptr && (obs_source_get_output_flags(source) & OBS_SOURCE_AUDIO) != 0 &&
         std::find(list->begin(), list->end(), source) == list->end()) {
         list->push_back(source);
@@ -779,7 +798,17 @@ Status LibObsGateway::RemoveScene(const std::string& name) {
         obs_set_output_source(0, nullptr);
         implementation_->activeScene.clear();
     }
-    obs_source_remove(obs_scene_get_source(found->second.get()));
+    obs_source_t* removed = obs_scene_get_source(found->second.get());
+    for (const auto& [otherName, other] : implementation_->scenes) {
+        if (otherName == name) {
+            continue;
+        }
+        obs_sceneitem_t* reference = obs_scene_find_source(other.get(), name.c_str());
+        if (reference != nullptr && obs_sceneitem_get_source(reference) == removed) {
+            obs_sceneitem_remove(reference);
+        }
+    }
+    obs_source_remove(removed);
     implementation_->scenes.erase(found);
     return {};
 }
@@ -813,6 +842,25 @@ Status LibObsGateway::AddSource(const std::string& sceneName, const std::string&
     }
     if (obs_scene_find_source(scene->second.get(), sourceName.c_str()) != nullptr) {
         return Fail(Protocol::ErrorCode::AlreadyExists, "source already exists: " + sourceName);
+    }
+    if (kind == SceneSourceKind) {
+        const auto target = implementation_->scenes.find(sourceName);
+        if (target == implementation_->scenes.end()) {
+            return Fail(Protocol::ErrorCode::NotFound, "scene not found: " + sourceName);
+        }
+        const auto nested = [this](const std::string& name) {
+            std::vector<std::string> children;
+            const auto found = implementation_->scenes.find(name);
+            if (found != implementation_->scenes.end()) {
+                obs_scene_enum_items(found->second.get(), &CollectNestedScene, &children);
+            }
+            return children;
+        };
+        if (CreatesSceneCycle(sceneName, sourceName, nested)) {
+            return Fail(Protocol::ErrorCode::InvalidPayload, "a scene cannot contain itself: " + sourceName);
+        }
+        obs_scene_add(scene->second.get(), obs_scene_get_source(target->second.get()));
+        return {};
     }
     if (obs_source_get_display_name(kind.c_str()) == nullptr) {
         return Fail(Protocol::ErrorCode::ObsFailure, "source kind unavailable: " + kind);
@@ -1200,6 +1248,9 @@ Result<nlohmann::json> LibObsGateway::GetSourceSettings(const std::string& scene
     if (item == nullptr) {
         return Fail(Protocol::ErrorCode::NotFound, "source not found: " + sourceName);
     }
+    if (obs_scene_from_source(obs_sceneitem_get_source(item)) != nullptr) {
+        return nlohmann::json(ReadTransform(item));
+    }
     DataPtr settings(obs_source_get_settings(obs_sceneitem_get_source(item)));
     nlohmann::json values = nlohmann::json::parse(obs_data_get_json_with_defaults(settings.get()), nullptr, false);
     if (!values.is_object()) {
@@ -1228,7 +1279,7 @@ Status LibObsGateway::UpdateSourceSettings(const std::string& sceneName, const s
     if (!transform.empty()) {
         WriteTransform(item, transform);
     }
-    if (!sourceValues.empty()) {
+    if (!sourceValues.empty() && obs_scene_from_source(obs_sceneitem_get_source(item)) == nullptr) {
         DataPtr data(obs_data_create_from_json(sourceValues.dump().c_str()));
         obs_source_update(obs_sceneitem_get_source(item), data.get());
     }

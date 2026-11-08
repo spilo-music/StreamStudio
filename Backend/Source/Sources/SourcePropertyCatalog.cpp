@@ -23,7 +23,8 @@ constexpr double CanvasHeight = 1080.0;
 
 const std::vector<std::string> VisualKinds = {"monitor_capture", "window_capture", "game_capture",
                                               "dshow_input",     "ffmpeg_source",  "image_source",
-                                              "text_gdiplus",    "browser_source", "color_source_v3"};
+                                              "text_gdiplus",    "browser_source", "color_source_v3",
+                                              "scene"};
 
 const std::vector<std::string> AudioKinds = {"wasapi_input_capture", "wasapi_output_capture"};
 

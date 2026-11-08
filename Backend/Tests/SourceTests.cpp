@@ -205,6 +205,47 @@ TEST_F(SourceServiceTests, GeometryRejectsInvalidValuesAndUnknownTargets) {
     EXPECT_EQ(sources.Layout("No Scene").error().code, Protocol::ErrorCode::NotFound);
 }
 
+TEST_F(SourceServiceTests, ASceneCanBeNestedInAnotherScene) {
+    ASSERT_TRUE(gateway.CreateScene("Intro").has_value());
+    ASSERT_TRUE(sources.Add("Main Scene", "Intro", "scene").has_value());
+
+    const auto listed = sources.List("Main Scene");
+    ASSERT_TRUE(listed.has_value());
+    ASSERT_EQ(listed->size(), 1u);
+    EXPECT_EQ(listed->front().name, "Intro");
+    EXPECT_EQ(listed->front().kind, "scene");
+    EXPECT_TRUE(properties.Describe("Main Scene", "Intro")->values.contains("positionX"));
+}
+
+TEST_F(SourceServiceTests, NestingRejectsMissingDuplicateAndCircularScenes) {
+    ASSERT_TRUE(gateway.CreateScene("Intro").has_value());
+    ASSERT_TRUE(gateway.CreateScene("Outro").has_value());
+
+    EXPECT_EQ(sources.Add("Main Scene", "Ghost", "scene").error().code, Protocol::ErrorCode::NotFound);
+    EXPECT_EQ(sources.Add("Main Scene", "Main Scene", "scene").error().code, Protocol::ErrorCode::InvalidPayload);
+
+    ASSERT_TRUE(sources.Add("Main Scene", "Intro", "scene").has_value());
+    EXPECT_EQ(sources.Add("Main Scene", "Intro", "scene").error().code, Protocol::ErrorCode::AlreadyExists);
+
+    ASSERT_TRUE(sources.Add("Intro", "Outro", "scene").has_value());
+    EXPECT_EQ(sources.Add("Outro", "Main Scene", "scene").error().code, Protocol::ErrorCode::InvalidPayload);
+    EXPECT_EQ(sources.Add("Outro", "Intro", "scene").error().code, Protocol::ErrorCode::InvalidPayload);
+    EXPECT_TRUE(sources.List("Outro")->empty());
+}
+
+TEST_F(SourceServiceTests, RemovingASceneRemovesItsNestedReferences) {
+    ASSERT_TRUE(gateway.CreateScene("Intro").has_value());
+    ASSERT_TRUE(sources.Add("Main Scene", "Intro", "scene").has_value());
+    ASSERT_TRUE(sources.Add("Main Scene", "Label", "text_gdiplus").has_value());
+
+    ASSERT_TRUE(gateway.RemoveScene("Intro").has_value());
+
+    const auto listed = sources.List("Main Scene");
+    ASSERT_TRUE(listed.has_value());
+    ASSERT_EQ(listed->size(), 1u);
+    EXPECT_EQ(listed->front().name, "Label");
+}
+
 TEST_F(SourceServiceTests, UnknownSourceAndSceneAreNotFound) {
     EXPECT_EQ(properties.Describe("Main Scene", "Ghost").error().code, Protocol::ErrorCode::NotFound);
     EXPECT_EQ(sources.List("No Scene").error().code, Protocol::ErrorCode::NotFound);

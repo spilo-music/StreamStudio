@@ -99,6 +99,13 @@ watch(activeSceneName, () => {
   void audio.refreshChannels()
 })
 
+watch(
+  () => scenes.scenes.map((scene) => scene.name).join('\n'),
+  () => {
+    void sources.refresh()
+  }
+)
+
 let settingsTimer: ReturnType<typeof setTimeout> | null = null
 
 watch(

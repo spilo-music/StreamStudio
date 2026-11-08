@@ -70,6 +70,24 @@ std::filesystem::path TemporaryDirectory(const std::string& name) {
 
 }
 
+TEST(SceneCollectionTests, RestoresNestedScenesRegardlessOfOrder) {
+    MemoryStorage storage;
+    {
+        Session first(storage);
+        ASSERT_TRUE(first.scenes.Create("Zeta").has_value());
+        ASSERT_TRUE(first.sources.Add("Main Scene", "Zeta", "scene").has_value());
+        ASSERT_TRUE(first.collections.SaveNow().has_value());
+    }
+
+    Session second(storage);
+    ASSERT_TRUE(second.collections.Restore().has_value());
+    const auto main = second.sources.List("Main Scene");
+    ASSERT_TRUE(main.has_value());
+    ASSERT_EQ(main->size(), 1u);
+    EXPECT_EQ(main->front().name, "Zeta");
+    EXPECT_EQ(main->front().kind, "scene");
+}
+
 TEST(SceneCollectionTests, RoundTripsScenesSourcesOrderAndAudio) {
     MemoryStorage storage;
     {

@@ -4,7 +4,13 @@ import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import { computed, ref, watch } from 'vue'
 import Select from 'primevue/select'
-import { SourceCatalog, XboxSourceKind, findSourceKind } from '@Renderer/Models/SourceCatalog'
+import {
+  SceneSourceKind,
+  SourceCatalog,
+  XboxSourceKind,
+  findSourceKind
+} from '@Renderer/Models/SourceCatalog'
+import { useSceneStore } from '@Renderer/Stores/SceneStore'
 import { useSourceStore } from '@Renderer/Stores/SourceStore'
 import { useUiStore } from '@Renderer/Stores/UiStore'
 import { useXboxStore } from '@Renderer/Stores/XboxStore'
@@ -12,6 +18,8 @@ import { useXboxStore } from '@Renderer/Stores/XboxStore'
 const sourceStore = useSourceStore()
 const ui = useUiStore()
 const xbox = useXboxStore()
+const sceneStore = useSceneStore()
+const nestedScene = ref('')
 const xboxConsole = ref('')
 const xboxQuality = ref<720 | 1080>(1080)
 const qualityOptions = [
@@ -33,9 +41,33 @@ watch(
   { immediate: true }
 )
 
-const canSubmit = computed(
-  () => name.value.trim() !== '' && !submitting.value && (!isXbox.value || xboxConsole.value !== '')
+const isScene = computed(() => kind.value === SceneSourceKind)
+const sceneOptions = computed(() => {
+  const taken = new Set(sourceStore.entries.map((entry) => entry.name))
+  return sceneStore.scenes
+    .filter((scene) => !scene.isActive && !taken.has(scene.name))
+    .map((scene) => ({ label: scene.name, value: scene.name }))
+})
+
+watch(
+  sceneOptions,
+  (options) => {
+    if (nestedScene.value === '' || !options.some((option) => option.value === nestedScene.value)) {
+      nestedScene.value = options[0]?.value ?? ''
+    }
+  },
+  { immediate: true }
 )
+
+const canSubmit = computed(() => {
+  if (submitting.value) {
+    return false
+  }
+  if (isScene.value) {
+    return nestedScene.value !== ''
+  }
+  return name.value.trim() !== '' && (!isXbox.value || xboxConsole.value !== '')
+})
 const kind = ref(SourceCatalog[0]?.kind ?? 'monitor_capture')
 const name = ref('')
 const submitting = ref(false)
@@ -64,6 +96,18 @@ watch(
 )
 
 async function submit(): Promise<void> {
+  if (isScene.value) {
+    if (nestedScene.value === '' || submitting.value) {
+      return
+    }
+    submitting.value = true
+    const addedScene = await sourceStore.add(SceneSourceKind, nestedScene.value)
+    submitting.value = false
+    if (addedScene) {
+      ui.closeDialog()
+    }
+    return
+  }
   const trimmed = name.value.trim()
   if (trimmed === '' || submitting.value) {
     return
@@ -110,7 +154,33 @@ async function submit(): Promise<void> {
           <span class="truncate">{{ entry.label }}</span>
         </button>
       </div>
-      <InputText v-model="name" fluid autofocus autocomplete="off" aria-label="Source name" />
+      <div v-if="isScene" class="flex flex-col gap-2.5">
+        <p v-if="sceneOptions.length === 0" class="text-content-muted">
+          There is no other scene to add. Create another scene first, or the other scenes are
+          already in this one.
+        </p>
+        <template v-else>
+          <p class="text-content-muted">
+            The chosen scene is shown inside this one, with all its sources and sound.
+          </p>
+          <Select
+            v-model="nestedScene"
+            :options="sceneOptions"
+            option-label="label"
+            option-value="value"
+            fluid
+            aria-label="Scene"
+          />
+        </template>
+      </div>
+      <InputText
+        v-else
+        v-model="name"
+        fluid
+        autofocus
+        autocomplete="off"
+        aria-label="Source name"
+      />
       <div v-if="isXbox" class="flex flex-col gap-2.5">
         <p v-if="!xbox.linked" class="text-content-muted">
           Sign in with your Microsoft account first: Settings, Xbox.
