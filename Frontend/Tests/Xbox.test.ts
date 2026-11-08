@@ -512,3 +512,69 @@ describe('XboxService without an account', () => {
     expect(String(failure)).toContain('Sign in')
   })
 })
+
+describe('console discovery', () => {
+  function discoveryService(handler: (url: string) => Response): XboxService {
+    const { fetcher } = recordingFetch((call) => handler(call.url))
+    return new XboxService({
+      api: new XboxApi(fetcher),
+      auth: fakeAuth(),
+      playerUrl: () => '',
+      onChange: () => undefined
+    })
+  }
+
+  test('merges the streaming list with the Xbox Live list', async () => {
+    const service = discoveryService((url) => {
+      if (url.includes('xccs.xboxlive.com')) {
+        return json({
+          result: [{ id: 'A1', name: 'Living room', consoleType: 'XboxSeriesX', powerState: 'On' }]
+        })
+      }
+      if (url.includes('/v6/servers/home')) {
+        return json({
+          results: [
+            {
+              serverId: 'A1',
+              deviceName: 'Living room',
+              powerState: 'ConnectedStandby',
+              consoleType: 'XboxSeriesX'
+            },
+            { serverId: 'B2', deviceName: 'Bedroom', powerState: 'On', consoleType: 'XboxOne' }
+          ]
+        })
+      }
+      return json({ profileUsers: [{ settings: [{ id: 'Gamertag', value: 'Tester' }] }] })
+    })
+    await service.refresh()
+    const status = service.status()
+    expect(status.consoles.map((entry) => entry.id).sort()).toEqual(['A1', 'B2'])
+    expect(status.consoles.find((entry) => entry.id === 'A1')?.powerState).toBe('ConnectedStandby')
+    expect(status.gamertag).toBe('Tester')
+    expect(status.diagnostics.some((line) => line.includes('2 consoles'))).toBe(true)
+  })
+
+  test('explains an empty result and a failing list', async () => {
+    const service = discoveryService((url) => {
+      if (url.includes('xccs.xboxlive.com')) {
+        return json({ result: [] })
+      }
+      if (url.includes('/v6/servers/home')) {
+        return json({}, 403)
+      }
+      return json({})
+    })
+    await service.refresh()
+    const status = service.status()
+    expect(status.consoles).toHaveLength(0)
+    expect(status.diagnostics.join(' ')).toContain('0 consoles')
+    expect(status.diagnostics.join(' ')).toContain('failed')
+    expect(status.error).toBe('')
+  })
+
+  test('shows an error when both lists fail', async () => {
+    const service = discoveryService(() => json({}, 401))
+    await service.refresh()
+    expect(service.status().error).not.toBe('')
+  })
+})

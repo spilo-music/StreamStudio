@@ -21,5 +21,6 @@ export interface XboxStatus {
   error: string
   consoles: XboxConsole[]
   consolesLoading: boolean
+  diagnostics: string[]
   playerUrl: string
 }

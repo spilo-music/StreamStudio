@@ -159,6 +159,29 @@ export class XboxApi {
       .filter((entry) => entry.id !== '')
   }
 
+  public async streamingConsoles(target: StreamHost): Promise<XboxConsole[]> {
+    const response = await this.fetcher(`https://${target.host}/v6/servers/home`, {
+      headers: this.streamHeaders(target.gsToken, 1080)
+    })
+    if (!response.ok) {
+      throw new XboxApiError(
+        `The streaming service answered ${String(response.status)}`,
+        response.status
+      )
+    }
+    const body = record(await response.json())
+    const list = Array.isArray(body['results']) ? body['results'] : []
+    return list
+      .map(record)
+      .map((entry) => ({
+        id: text(entry['serverId']),
+        name: text(entry['deviceName']),
+        powerState: text(entry['powerState']),
+        consoleType: text(entry['consoleType'])
+      }))
+      .filter((entry) => entry.id !== '')
+  }
+
   private streamHeaders(gsToken: string, quality: XboxQuality): Record<string, string> {
     return {
       Accept: 'application/json',

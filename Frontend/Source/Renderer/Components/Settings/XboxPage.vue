@@ -2,13 +2,19 @@
 import { Gamepad2, RefreshCw } from 'lucide-vue-next'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import SettingsRow from '@Renderer/Components/Settings/SettingsRow.vue'
 import SettingsSection from '@Renderer/Components/Settings/SettingsSection.vue'
 import { useXboxStore } from '@Renderer/Stores/XboxStore'
 
 const xbox = useXboxStore()
 const confirmDisconnect = ref(false)
+
+onMounted(() => {
+  if (xbox.linked) {
+    void xbox.refresh()
+  }
+})
 
 async function disconnect(): Promise<void> {
   confirmDisconnect.value = false

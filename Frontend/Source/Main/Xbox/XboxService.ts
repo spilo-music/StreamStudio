@@ -32,10 +32,52 @@ interface ActiveSession {
 
 export class XboxSessionError extends Error {}
 
+interface Settled<T> {
+  value?: T
+  error?: unknown
+}
+
+async function settle<T>(promise: Promise<T>): Promise<Settled<T>> {
+  try {
+    return { value: await promise }
+  } catch (error) {
+    return { error }
+  }
+}
+
+function describeList(label: string, result: Settled<XboxConsole[]>): string {
+  if (result.error !== undefined) {
+    return `${label}: failed (${describeError(result.error)})`
+  }
+  const count = result.value?.length ?? 0
+  return `${label}: ${String(count)} console${count === 1 ? '' : 's'}`
+}
+
+export function mergeConsoles(
+  streaming: readonly XboxConsole[],
+  live: readonly XboxConsole[]
+): XboxConsole[] {
+  const merged = new Map<string, XboxConsole>()
+  for (const entry of live) {
+    merged.set(entry.id, entry)
+  }
+  for (const entry of streaming) {
+    const known = merged.get(entry.id)
+    merged.set(entry.id, {
+      id: entry.id,
+      name: entry.name !== '' ? entry.name : (known?.name ?? entry.id),
+      powerState: entry.powerState !== '' ? entry.powerState : (known?.powerState ?? ''),
+      consoleType: entry.consoleType !== '' ? entry.consoleType : (known?.consoleType ?? '')
+    })
+  }
+  return [...merged.values()]
+}
+
 export class XboxService {
   private gamertag = ''
   private consoles: XboxConsole[] = []
   private consolesLoading = false
+  private diagnostics: string[] = []
   private error = ''
   private pending: LinkHandle['pending'] | null = null
   private session: ActiveSession | null = null
@@ -57,6 +99,7 @@ export class XboxService {
       error: this.error,
       consoles: this.consoles,
       consolesLoading: this.consolesLoading,
+      diagnostics: this.diagnostics,
       playerUrl: this.options.playerUrl()
     }
   }
@@ -118,17 +161,28 @@ export class XboxService {
     this.consolesLoading = true
     this.error = ''
     this.changed()
+    const lines: string[] = []
     try {
       const web = await this.options.auth.webToken()
-      const [name, list] = await Promise.all([
+      const [name, live, home] = await Promise.all([
         this.options.api.gamertag(web).catch(() => ''),
-        this.options.api.consoles(web)
+        settle(this.options.api.consoles(web)),
+        settle(
+          this.options.auth.streamHost().then((host) => this.options.api.streamingConsoles(host))
+        )
       ])
+      lines.push(describeList('Xbox Live console list', live))
+      lines.push(describeList('Streaming service list', home))
       this.gamertag = name
-      this.consoles = list
+      this.consoles = mergeConsoles(home.value ?? [], live.value ?? [])
+      if (this.consoles.length === 0 && live.error !== undefined && home.error !== undefined) {
+        this.error = describeError(home.error, 'Could not load your Xbox consoles')
+      }
     } catch (error) {
       this.error = describeError(error, 'Could not load your Xbox consoles')
+      lines.push(`Sign-in check failed: ${describeError(error)}`)
     } finally {
+      this.diagnostics = lines
       this.consolesLoading = false
       this.changed()
     }
