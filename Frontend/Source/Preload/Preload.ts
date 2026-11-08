@@ -67,6 +67,10 @@ class ElectronDesktopBridge implements DesktopBridge {
     return ipcRenderer.invoke(BridgeChannels.GetStatus) as Promise<SupervisorStatus>
   }
 
+  public setCaptureProtection(enabled: boolean): Promise<void> {
+    return ipcRenderer.invoke(BridgeChannels.CaptureProtection, enabled) as Promise<void>
+  }
+
   public pickFile(): Promise<string | null> {
     return ipcRenderer.invoke(BridgeChannels.PickFile) as Promise<string | null>
   }
@@ -88,6 +92,7 @@ contextBridge.exposeInMainWorld('desktop', {
   getBackendEndpoint: () => bridge.getBackendEndpoint(),
   getSupervisorStatus: () => bridge.getSupervisorStatus(),
   pickFile: () => bridge.pickFile(),
+  setCaptureProtection: (enabled: boolean) => bridge.setCaptureProtection(enabled),
   onSupervisorStatus: (listener: (status: SupervisorStatus) => void) =>
     bridge.onSupervisorStatus(listener),
   importPreviewSurface: (info: PreviewSurfaceInfo) => bridge.importPreviewSurface(info),

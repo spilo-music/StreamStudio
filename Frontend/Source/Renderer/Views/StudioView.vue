@@ -69,6 +69,14 @@ function handleKey(event: KeyboardEvent): void {
 }
 
 watch(
+  () => settings.current.general.hideFromCapture,
+  (hidden) => {
+    void window.desktop.setCaptureProtection(hidden)
+  },
+  { immediate: true }
+)
+
+watch(
   () => settings.current.general.animations,
   () => {
     motion.apply()

@@ -29,6 +29,12 @@ const languages = ['English', 'Magyar', 'Deutsch', 'Español', 'Français']
     </SettingsRow>
   </SettingsSection>
   <SettingsSection title="System">
+    <SettingsRow
+      label="Hide from screen capture"
+      hint="Keeps this window out of Display Capture, so the preview does not show itself"
+    >
+      <ToggleSwitch v-model="model.hideFromCapture" />
+    </SettingsRow>
     <SettingsRow label="Show tray icon">
       <ToggleSwitch v-model="model.showTrayIcon" />
     </SettingsRow>

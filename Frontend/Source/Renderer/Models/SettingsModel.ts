@@ -11,6 +11,7 @@ export interface GeneralSettings {
   showTrayIcon: boolean
   checkForUpdates: boolean
   animations: boolean
+  hideFromCapture: boolean
 }
 
 export interface StreamSettings {
@@ -78,7 +79,8 @@ export function createDefaultSettings(): AppSettings {
       confirmExit: false,
       showTrayIcon: false,
       checkForUpdates: false,
-      animations: true
+      animations: true,
+      hideFromCapture: true
     },
     stream: { protocol: 'Rtmp', url: 'rtmp://localhost/live', key: '', bitrateKbps: 6000 },
     output: {

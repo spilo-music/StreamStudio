@@ -24,6 +24,7 @@ export interface DesktopBridge {
   getBackendEndpoint(): Promise<BackendEndpoint>
   getSupervisorStatus(): Promise<SupervisorStatus>
   pickFile(): Promise<string | null>
+  setCaptureProtection(enabled: boolean): Promise<void>
   onSupervisorStatus(listener: (status: SupervisorStatus) => void): Unsubscribe
   importPreviewSurface(info: PreviewSurfaceInfo): Promise<void>
   releasePreviewSurface(): Promise<void>
@@ -35,6 +36,7 @@ export const BridgeChannels = {
   GetStatus: 'backend:getStatus',
   StatusChanged: 'backend:statusChanged',
   PickFile: 'dialog:pickFile',
+  CaptureProtection: 'window:captureProtection',
   ImportPreview: 'preview:import',
   ReleasePreview: 'preview:release'
 } as const

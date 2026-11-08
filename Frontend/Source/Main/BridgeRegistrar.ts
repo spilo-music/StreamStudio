@@ -19,6 +19,11 @@ export class BridgeRegistrar {
     ipcMain.handle(BridgeChannels.GetEndpoint, () => this.endpoint)
     ipcMain.handle(BridgeChannels.GetStatus, () => this.supervisor.getStatus())
     ipcMain.handle(BridgeChannels.PickFile, () => this.window.pickFile())
+    ipcMain.handle(BridgeChannels.CaptureProtection, (_event, enabled: unknown) => {
+      if (typeof enabled === 'boolean') {
+        this.window.setCaptureProtection(enabled)
+      }
+    })
     this.supervisor.onStatus((status) => {
       this.window.send(BridgeChannels.StatusChanged, status)
     })

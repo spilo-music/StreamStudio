@@ -35,6 +35,7 @@ export class MainWindow {
       }
     })
     this.window = window
+    window.setContentProtection(true)
     window.removeMenu()
     window.once('ready-to-show', () => {
       window.show()
@@ -60,6 +61,10 @@ export class MainWindow {
     } else {
       await window.loadFile(this.target.indexFile)
     }
+  }
+
+  public setCaptureProtection(enabled: boolean): void {
+    this.window?.setContentProtection(enabled)
   }
 
   public focus(): void {
