@@ -10,6 +10,7 @@ import type {
   StreamInfoInput,
   StreamPreparation
 } from '@Common/AccountContract'
+import type { XboxStatus } from '@Common/XboxContract'
 import type { HardwareInfo, NetworkProgress, NetworkResult } from '@Common/SystemContract'
 import type {
   BackendEndpoint,
@@ -154,6 +155,40 @@ class ElectronDesktopBridge implements DesktopBridge {
     }
   }
 
+  public getXbox(): Promise<XboxStatus> {
+    return ipcRenderer.invoke(BridgeChannels.XboxGet) as Promise<XboxStatus>
+  }
+
+  public linkXbox(): Promise<void> {
+    return ipcRenderer.invoke(BridgeChannels.XboxLink) as Promise<void>
+  }
+
+  public cancelXboxLink(): Promise<void> {
+    return ipcRenderer.invoke(BridgeChannels.XboxCancel) as Promise<void>
+  }
+
+  public unlinkXbox(): Promise<void> {
+    return ipcRenderer.invoke(BridgeChannels.XboxUnlink) as Promise<void>
+  }
+
+  public refreshXbox(): Promise<void> {
+    return ipcRenderer.invoke(BridgeChannels.XboxRefresh) as Promise<void>
+  }
+
+  public xboxSourceUrl(consoleId: string, quality: number): Promise<string> {
+    return ipcRenderer.invoke(BridgeChannels.XboxSourceUrl, consoleId, quality) as Promise<string>
+  }
+
+  public onXboxChanged(listener: (status: XboxStatus) => void): Unsubscribe {
+    const handler = (_event: IpcRendererEvent, status: XboxStatus): void => {
+      listener(status)
+    }
+    ipcRenderer.on(BridgeChannels.XboxChanged, handler)
+    return () => {
+      ipcRenderer.removeListener(BridgeChannels.XboxChanged, handler)
+    }
+  }
+
   public onSupervisorStatus(listener: (status: SupervisorStatus) => void): Unsubscribe {
     const handler = (_event: IpcRendererEvent, status: SupervisorStatus): void => {
       listener(status)
@@ -192,5 +227,12 @@ contextBridge.exposeInMainWorld('desktop', {
   measureNetwork: () => bridge.measureNetwork(),
   cancelNetworkTest: () => bridge.cancelNetworkTest(),
   onNetworkProgress: (listener: (progress: NetworkProgress) => void) =>
-    bridge.onNetworkProgress(listener)
+    bridge.onNetworkProgress(listener),
+  getXbox: () => bridge.getXbox(),
+  linkXbox: () => bridge.linkXbox(),
+  cancelXboxLink: () => bridge.cancelXboxLink(),
+  unlinkXbox: () => bridge.unlinkXbox(),
+  refreshXbox: () => bridge.refreshXbox(),
+  xboxSourceUrl: (consoleId: string, quality: number) => bridge.xboxSourceUrl(consoleId, quality),
+  onXboxChanged: (listener: (status: XboxStatus) => void) => bridge.onXboxChanged(listener)
 } satisfies DesktopBridge)

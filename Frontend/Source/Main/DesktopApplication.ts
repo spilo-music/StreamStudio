@@ -12,6 +12,7 @@ import { WebSocketBackendClient } from './WebSocketBackendClient'
 export class DesktopApplication {
   private supervisor: BackendSupervisor | null = null
   private window: MainWindow | null = null
+  private registrar: BridgeRegistrar | null = null
   private shuttingDown = false
 
   public async run(): Promise<void> {
@@ -63,11 +64,12 @@ export class DesktopApplication {
     this.supervisor = supervisor
     this.window = window
 
-    new BridgeRegistrar(
+    this.registrar = new BridgeRegistrar(
       { url: descriptor.url, frameUrl: descriptor.frameUrl },
       supervisor,
       window
-    ).register()
+    )
+    this.registrar.register()
     supervisor.start()
     await window.open()
   }
@@ -91,7 +93,7 @@ export class DesktopApplication {
     }
     event.preventDefault()
     this.shuttingDown = true
-    void this.supervisor.stop().finally(() => {
+    void Promise.all([this.supervisor.stop(), this.registrar?.dispose()]).finally(() => {
       app.quit()
     })
   }

@@ -3,12 +3,39 @@ import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import { computed, ref, watch } from 'vue'
-import { SourceCatalog, findSourceKind } from '@Renderer/Models/SourceCatalog'
+import Select from 'primevue/select'
+import { SourceCatalog, XboxSourceKind, findSourceKind } from '@Renderer/Models/SourceCatalog'
 import { useSourceStore } from '@Renderer/Stores/SourceStore'
 import { useUiStore } from '@Renderer/Stores/UiStore'
+import { useXboxStore } from '@Renderer/Stores/XboxStore'
 
 const sourceStore = useSourceStore()
 const ui = useUiStore()
+const xbox = useXboxStore()
+const xboxConsole = ref('')
+const xboxQuality = ref<720 | 1080>(1080)
+const qualityOptions = [
+  { label: '1080p (best picture)', value: 1080 },
+  { label: '720p (lighter on the network)', value: 720 }
+]
+const isXbox = computed(() => kind.value === XboxSourceKind)
+const consoleOptions = computed(() =>
+  xbox.consoles.map((entry) => ({ label: entry.name, value: entry.id }))
+)
+
+watch(
+  consoleOptions,
+  (options) => {
+    if (xboxConsole.value === '' || !options.some((option) => option.value === xboxConsole.value)) {
+      xboxConsole.value = options[0]?.value ?? ''
+    }
+  },
+  { immediate: true }
+)
+
+const canSubmit = computed(
+  () => name.value.trim() !== '' && !submitting.value && (!isXbox.value || xboxConsole.value !== '')
+)
 const kind = ref(SourceCatalog[0]?.kind ?? 'monitor_capture')
 const name = ref('')
 const submitting = ref(false)
@@ -42,6 +69,14 @@ async function submit(): Promise<void> {
     return
   }
   submitting.value = true
+  if (isXbox.value) {
+    const addedXbox = await sourceStore.addXbox(trimmed, xboxConsole.value, xboxQuality.value)
+    submitting.value = false
+    if (addedXbox) {
+      ui.closeDialog()
+    }
+    return
+  }
   const added = await sourceStore.add(kind.value, trimmed)
   submitting.value = false
   if (added) {
@@ -76,9 +111,35 @@ async function submit(): Promise<void> {
         </button>
       </div>
       <InputText v-model="name" fluid autofocus autocomplete="off" aria-label="Source name" />
+      <div v-if="isXbox" class="flex flex-col gap-2.5">
+        <p v-if="!xbox.linked" class="text-content-muted">
+          Sign in with your Microsoft account first: Settings, Xbox.
+        </p>
+        <p v-else-if="consoleOptions.length === 0" class="text-content-muted">
+          No consoles were found on your account. Check Settings, Xbox.
+        </p>
+        <template v-else>
+          <Select
+            v-model="xboxConsole"
+            :options="consoleOptions"
+            option-label="label"
+            option-value="value"
+            fluid
+            aria-label="Console"
+          />
+          <Select
+            v-model="xboxQuality"
+            :options="qualityOptions"
+            option-label="label"
+            option-value="value"
+            fluid
+            aria-label="Quality"
+          />
+        </template>
+      </div>
       <div class="flex justify-end gap-2">
         <Button text severity="secondary" label="Cancel" @click="ui.closeDialog()" />
-        <Button type="submit" label="Add" :disabled="name.trim() === '' || submitting" />
+        <Button type="submit" label="Add" :disabled="!canSubmit" />
       </div>
     </form>
   </Dialog>

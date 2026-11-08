@@ -15,6 +15,7 @@ import ScenesPanel from '@Renderer/Components/Panels/ScenesPanel.vue'
 import SourcesPanel from '@Renderer/Components/Panels/SourcesPanel.vue'
 import { useAudioStore } from '@Renderer/Stores/AudioStore'
 import { useAccountsStore } from '@Renderer/Stores/AccountsStore'
+import { useXboxStore } from '@Renderer/Stores/XboxStore'
 import { useConnectionStore } from '@Renderer/Stores/ConnectionStore'
 import { useOutputStore } from '@Renderer/Stores/OutputStore'
 import { useSceneStore } from '@Renderer/Stores/SceneStore'
@@ -27,6 +28,7 @@ import { useUiStore } from '@Renderer/Stores/UiStore'
 
 const connection = useConnectionStore()
 const accounts = useAccountsStore()
+const xbox = useXboxStore()
 const scenes = useSceneStore()
 const audio = useAudioStore()
 const output = useOutputStore()
@@ -138,6 +140,7 @@ onMounted(() => {
   output.initialize()
   void connection.initialize()
   void accounts.initialize()
+  void xbox.initialize()
   void nextTick(() => {
     motion.reveal('.widget-card')
   })

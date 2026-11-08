@@ -146,6 +146,44 @@ export const useSourceStore = defineStore('sources', {
       this.selectedName = name
       return true
     },
+    async addXbox(name: string, consoleId: string, quality: 720 | 1080): Promise<boolean> {
+      const sceneName = useSceneStore().activeSceneName
+      if (sceneName === null) {
+        useUiStore().notify('You need to have at least 1 scene to add a source.', 'error')
+        return false
+      }
+      let url = ''
+      try {
+        url = await this.services.desktop.xboxSourceUrl(consoleId, quality)
+      } catch (error) {
+        useUiStore().reportError(error)
+        return false
+      }
+      if (!(await this.add('browser_source', name))) {
+        return false
+      }
+      try {
+        await this.services.ipcClient.request('Source.SetProperties', {
+          sceneName,
+          sourceName: name,
+          values: {
+            url,
+            width: quality === 1080 ? 1920 : 1280,
+            height: quality === 1080 ? 1080 : 720,
+            fps_custom: true,
+            fps: 60,
+            reroute_audio: true,
+            shutdown: true,
+            css: 'body { background-color: #000; margin: 0; overflow: hidden; }'
+          }
+        })
+      } catch (error) {
+        useUiStore().reportError(error)
+        return false
+      }
+      await this.refresh()
+      return true
+    },
     async removeSelected(): Promise<void> {
       const sceneName = useSceneStore().activeSceneName
       const target = this.selected

@@ -182,6 +182,19 @@ How it works:
 - Silent mode for scripts and tests: `StreamStudio-Setup-<version>.exe --silent --dir=<folder> --no-desktop-shortcut --no-start-menu --no-launch --log=<file>`, and `StreamStudio.exe --uninstall --silent [--remove-data]`.
 - `bun Scripts/MakeIcon.ts` in `Installer/` regenerates the icon and splash from `Assets/*.svg`.
 
+## Xbox console as a source
+
+Settings, Xbox signs in with a Microsoft account (device code, same flow as Twitch), lists the consoles on the account and lets you add one with Add Source, Xbox Console. It is the same remote streaming that the Xbox app and xbox.com use, so no capture card is needed. The picture is limited to what that service sends (up to 1080p, already compressed).
+
+How it works:
+
+- The main process (`Main/Xbox`) signs in with `xal-node`, asks the Xbox service to start a home streaming session for the chosen console, and relays the WebRTC offer, answer and candidates. Tokens are stored encrypted (safeStorage) and never reach the renderer or the page.
+- A small loopback server (127.0.0.1, port 47993, falls back to a free port) serves the player page from `Dist/XboxPlayer`. It checks the Host header, only accepts JSON posts and sends a strict content policy.
+- An Xbox source is a normal libobs browser source that loads `http://127.0.0.1:47993/xbox/player?console=<id>&quality=<720|1080>`. The page runs the WebRTC peer connection (H.264 video, Opus audio, the chat, control, input and message data channels) and the browser source captures its picture and sound. Audio is routed through StreamStudio.
+- The source stops its session when it is hidden, and the page reconnects on its own if the link drops.
+
+The protocol handling follows the MIT licensed Greenlight project (github.com/unknownskl/greenlight), see `THIRD_PARTY_NOTICES.md`. This is not an official Microsoft feature and can break when Microsoft changes the service.
+
 ## Getting libobs
 
 libobs is not on a package manager, and it is large, so it is not fetched automatically. Two ways to point the build at it:

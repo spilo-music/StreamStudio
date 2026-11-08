@@ -6,6 +6,7 @@ import type {
   StreamInfoInput,
   StreamPreparation
 } from './AccountContract'
+import type { XboxStatus } from './XboxContract'
 import type { HardwareInfo, NetworkProgress, NetworkResult } from './SystemContract'
 
 export type SupervisorState = 'Stopped' | 'Starting' | 'Running' | 'Restarting' | 'Failed'
@@ -51,6 +52,13 @@ export interface DesktopBridge {
   measureNetwork(): Promise<NetworkResult>
   cancelNetworkTest(): Promise<void>
   onNetworkProgress(listener: (progress: NetworkProgress) => void): Unsubscribe
+  getXbox(): Promise<XboxStatus>
+  linkXbox(): Promise<void>
+  cancelXboxLink(): Promise<void>
+  unlinkXbox(): Promise<void>
+  refreshXbox(): Promise<void>
+  xboxSourceUrl(consoleId: string, quality: number): Promise<string>
+  onXboxChanged(listener: (status: XboxStatus) => void): Unsubscribe
 }
 
 export const BridgeChannels = {
@@ -72,5 +80,12 @@ export const BridgeChannels = {
   SystemHardware: 'system:hardware',
   SystemNetwork: 'system:network',
   SystemNetworkCancel: 'system:networkCancel',
-  SystemNetworkProgress: 'system:networkProgress'
+  SystemNetworkProgress: 'system:networkProgress',
+  XboxGet: 'xbox:get',
+  XboxLink: 'xbox:link',
+  XboxCancel: 'xbox:cancel',
+  XboxUnlink: 'xbox:unlink',
+  XboxRefresh: 'xbox:refresh',
+  XboxSourceUrl: 'xbox:sourceUrl',
+  XboxChanged: 'xbox:changed'
 } as const

@@ -9,9 +9,12 @@ import {
   Mic,
   Monitor,
   Square,
+  Tv,
   Type,
   Volume2
 } from 'lucide-vue-next'
+
+export const XboxSourceKind = 'xbox_console'
 
 export interface SourceKindDefinition {
   kind: string
@@ -29,6 +32,7 @@ export const SourceCatalog: readonly SourceKindDefinition[] = [
   { kind: 'monitor_capture', label: 'Display Capture', icon: Monitor },
   { kind: 'window_capture', label: 'Window Capture', icon: AppWindow },
   { kind: 'game_capture', label: 'Game Capture', icon: Gamepad2 },
+  { kind: XboxSourceKind, label: 'Xbox Console', icon: Tv },
   { kind: 'dshow_input', label: 'Video Capture Device', icon: Camera },
   { kind: 'ffmpeg_source', label: 'Media Source', icon: Film },
   { kind: 'image_source', label: 'Image', icon: Image },

@@ -8,7 +8,8 @@
     "build:main": "bun build Source/Main/Main.ts --outdir Dist/Main --target node --format esm --external electron",
     "build:preload": "bun build Source/Preload/Preload.ts --outfile Dist/Preload/Preload.cjs --target node --format cjs --external electron",
     "build:renderer": "bunx --bun vite build",
-    "build": "bun run build:main && bun run build:preload && bun run build:renderer",
+    "build:xbox": "bun build Source/XboxPlayer/Player.ts --outfile Dist/XboxPlayer/Player.js --target browser && bun Scripts/CopyXboxPlayer.ts",
+    "build": "bun run build:main && bun run build:preload && bun run build:xbox && bun run build:renderer",
     "dev:renderer": "bunx --bun vite --port 5173 --strictPort",
     "start": "bunx --bun electron .",
     "typecheck": "bunx --bun vue-tsc --noEmit",
@@ -24,7 +25,8 @@
     "lucide-vue-next": "^1.0.0",
     "pinia": "^3.0.3",
     "primevue": "4.5.5",
-    "vue": "^3.5.18"
+    "vue": "^3.5.18",
+    "xal-node": "1.1.6-beta2"
   },
   "devDependencies": {
     "@eslint/js": "^9.33.0",

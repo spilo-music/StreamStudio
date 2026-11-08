@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { Disc3, Keyboard, Monitor, Radio, Settings2, Volume2, Wrench } from 'lucide-vue-next'
+import {
+  Disc3,
+  Gamepad2,
+  Keyboard,
+  Monitor,
+  Radio,
+  Settings2,
+  Volume2,
+  Wrench
+} from 'lucide-vue-next'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import { ref } from 'vue'
@@ -11,6 +20,7 @@ import GeneralPage from '@Renderer/Components/Settings/GeneralPage.vue'
 import HotkeysPage from '@Renderer/Components/Settings/HotkeysPage.vue'
 import OutputPage from '@Renderer/Components/Settings/OutputPage.vue'
 import StreamPage from '@Renderer/Components/Settings/StreamPage.vue'
+import XboxPage from '@Renderer/Components/Settings/XboxPage.vue'
 import VideoPage from '@Renderer/Components/Settings/VideoPage.vue'
 import { applyRecommendation } from '@Renderer/Services/AutoSettings'
 import type { Recommendation } from '@Renderer/Services/AutoSettings'
@@ -19,11 +29,12 @@ import { useMotion } from '@Renderer/Services/UseMotion'
 import { useSettingsStore } from '@Renderer/Stores/SettingsStore'
 import { useUiStore } from '@Renderer/Stores/UiStore'
 
-type PageId = 'General' | 'Stream' | 'Output' | 'Audio' | 'Video' | 'Hotkeys' | 'Advanced'
+type PageId = 'General' | 'Stream' | 'Xbox' | 'Output' | 'Audio' | 'Video' | 'Hotkeys' | 'Advanced'
 
 const pages: { id: PageId; icon: Component }[] = [
   { id: 'General', icon: Settings2 },
   { id: 'Stream', icon: Radio },
+  { id: 'Xbox', icon: Gamepad2 },
   { id: 'Output', icon: Disc3 },
   { id: 'Audio', icon: Volume2 },
   { id: 'Video', icon: Monitor },
@@ -100,6 +111,7 @@ function accept(): void {
             @auto-settings="autoOpen = true"
           />
           <StreamPage v-else-if="page === 'Stream'" v-model="draft.stream" />
+          <XboxPage v-else-if="page === 'Xbox'" />
           <OutputPage v-else-if="page === 'Output'" v-model="draft.output" />
           <AudioPage v-else-if="page === 'Audio'" v-model="draft.audio" />
           <VideoPage v-else-if="page === 'Video'" v-model="draft.video" />
