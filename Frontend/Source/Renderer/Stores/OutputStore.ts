@@ -1,5 +1,10 @@
 import { defineStore } from 'pinia'
-import type { StreamState } from '@Protocol/ProtocolTypes'
+import type { DestinationStatus, StreamState } from '@Protocol/ProtocolTypes'
+import {
+  buildStartPayload,
+  validateDestination,
+  enabledDestinations
+} from '@Renderer/Services/Destinations'
 import type { Unsubscribe } from '@Renderer/Services/IIpcClient'
 import {
   buildOutputConfigure,
@@ -13,6 +18,7 @@ import { useUiStore } from './UiStore'
 interface OutputStoreState {
   streamState: StreamState
   streamReason: string
+  destinations: DestinationStatus[]
   recordingBusy: boolean
   streamBusy: boolean
   appliedVideo: string
@@ -24,6 +30,7 @@ export const useOutputStore = defineStore('output', {
   state: (): OutputStoreState => ({
     streamState: 'Idle',
     streamReason: '',
+    destinations: [],
     recordingBusy: false,
     streamBusy: false,
     appliedVideo: '',
@@ -46,6 +53,9 @@ export const useOutputStore = defineStore('output', {
         this.services.ipcClient.onEvent('Stream.StateChanged', (change) => {
           this.streamState = change.state
           this.streamReason = change.reason
+        }),
+        this.services.ipcClient.onEvent('Stream.DestinationsChanged', (change) => {
+          this.destinations = change.destinations
         })
       )
     },
@@ -76,14 +86,22 @@ export const useOutputStore = defineStore('output', {
       if (!(await this.applySettings())) {
         return
       }
-      const { stream } = useSettingsStore().current
+      const settings = useSettingsStore().current
+      const active = enabledDestinations(settings)
+      if (active.length === 0) {
+        useUiStore().notify('Enable at least one destination in Settings, Streaming.', 'error')
+        return
+      }
+      for (const destination of active) {
+        const problem = validateDestination(destination)
+        if (problem !== null) {
+          useUiStore().notify(`${destination.name}: ${problem}`, 'error')
+          return
+        }
+      }
+      const payload = buildStartPayload(settings)
       await this.guard('streamBusy', () =>
-        this.services.ipcClient.request('Stream.Start', {
-          protocol: stream.protocol,
-          url: stream.url,
-          key: stream.key,
-          bitrateKbps: stream.bitrateKbps
-        })
+        this.services.ipcClient.request('Stream.StartMulti', payload)
       )
     },
     async stopStream(): Promise<void> {
@@ -91,7 +109,7 @@ export const useOutputStore = defineStore('output', {
     },
     async toggleStream(): Promise<void> {
       if (!this.isStreaming) {
-        await this.startStream()
+        useUiStore().openDialog('StartStream')
         return
       }
       if (useSettingsStore().current.general.confirmStopStreaming) {

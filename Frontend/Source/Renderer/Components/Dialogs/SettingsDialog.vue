@@ -11,6 +11,7 @@ import HotkeysPage from '@Renderer/Components/Settings/HotkeysPage.vue'
 import OutputPage from '@Renderer/Components/Settings/OutputPage.vue'
 import StreamPage from '@Renderer/Components/Settings/StreamPage.vue'
 import VideoPage from '@Renderer/Components/Settings/VideoPage.vue'
+import { validateUrl } from '@Renderer/Services/Destinations'
 import { useMotion } from '@Renderer/Services/UseMotion'
 import { useSettingsStore } from '@Renderer/Stores/SettingsStore'
 import { useUiStore } from '@Renderer/Stores/UiStore'
@@ -34,15 +35,15 @@ const draft = ref(settings.snapshot())
 const page = ref<PageId>('Stream')
 
 function apply(): boolean {
-  if (draft.value.stream.url.trim() === '') {
-    ui.notify('Stream server cannot be empty.', 'error')
+  const broken = draft.value.stream.destinations.find(
+    (destination) => destination.enabled && validateUrl(destination) !== null
+  )
+  if (broken !== undefined) {
+    ui.notify(`${broken.name}: ${validateUrl(broken) ?? ''}`, 'error')
     page.value = 'Stream'
     return false
   }
-  settings.replace({
-    ...draft.value,
-    stream: { ...draft.value.stream, url: draft.value.stream.url.trim() }
-  })
+  settings.replace(draft.value)
   return true
 }
 

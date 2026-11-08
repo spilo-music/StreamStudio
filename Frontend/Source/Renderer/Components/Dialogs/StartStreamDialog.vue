@@ -1,0 +1,146 @@
+<script setup lang="ts">
+import Button from 'primevue/button'
+import Dialog from 'primevue/dialog'
+import InputText from 'primevue/inputtext'
+import Password from 'primevue/password'
+import Select from 'primevue/select'
+import Textarea from 'primevue/textarea'
+import ToggleSwitch from 'primevue/toggleswitch'
+import { computed, ref } from 'vue'
+import DestinationBadge from '@Renderer/Components/Common/DestinationBadge.vue'
+import type { AppSettings, DestinationConfig } from '@Renderer/Models/SettingsModel'
+import { infoFields, validateDestination } from '@Renderer/Services/Destinations'
+import { useOutputStore } from '@Renderer/Stores/OutputStore'
+import { useSettingsStore } from '@Renderer/Stores/SettingsStore'
+import { useUiStore } from '@Renderer/Stores/UiStore'
+
+const settings = useSettingsStore()
+const output = useOutputStore()
+const ui = useUiStore()
+const draft = ref<AppSettings>(settings.snapshot())
+
+const privacyOptions = [
+  { label: 'Public', value: 'public' },
+  { label: 'Unlisted', value: 'unlisted' },
+  { label: 'Private', value: 'private' }
+]
+
+const destinations = computed(() => draft.value.stream.destinations)
+const enabled = computed(() => destinations.value.filter((item) => item.enabled))
+
+const problems = computed(() => {
+  const found = new Map<string, string>()
+  for (const destination of enabled.value) {
+    const problem = validateDestination(destination)
+    if (problem !== null) {
+      found.set(destination.id, problem)
+    }
+  }
+  return found
+})
+
+const canStart = computed(() => enabled.value.length > 0 && problems.value.size === 0)
+
+function has(
+  destination: DestinationConfig,
+  field: ReturnType<typeof infoFields>[number]
+): boolean {
+  return infoFields(destination.kind).includes(field)
+}
+
+async function start(): Promise<void> {
+  if (!canStart.value) {
+    return
+  }
+  settings.replace(draft.value)
+  ui.closeDialog()
+  await output.startStream()
+}
+</script>
+
+<template>
+  <Dialog
+    visible
+    modal
+    header="Start streaming"
+    :draggable="false"
+    :style="{ width: '36rem', maxWidth: '94vw' }"
+    @update:visible="ui.closeDialog()"
+  >
+    <div v-if="destinations.length === 0" class="py-4 text-center text-content-muted">
+      No destinations yet. Add Twitch, YouTube or a custom server in Settings, Streaming.
+    </div>
+    <div v-else class="flex max-h-[60vh] flex-col gap-2 overflow-y-auto pr-1">
+      <section
+        v-for="destination in destinations"
+        :key="destination.id"
+        class="rounded-md bg-surface-raised p-3"
+        :class="destination.enabled ? '' : 'opacity-60'"
+      >
+        <div class="flex items-center gap-2.5">
+          <DestinationBadge :kind="destination.kind" />
+          <span class="flex-1 truncate font-medium">{{ destination.name }}</span>
+          <ToggleSwitch
+            v-model="destination.enabled"
+            :aria-label="`Stream to ${destination.name}`"
+          />
+        </div>
+        <div v-if="destination.enabled" class="mt-3 flex flex-col gap-2.5">
+          <label v-if="has(destination, 'title')" class="flex flex-col gap-1">
+            <span class="text-2xs text-content-muted">Stream title</span>
+            <InputText v-model="destination.info.title" size="small" maxlength="140" fluid />
+          </label>
+          <label v-if="has(destination, 'category')" class="flex flex-col gap-1">
+            <span class="text-2xs text-content-muted">Category</span>
+            <InputText v-model="destination.info.category" size="small" maxlength="80" fluid />
+          </label>
+          <label v-if="has(destination, 'description')" class="flex flex-col gap-1">
+            <span class="text-2xs text-content-muted">Description</span>
+            <Textarea
+              v-model="destination.info.description"
+              rows="2"
+              auto-resize
+              maxlength="1000"
+              fluid
+            />
+          </label>
+          <label v-if="has(destination, 'privacy')" class="flex flex-col gap-1">
+            <span class="text-2xs text-content-muted">Visibility</span>
+            <Select
+              v-model="destination.info.privacy"
+              :options="privacyOptions"
+              option-label="label"
+              option-value="value"
+              size="small"
+              fluid
+            />
+          </label>
+          <label v-if="destination.key.trim() === ''" class="flex flex-col gap-1">
+            <span class="text-2xs text-content-muted">Stream key (kept in memory only)</span>
+            <Password
+              v-model="destination.key"
+              input-class="w-full"
+              class="w-full"
+              fluid
+              toggle-mask
+              size="small"
+              :feedback="false"
+              autocomplete="off"
+            />
+          </label>
+          <p v-if="problems.get(destination.id)" class="text-2xs text-status-live">
+            {{ problems.get(destination.id) }}
+          </p>
+        </div>
+      </section>
+    </div>
+    <p v-if="destinations.length > 0" class="mt-3 text-2xs text-content-muted">
+      Titles and categories are remembered for next time. They are pushed to the platform once the
+      account is linked.
+    </p>
+    <div class="mt-4 flex justify-end gap-2">
+      <Button text severity="secondary" label="Cancel" @click="ui.closeDialog()" />
+      <Button :label="`Go Live (${String(enabled.length)})`" :disabled="!canStart" @click="start" />
+    </div>
+  </Dialog>
+</template>

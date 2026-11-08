@@ -1,7 +1,8 @@
 import { defineStore } from 'pinia'
+import { migrateLegacyStream } from '@Renderer/Services/Destinations'
 import { toVideoEncoder } from '@Renderer/Services/OutputPayloads'
 import { createDefaultSettings } from '@Renderer/Models/SettingsModel'
-import type { AppSettings } from '@Renderer/Models/SettingsModel'
+import type { AppSettings, DestinationConfig } from '@Renderer/Models/SettingsModel'
 
 const StorageKey = 'streamstudio.settings'
 
@@ -16,6 +17,17 @@ function loadPersisted(defaults: AppSettings): AppSettings {
       return defaults
     }
     const stored = JSON.parse(raw) as Partial<Record<keyof AppSettings, object>>
+    const storedStream = stored.stream as
+      | {
+          bitrateKbps?: number
+          url?: string
+          protocol?: 'Rtmp' | 'Srt'
+          destinations?: DestinationConfig[]
+        }
+      | undefined
+    const destinations = (storedStream?.destinations ?? migrateLegacyStream(storedStream)).map(
+      (destination) => ({ ...destination, key: '' })
+    )
     const output = { ...defaults.output, ...stored.output }
     output.encoder = toVideoEncoder(output.encoder)
     const video = { ...defaults.video, ...stored.video }
@@ -25,7 +37,10 @@ function loadPersisted(defaults: AppSettings): AppSettings {
     }
     return {
       general: { ...defaults.general, ...stored.general },
-      stream: { ...defaults.stream, ...stored.stream, key: '' },
+      stream: {
+        bitrateKbps: storedStream?.bitrateKbps ?? defaults.stream.bitrateKbps,
+        destinations
+      },
       output,
       audio: { ...defaults.audio, ...stored.audio },
       video,
@@ -40,7 +55,9 @@ function loadPersisted(defaults: AppSettings): AppSettings {
 function persist(settings: AppSettings): void {
   try {
     const sanitized = cloneSettings(settings)
-    sanitized.stream.key = ''
+    for (const destination of sanitized.stream.destinations) {
+      destination.key = ''
+    }
     localStorage.setItem(StorageKey, JSON.stringify(sanitized))
   } catch {
     return

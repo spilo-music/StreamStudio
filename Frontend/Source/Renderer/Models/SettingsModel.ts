@@ -16,11 +16,31 @@ export interface GeneralSettings {
   captureProtection: CaptureProtection
 }
 
-export interface StreamSettings {
+export type DestinationKind = 'twitch' | 'youtube' | 'kick' | 'custom'
+
+export type YoutubePrivacy = 'public' | 'unlisted' | 'private'
+
+export interface DestinationInfo {
+  title: string
+  category: string
+  description: string
+  privacy: YoutubePrivacy
+}
+
+export interface DestinationConfig {
+  id: string
+  kind: DestinationKind
+  name: string
+  enabled: boolean
   protocol: StreamProtocol
   url: string
   key: string
+  info: DestinationInfo
+}
+
+export interface StreamSettings {
   bitrateKbps: number
+  destinations: DestinationConfig[]
 }
 
 export interface OutputSettings {
@@ -84,7 +104,7 @@ export function createDefaultSettings(): AppSettings {
       animations: true,
       captureProtection: 'Auto'
     },
-    stream: { protocol: 'Rtmp', url: 'rtmp://localhost/live', key: '', bitrateKbps: 6000 },
+    stream: { bitrateKbps: 6000, destinations: [] },
     output: {
       encoder: 'Auto',
       audioBitrateKbps: 160,

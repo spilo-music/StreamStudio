@@ -10,7 +10,7 @@ Only the shell of the frontend exists (one demo view with connection state and l
 | --- | --- |
 | Protocol schema and TS/C++ generator | Built and used by both sides |
 | C++ backend | Compiled with MSVC against both the simulated gateway and a real libobs 33 build; 111 GoogleTest tests pass (they use the simulated gateway) |
-| Frontend (Electron, Vue, Pinia, Tailwind) | Typecheck, ESLint and Prettier clean, 49 `bun test` tests pass, production build works |
+| Frontend (Electron, Vue, Pinia, Tailwind) | Typecheck, ESLint and Prettier clean, 57 `bun test` tests pass, production build works |
 | End to end | Electron launches, supervises the backend, UI shows live stats, backend crash is recovered, killing Electron leaves no orphaned backend |
 | `bun run dev`, `bun run package` | Run once; Vite, Electron and backend start; `win-unpacked` output launches and connects |
 | Real libobs integration (`LibObsGateway`) | Compiled and run against an OBS Studio 33 build tree: D3D11 video, WASAPI audio with real level meters, display capture on the real monitor, and recording to MKV (x264 + AAC) were verified. Window, game, camera and media sources are created through the same code path but were not each exercised |
@@ -130,6 +130,8 @@ The compositor output has to reach the Electron window on Windows. Options evalu
 | Native window (a Win32 window hosting a libobs display, parented to or owned by Electron's window) | Lowest | Lowest | Poor in practice: Chromium composites the page on top of child windows, and an owned popup floats above the page, so any menu, dropdown or dialog over the preview has to hide it | Tried, then replaced |
 | Shared GPU texture (D3D11 shared handle imported by Electron's offscreen/GPU path) | Low | Low | Fragile: depends on Electron/Chromium internals that change between releases | Not implemented |
 | **Frame streaming** (libobs renders the main output, a hardware or software H.264 encoder compresses it, the backend sends the packets on a second, dedicated WebSocket, the renderer decodes them with WebCodecs and draws a canvas) | Low: x264 ultrafast at 1600x900 takes about 0.7 of one core | Moderate: 1 to 3 MB/s | Best. The preview is ordinary page content, so it can never cover or be covered wrongly | **Implemented** |
+
+**Multistream.** Settings, Streaming holds a list of destinations (Twitch, YouTube, Kick or custom RTMP, RTMPS and SRT) that can be switched on and off. Go Live opens a modal with every enabled destination and its own fields (title and category for Twitch and Kick, title, description and visibility for YouTube) and then streams to all of them with one shared encode (`Stream.StartMulti`, up to eight destinations). Each destination reports its own state (`Stream.DestinationsChanged`), shown as chips in the preview footer; one failing destination does not stop the others. Stream keys stay in memory only. Verified against two local RTMP servers, also through the real UI. Linking platform accounts (to fetch stream keys and push titles and categories) is the next step.
 
 **Development.** `bun run dev` builds the backend in Release (a Debug build of the backend is noticeably slower and made the preview stutter), starts the Vite dev server and restarts Electron when the main process or preload change; backend changes need a restart of `bun run dev`.
 

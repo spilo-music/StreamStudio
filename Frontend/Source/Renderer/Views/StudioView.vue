@@ -2,6 +2,7 @@
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
 import AddSceneDialog from '@Renderer/Components/Dialogs/AddSceneDialog.vue'
+import StartStreamDialog from '@Renderer/Components/Dialogs/StartStreamDialog.vue'
 import ConfirmStopStreamDialog from '@Renderer/Components/Dialogs/ConfirmStopStreamDialog.vue'
 import AddSourceDialog from '@Renderer/Components/Dialogs/AddSourceDialog.vue'
 import SettingsDialog from '@Renderer/Components/Dialogs/SettingsDialog.vue'
@@ -162,6 +163,7 @@ onBeforeUnmount(() => {
     <AddSourceDialog v-else-if="dialog === 'AddSource'" />
     <SettingsDialog v-else-if="dialog === 'Settings'" />
     <ConfirmStopStreamDialog v-else-if="dialog === 'ConfirmStopStream'" />
+    <StartStreamDialog v-else-if="dialog === 'StartStream'" />
     <SourcePropertiesDialog v-else-if="dialog === 'SourceProperties'" />
   </div>
 </template>

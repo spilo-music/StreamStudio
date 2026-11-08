@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 
 export type DialogKind =
-  'AddScene' | 'AddSource' | 'Settings' | 'ConfirmStopStream' | 'SourceProperties'
+  'AddScene' | 'AddSource' | 'Settings' | 'ConfirmStopStream' | 'SourceProperties' | 'StartStream'
 
 export type NoticeTone = 'info' | 'error'
 

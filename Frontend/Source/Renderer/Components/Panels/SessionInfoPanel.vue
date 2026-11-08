@@ -4,9 +4,31 @@ import { computed, ref, watch } from 'vue'
 import { useMotion } from '@Renderer/Services/UseMotion'
 import { useConnectionStore } from '@Renderer/Stores/ConnectionStore'
 import { useOutputStore } from '@Renderer/Stores/OutputStore'
+import { useSettingsStore } from '@Renderer/Stores/SettingsStore'
 
 const { stats } = storeToRefs(useConnectionStore())
-const { streamState } = storeToRefs(useOutputStore())
+const { streamState, destinations } = storeToRefs(useOutputStore())
+const settings = useSettingsStore()
+
+const chips = computed(() =>
+  destinations.value
+    .filter((item) => item.state !== 'Stopped')
+    .map((item) => {
+      const config = settings.current.stream.destinations.find((entry) => entry.id === item.id)
+      return {
+        id: item.id,
+        name: config?.name ?? item.id,
+        state: item.state,
+        reason: item.reason,
+        tone:
+          item.state === 'Live'
+            ? 'bg-status-success'
+            : item.state === 'Failed'
+              ? 'bg-status-danger'
+              : 'bg-status-warning'
+      }
+    })
+)
 const motion = useMotion()
 const badgeElement = ref<HTMLElement | null>(null)
 
@@ -61,6 +83,17 @@ const cells = computed(() => {
     <div v-for="cell in cells" :key="cell.label" class="flex shrink-0 items-baseline gap-1.5">
       <span class="text-2xs text-content-muted">{{ cell.label }}</span>
       <span class="whitespace-nowrap text-[13px] font-semibold tabular-nums">{{ cell.value }}</span>
+    </div>
+    <div class="ml-auto flex shrink-0 items-center gap-1.5">
+      <span
+        v-for="chip in chips"
+        :key="chip.id"
+        class="flex items-center gap-1.5 rounded-md bg-surface-raised px-2 py-1 text-2xs"
+        :title="chip.reason === '' ? chip.state : chip.reason"
+      >
+        <span class="h-1.5 w-1.5 rounded-full" :class="chip.tone" />
+        {{ chip.name }}
+      </span>
     </div>
   </div>
 </template>
