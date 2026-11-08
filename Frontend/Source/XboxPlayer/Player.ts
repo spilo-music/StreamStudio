@@ -23,6 +23,8 @@ const enhanceLevel = parseEnhance(params.get('enhance'))
 const RetryDelayMs = 5000
 const DisconnectGraceMs = 6000
 const MetadataBatch = 6
+const StallAfterMs = 700
+const StallCheckMs = 500
 
 const statusBox = document.getElementById('status')
 const statusText = document.getElementById('statusText')
@@ -126,10 +128,18 @@ async function runSession(): Promise<void> {
     }
   }
 
+  let lastFrameAt = performance.now()
+  const stallWatch = setInterval(() => {
+    if (video.srcObject !== null && performance.now() - lastFrameAt > StallAfterMs) {
+      sendControl(keyframeRequest())
+    }
+  }, StallCheckMs)
+
   const onFrame: VideoFrameRequestCallback = (_now, metadata) => {
     if (!frameLoop) {
       return
     }
+    lastFrameAt = performance.now()
     video.requestVideoFrameCallback(onFrame)
     pending.push({
       serverDataKey: metadata.rtpTimestamp ?? 0,
@@ -245,6 +255,7 @@ async function runSession(): Promise<void> {
     throw reason
   } finally {
     frameLoop = false
+    clearInterval(stallWatch)
     clearDisconnectTimer()
     connection.close()
     video.srcObject = null
