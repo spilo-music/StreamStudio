@@ -22,6 +22,7 @@ const output = useOutputStore()
 const ui = useUiStore()
 const accounts = useAccountsStore()
 const suggestions = ref<CategoryMatch[]>([])
+let searchToken = 0
 const draft = ref<AppSettings>(settings.snapshot())
 
 const privacyOptions = [
@@ -54,7 +55,12 @@ function has(
 }
 
 async function search(query: string): Promise<void> {
-  suggestions.value = await accounts.searchCategories(query)
+  searchToken += 1
+  const token = searchToken
+  const found = await accounts.searchCategories(query)
+  if (token === searchToken) {
+    suggestions.value = found
+  }
 }
 
 function pick(destination: DestinationConfig, match: CategoryMatch): void {
@@ -120,10 +126,29 @@ async function start(): Promise<void> {
               fluid
               :min-length="2"
               placeholder="Search Twitch categories"
+              :delay="250"
+              :pt="{ pcOverlay: { class: 'max-h-80' } }"
               @complete="search($event.query)"
               @update:model-value="typed(destination, typeof $event === 'string' ? $event : '')"
               @item-select="pick(destination, $event.value)"
-            />
+            >
+              <template #option="{ option }">
+                <div class="flex items-center gap-2.5">
+                  <img
+                    v-if="option.imageUrl !== ''"
+                    :src="option.imageUrl"
+                    :alt="option.name"
+                    width="36"
+                    height="48"
+                    loading="lazy"
+                    decoding="async"
+                    class="h-12 w-9 shrink-0 rounded-sm bg-surface-base object-cover"
+                  />
+                  <div v-else class="h-12 w-9 shrink-0 rounded-sm bg-surface-base" />
+                  <span class="truncate">{{ option.name }}</span>
+                </div>
+              </template>
+            </AutoComplete>
             <InputText
               v-else
               v-model="destination.info.category"

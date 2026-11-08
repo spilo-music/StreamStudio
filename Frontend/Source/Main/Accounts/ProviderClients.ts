@@ -73,6 +73,24 @@ function tokensFrom(body: Record<string, unknown>, previousRefresh = ''): TokenS
   }
 }
 
+const BoxArtHost = 'static-cdn.jtvnw.net'
+
+function boxArt(raw: string): string {
+  if (raw === '') {
+    return ''
+  }
+  try {
+    const url = new URL(raw.replace('{width}x{height}', '72x96'))
+    if (url.protocol !== 'https:' || url.hostname !== BoxArtHost) {
+      return ''
+    }
+    url.pathname = url.pathname.replace(/-\d+x\d+(\.\w+)$/, '-72x96$1')
+    return url.toString()
+  } catch {
+    return ''
+  }
+}
+
 export class TwitchClient {
   public constructor(
     private readonly config: ProviderConfig,
@@ -215,7 +233,11 @@ export class TwitchClient {
     }
     return body['data']
       .map((item) => item as Record<string, unknown>)
-      .map((item) => ({ id: text(item['id']), name: text(item['name']) }))
+      .map((item) => ({
+        id: text(item['id']),
+        name: text(item['name']),
+        imageUrl: boxArt(text(item['box_art_url']))
+      }))
       .filter((item) => item.id !== '' && item.name !== '')
   }
 }

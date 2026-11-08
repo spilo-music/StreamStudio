@@ -216,11 +216,52 @@ describe('AccountService', () => {
         displayName: 'S'
       }
     })
-    const { service, calls } = build(() => json({ data: [{ id: '743', name: 'Chess' }] }), vault)
+    const { service, calls } = build(
+      () =>
+        json({
+          data: [
+            {
+              id: '743',
+              name: 'Chess',
+              box_art_url: 'https://static-cdn.jtvnw.net/ttv-boxart/743_IGDB-52x72.jpg'
+            }
+          ]
+        }),
+      vault
+    )
     await service.load()
     expect(await service.searchCategories('c')).toEqual([])
     expect(calls).toHaveLength(0)
-    expect(await service.searchCategories('ches')).toEqual([{ id: '743', name: 'Chess' }])
+    expect(await service.searchCategories('ches')).toEqual([
+      {
+        id: '743',
+        name: 'Chess',
+        imageUrl: 'https://static-cdn.jtvnw.net/ttv-boxart/743_IGDB-72x96.jpg'
+      }
+    ])
+  })
+
+  test('drops box art that is not hosted on the Twitch CDN', async () => {
+    const vault = new MemoryVault({
+      twitch: {
+        accessToken: 'at',
+        refreshToken: 'rt',
+        expiresAt: 9_999_999_999,
+        userId: '42',
+        displayName: 'S'
+      }
+    })
+    const { service } = build(
+      () =>
+        json({
+          data: [{ id: '1', name: 'Evil', box_art_url: 'https://evil.example/a-52x72.jpg' }]
+        }),
+      vault
+    )
+    await service.load()
+    expect(await service.searchCategories('evil')).toEqual([
+      { id: '1', name: 'Evil', imageUrl: '' }
+    ])
   })
 
   test('unlink forgets the account', async () => {

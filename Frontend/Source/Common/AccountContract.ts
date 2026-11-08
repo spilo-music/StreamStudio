@@ -31,4 +31,5 @@ export interface StreamPreparation {
 export interface CategoryMatch {
   id: string
   name: string
+  imageUrl: string
 }

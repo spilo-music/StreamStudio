@@ -10,6 +10,9 @@ interface AccountsStoreState {
   busy: boolean
 }
 
+const CacheLimit = 40
+const searchCache = new Map<string, CategoryMatch[]>()
+
 export function providerOf(kind: DestinationKind): AccountProvider | null {
   return kind === 'twitch' || kind === 'youtube' ? kind : null
 }
@@ -61,8 +64,23 @@ export const useAccountsStore = defineStore('accounts', {
       }
     },
     async searchCategories(query: string): Promise<CategoryMatch[]> {
+      const key = query.trim().toLowerCase()
+      const cached = searchCache.get(key)
+      if (cached !== undefined) {
+        return cached
+      }
       try {
-        return await this.services.desktop.searchCategories(query)
+        const found = await this.services.desktop.searchCategories(query)
+        if (found.length > 0) {
+          if (searchCache.size >= CacheLimit) {
+            const oldest = searchCache.keys().next()
+            if (oldest.done !== true) {
+              searchCache.delete(oldest.value)
+            }
+          }
+          searchCache.set(key, found)
+        }
+        return found
       } catch {
         return []
       }
