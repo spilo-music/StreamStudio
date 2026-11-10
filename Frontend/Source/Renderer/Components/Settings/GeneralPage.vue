@@ -139,11 +139,17 @@ function installNow(): void {
         fluid
       />
     </SettingsRow>
+    <SettingsRow
+      label="Hotkeys in the background"
+      hint="Lets the hotkeys work while a game or another program is in front. Another program that uses the same keys can block them"
+    >
+      <ToggleSwitch v-model="model.globalHotkeys" />
+    </SettingsRow>
     <SettingsRow label="Show tray icon">
       <ToggleSwitch v-model="model.showTrayIcon" />
     </SettingsRow>
     <SettingsRow label="Check for updates automatically">
-      <ToggleSwitch v-model="model.checkForUpdates" />
+      <ToggleSwitch v-model="model.autoUpdates" />
     </SettingsRow>
   </SettingsSection>
 

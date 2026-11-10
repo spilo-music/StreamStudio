@@ -4,14 +4,22 @@ export type PreviewScaling = 'Fit' | 'Fill'
 
 export type CaptureProtection = 'Auto' | 'Always' | 'Never'
 
-export type HotkeyAction = 'StartStreaming' | 'StopStreaming' | 'StartRecording' | 'StopRecording'
+export type HotkeyAction =
+  | 'StartStreaming'
+  | 'StopStreaming'
+  | 'StartRecording'
+  | 'StopRecording'
+  | 'ToggleMicrophone'
+  | 'NextScene'
+  | 'PreviousScene'
 
 export interface GeneralSettings {
   language: string
   confirmStopStreaming: boolean
   confirmExit: boolean
   showTrayIcon: boolean
-  checkForUpdates: boolean
+  autoUpdates: boolean
+  globalHotkeys: boolean
   animations: boolean
   captureProtection: CaptureProtection
 }
@@ -91,7 +99,10 @@ export const HotkeyLabels: Record<HotkeyAction, string> = {
   StartStreaming: 'Start Streaming',
   StopStreaming: 'Stop Streaming',
   StartRecording: 'Start Recording',
-  StopRecording: 'Stop Recording'
+  StopRecording: 'Stop Recording',
+  ToggleMicrophone: 'Mute or unmute the microphone',
+  NextScene: 'Next scene',
+  PreviousScene: 'Previous scene'
 }
 
 export function createDefaultSettings(): AppSettings {
@@ -101,7 +112,8 @@ export function createDefaultSettings(): AppSettings {
       confirmStopStreaming: true,
       confirmExit: false,
       showTrayIcon: false,
-      checkForUpdates: false,
+      autoUpdates: true,
+      globalHotkeys: false,
       animations: true,
       captureProtection: 'Auto'
     },
@@ -128,7 +140,15 @@ export function createDefaultSettings(): AppSettings {
       fps: 60,
       previewScaling: 'Fit'
     },
-    hotkeys: { StartStreaming: '', StopStreaming: '', StartRecording: '', StopRecording: '' },
+    hotkeys: {
+      StartStreaming: '',
+      StopStreaming: '',
+      StartRecording: '',
+      StopRecording: '',
+      ToggleMicrophone: '',
+      NextScene: '',
+      PreviousScene: ''
+    },
     advanced: {
       processPriority: 'Normal',
       colorFormat: 'NV12',

@@ -3,6 +3,7 @@ import { BridgeChannels } from '@Common/BridgeContract'
 import type { BackendEndpoint } from '@Common/BridgeContract'
 import { AccountsBridge } from './Accounts/AccountsBridge'
 import { XboxBridge } from './Xbox/XboxBridge'
+import { HotkeyBridge } from './Hotkeys/HotkeyBridge'
 import { SystemBridge } from './System/SystemBridge'
 import { UpdateBridge } from './Updates/UpdateBridge'
 import type { BackendSupervisor } from './BackendSupervisor'
@@ -19,6 +20,7 @@ export class BridgeRegistrar {
   private readonly previewSurfaces = new PreviewSurfaceHost()
   private xbox: XboxBridge | null = null
   private updates: UpdateBridge | null = null
+  private hotkeys: HotkeyBridge | null = null
 
   public register(): void {
     this.previewSurfaces.register()
@@ -32,6 +34,10 @@ export class BridgeRegistrar {
     new AccountsBridge((channel, payload) => {
       this.window.send(channel, payload)
     }).register()
+    this.hotkeys = new HotkeyBridge((channel, payload) => {
+      this.window.send(channel, payload)
+    })
+    this.hotkeys.register()
     this.updates = new UpdateBridge((channel, payload) => {
       this.window.send(channel, payload)
     })
@@ -50,6 +56,7 @@ export class BridgeRegistrar {
   }
 
   public async dispose(): Promise<void> {
+    this.hotkeys?.dispose()
     this.updates?.dispose()
     await this.xbox?.dispose()
   }

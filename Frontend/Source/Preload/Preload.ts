@@ -16,6 +16,7 @@ import type { HardwareInfo, NetworkProgress, NetworkResult } from '@Common/Syste
 import type {
   BackendEndpoint,
   DesktopBridge,
+  GlobalHotkeyBinding,
   PreviewSurfaceInfo,
   SupervisorStatus,
   Unsubscribe
@@ -201,6 +202,20 @@ class ElectronDesktopBridge implements DesktopBridge {
     return ipcRenderer.invoke(BridgeChannels.UpdatesAutomatic, enabled) as Promise<void>
   }
 
+  public setGlobalHotkeys(bindings: GlobalHotkeyBinding[]): Promise<string[]> {
+    return ipcRenderer.invoke(BridgeChannels.HotkeysSet, bindings) as Promise<string[]>
+  }
+
+  public onGlobalHotkey(listener: (action: string) => void): Unsubscribe {
+    const handler = (_event: IpcRendererEvent, action: string): void => {
+      listener(action)
+    }
+    ipcRenderer.on(BridgeChannels.HotkeysPressed, handler)
+    return () => {
+      ipcRenderer.removeListener(BridgeChannels.HotkeysPressed, handler)
+    }
+  }
+
   public onUpdatesChanged(listener: (status: UpdateStatus) => void): Unsubscribe {
     const handler = (_event: IpcRendererEvent, status: UpdateStatus): void => {
       listener(status)
@@ -272,5 +287,7 @@ contextBridge.exposeInMainWorld('desktop', {
   checkForUpdates: () => bridge.checkForUpdates(),
   applyUpdate: () => bridge.applyUpdate(),
   setUpdateChecks: (enabled: boolean) => bridge.setUpdateChecks(enabled),
+  setGlobalHotkeys: (bindings: GlobalHotkeyBinding[]) => bridge.setGlobalHotkeys(bindings),
+  onGlobalHotkey: (listener: (action: string) => void) => bridge.onGlobalHotkey(listener),
   onUpdatesChanged: (listener: (status: UpdateStatus) => void) => bridge.onUpdatesChanged(listener)
 } satisfies DesktopBridge)

@@ -23,6 +23,8 @@ import { useOutputStore } from '@Renderer/Stores/OutputStore'
 import { useSceneStore } from '@Renderer/Stores/SceneStore'
 import { useMotion } from '@Renderer/Services/UseMotion'
 import { formatHotkey } from '@Renderer/Services/HotkeyFormatter'
+import { useHotkeyActions } from '@Renderer/Services/UseHotkeyActions'
+import type { HotkeyAction } from '@Renderer/Models/SettingsModel'
 import { useSettingsStore } from '@Renderer/Stores/SettingsStore'
 import { shouldProtectWindow } from '@Renderer/Services/CaptureProtectionPolicy'
 import { useSourceStore } from '@Renderer/Stores/SourceStore'
@@ -38,6 +40,10 @@ const output = useOutputStore()
 const sources = useSourceStore()
 const settings = useSettingsStore()
 const motion = useMotion()
+const hotkeyActions = useHotkeyActions()
+const lastGlobalPress = new Map<string, number>()
+const GlobalDedupeMs = 300
+let unsubscribeGlobal: (() => void) | null = null
 const ui = useUiStore()
 
 const { isOnline } = storeToRefs(connection)
@@ -62,20 +68,44 @@ function handleKey(event: KeyboardEvent): void {
     return
   }
   const combo = formatHotkey(event)
-  const { hotkeys } = settings.current
   if (combo === null) {
     return
   }
-  if (combo === hotkeys.StartStreaming) {
-    void output.startStream()
-  } else if (combo === hotkeys.StopStreaming) {
-    void output.stopStream()
-  } else if (combo === hotkeys.StartRecording) {
-    void output.startRecording()
-  } else if (combo === hotkeys.StopRecording) {
-    void output.stopRecording()
+  const { hotkeys } = settings.current
+  const action = (Object.keys(hotkeys) as HotkeyAction[]).find(
+    (candidate) => hotkeys[candidate] !== '' && hotkeys[candidate] === combo
+  )
+  if (action === undefined) {
+    return
   }
+  if (Date.now() - (lastGlobalPress.get(action) ?? 0) < GlobalDedupeMs) {
+    return
+  }
+  hotkeyActions.run(action)
 }
+
+function globalBindings(): { action: string; accelerator: string }[] {
+  const { hotkeys } = settings.current
+  return (Object.keys(hotkeys) as HotkeyAction[])
+    .filter((action) => hotkeys[action] !== '')
+    .map((action) => ({ action, accelerator: hotkeys[action] }))
+}
+
+watch(
+  () => [settings.current.general.globalHotkeys, JSON.stringify(settings.current.hotkeys)],
+  () => {
+    const bindings = settings.current.general.globalHotkeys ? globalBindings() : []
+    void window.desktop.setGlobalHotkeys(bindings).then((failed) => {
+      if (failed.length > 0) {
+        ui.notify(
+          'Some hotkeys could not be reserved for use in the background. Another program may already use them.',
+          'error'
+        )
+      }
+    })
+  },
+  { immediate: true }
+)
 
 const protectWindow = computed(() =>
   shouldProtectWindow(settings.current.general.captureProtection, sources.entries)
@@ -90,7 +120,7 @@ watch(
 )
 
 watch(
-  () => settings.current.general.checkForUpdates,
+  () => settings.current.general.autoUpdates,
   (enabled) => {
     void updates.setAutomatic(enabled)
   },
@@ -153,6 +183,10 @@ watch(isOnline, (online) => {
 
 onMounted(() => {
   window.addEventListener('keydown', handleKey)
+  unsubscribeGlobal = window.desktop.onGlobalHotkey((action) => {
+    lastGlobalPress.set(action, Date.now())
+    hotkeyActions.run(action as HotkeyAction)
+  })
   scenes.initialize()
   audio.initialize()
   output.initialize()
@@ -167,6 +201,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKey)
+  unsubscribeGlobal?.()
   scenes.dispose()
   audio.dispose()
   output.dispose()

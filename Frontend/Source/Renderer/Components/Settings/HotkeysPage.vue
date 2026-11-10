@@ -11,7 +11,7 @@ const actions = Object.keys(HotkeyLabels) as HotkeyAction[]
 </script>
 
 <template>
-  <SettingsSection title="Streaming and recording">
+  <SettingsSection title="Hotkeys">
     <SettingsRow v-for="action in actions" :key="action" :label="HotkeyLabels[action]">
       <HotkeyField v-model="model[action]" />
     </SettingsRow>

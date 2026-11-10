@@ -25,6 +25,11 @@ export interface BackendEndpoint {
 
 export type Unsubscribe = () => void
 
+export interface GlobalHotkeyBinding {
+  action: string
+  accelerator: string
+}
+
 export interface PreviewSurfaceInfo {
   width: number
   height: number
@@ -65,6 +70,8 @@ export interface DesktopBridge {
   applyUpdate(): Promise<void>
   setUpdateChecks(enabled: boolean): Promise<void>
   onUpdatesChanged(listener: (status: UpdateStatus) => void): Unsubscribe
+  setGlobalHotkeys(bindings: GlobalHotkeyBinding[]): Promise<string[]>
+  onGlobalHotkey(listener: (action: string) => void): Unsubscribe
 }
 
 export const BridgeChannels = {
@@ -98,5 +105,7 @@ export const BridgeChannels = {
   UpdatesCheck: 'updates:check',
   UpdatesApply: 'updates:apply',
   UpdatesAutomatic: 'updates:automatic',
-  UpdatesChanged: 'updates:changed'
+  UpdatesChanged: 'updates:changed',
+  HotkeysSet: 'hotkeys:set',
+  HotkeysPressed: 'hotkeys:pressed'
 } as const
