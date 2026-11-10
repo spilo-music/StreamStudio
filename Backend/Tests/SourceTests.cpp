@@ -246,6 +246,18 @@ TEST_F(SourceServiceTests, RemovingASceneRemovesItsNestedReferences) {
     EXPECT_EQ(listed->front().name, "Label");
 }
 
+TEST_F(SourceServiceTests, TheSameSourceNameCanBeUsedInDifferentScenes) {
+    ASSERT_TRUE(gateway.CreateScene("Other").has_value());
+    ASSERT_TRUE(sources.Add("Main Scene", "Backdrop", "color_source_v3").has_value());
+    ASSERT_TRUE(sources.Add("Other", "Backdrop", "color_source_v3").has_value());
+    ASSERT_TRUE(properties.Apply("Other", "Backdrop", {{"positionX", 40.0}}).has_value());
+
+    EXPECT_EQ(sources.List("Main Scene")->front().name, "Backdrop");
+    EXPECT_EQ(sources.List("Other")->front().name, "Backdrop");
+    EXPECT_EQ(properties.Describe("Other", "Backdrop")->values.at("positionX"), json(40.0));
+    EXPECT_EQ(properties.Describe("Main Scene", "Backdrop")->values.at("positionX"), json(960.0));
+}
+
 TEST_F(SourceServiceTests, UnknownSourceAndSceneAreNotFound) {
     EXPECT_EQ(properties.Describe("Main Scene", "Ghost").error().code, Protocol::ErrorCode::NotFound);
     EXPECT_EQ(sources.List("No Scene").error().code, Protocol::ErrorCode::NotFound);

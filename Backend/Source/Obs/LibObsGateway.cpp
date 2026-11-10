@@ -955,7 +955,7 @@ Status LibObsGateway::AddSource(const std::string& sceneName, const std::string&
     if (obs_source_get_display_name(kind.c_str()) == nullptr) {
         return Fail(Protocol::ErrorCode::ObsFailure, "source kind unavailable: " + kind);
     }
-    SourcePtr source(obs_source_create(kind.c_str(), sourceName.c_str(), nullptr, nullptr));
+    SourcePtr source(obs_source_create_private(kind.c_str(), sourceName.c_str(), nullptr));
     if (!source) {
         return Fail(Protocol::ErrorCode::ObsFailure, "source kind unavailable: " + kind);
     }
