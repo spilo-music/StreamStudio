@@ -4,6 +4,7 @@ import { Shell } from "./Shell";
 await Shell.run(["bun", "run", "lint"], Shell.path("Frontend"));
 await Shell.run(["bun", "run", "lint"], Shell.path("Installer"));
 await Shell.run(["bun", "run", "lint"], Shell.path("Server"));
+await Shell.run(["bun", "run", "lint"], Shell.path("Website"));
 
 const clangFormat = Bun.which("clang-format");
 if (clangFormat === null) {
