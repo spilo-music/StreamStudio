@@ -4,8 +4,10 @@ import { storeToRefs } from 'pinia'
 import AudioChannelStrip from '@Renderer/Components/Panels/AudioChannelStrip.vue'
 import WidgetCard from '@Renderer/Components/Common/WidgetCard.vue'
 import { useAudioStore } from '@Renderer/Stores/AudioStore'
+import { useUiStore } from '@Renderer/Stores/UiStore'
 
 const audioStore = useAudioStore()
+const ui = useUiStore()
 const { channels, devices, levels } = storeToRefs(audioStore)
 </script>
 
@@ -21,9 +23,11 @@ const { channels, devices, levels } = storeToRefs(audioStore)
         :channel="channel"
         :level="levels[channel.name]"
         :devices="devices.filter((device) => device.kind === channel.kind)"
+        :filters-active="audioStore.filtersActive(channel.name)"
         @volume="(volume) => audioStore.setVolume(channel.name, volume)"
         @toggle-mute="audioStore.toggleMuted(channel.name)"
         @toggle-monitoring="audioStore.toggleMonitoring(channel.name)"
+        @open-filters="ui.openAudioFilters(channel.name)"
         @sync-offset="(offsetMs) => audioStore.setSyncOffset(channel.name, offsetMs)"
         @device="(deviceId) => audioStore.setDevice(channel.name, deviceId)"
         @devices-requested="audioStore.loadDevices()"

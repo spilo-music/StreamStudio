@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Headphones, Volume2, VolumeX } from 'lucide-vue-next'
+import { Headphones, Volume2, VolumeX, WandSparkles } from 'lucide-vue-next'
 import Button from 'primevue/button'
 import InputNumber from 'primevue/inputnumber'
 import Select from 'primevue/select'
@@ -12,6 +12,7 @@ const props = defineProps<{
   channel: AudioChannelInfo
   level: AudioLevel | undefined
   devices: AudioDeviceInfo[]
+  filtersActive: boolean
 }>()
 
 const emit = defineEmits<{
@@ -20,6 +21,7 @@ const emit = defineEmits<{
   toggleMonitoring: []
   device: [deviceId: string]
   syncOffset: [offsetMs: number]
+  openFilters: []
   devicesRequested: []
 }>()
 
@@ -116,6 +118,18 @@ function handleChange(value: number | number[]): void {
         @click="emit('toggleMonitoring')"
       >
         <Headphones :size="14" />
+      </Button>
+      <Button
+        class="mixer-icon"
+        text
+        size="small"
+        severity="secondary"
+        :class="props.filtersActive ? '!text-primary' : ''"
+        aria-label="Voice filters"
+        title="Voice filters"
+        @click="emit('openFilters')"
+      >
+        <WandSparkles :size="14" />
       </Button>
       <Slider
         class="flex-1"

@@ -1,7 +1,13 @@
 import { defineStore } from 'pinia'
 
 export type DialogKind =
-  'AddScene' | 'AddSource' | 'Settings' | 'ConfirmStopStream' | 'SourceProperties' | 'StartStream'
+  | 'AddScene'
+  | 'AddSource'
+  | 'Settings'
+  | 'ConfirmStopStream'
+  | 'SourceProperties'
+  | 'StartStream'
+  | 'AudioFilters'
 
 export type NoticeTone = 'info' | 'error'
 
@@ -13,6 +19,7 @@ export interface Notice {
 interface UiStoreState {
   dialog: DialogKind | null
   propertiesSource: string | null
+  filtersChannel: string | null
   notice: Notice | null
   noticeTimer: ReturnType<typeof setTimeout> | null
 }
@@ -21,6 +28,7 @@ export const useUiStore = defineStore('ui', {
   state: (): UiStoreState => ({
     dialog: null,
     propertiesSource: null,
+    filtersChannel: null,
     notice: null,
     noticeTimer: null
   }),
@@ -31,6 +39,10 @@ export const useUiStore = defineStore('ui', {
     openSourceProperties(sourceName: string): void {
       this.propertiesSource = sourceName
       this.dialog = 'SourceProperties'
+    },
+    openAudioFilters(channelName: string): void {
+      this.filtersChannel = channelName
+      this.dialog = 'AudioFilters'
     },
     closeDialog(): void {
       this.dialog = null
