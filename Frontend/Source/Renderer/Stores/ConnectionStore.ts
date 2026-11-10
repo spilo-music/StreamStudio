@@ -2,11 +2,14 @@ import { defineStore } from 'pinia'
 import type { SupervisorStatus } from '@Common/BridgeContract'
 import type { StatsSnapshot, SystemGetInfoResponse } from '@Protocol/ProtocolTypes'
 import type { ConnectionState, Unsubscribe } from '@Renderer/Services/IIpcClient'
+import { appendSample, sampleFrom } from '@Renderer/Services/StreamHealth'
+import type { HealthSample } from '@Renderer/Services/StreamHealth'
 
 interface ConnectionStoreState {
   connection: ConnectionState
   supervisor: SupervisorStatus | null
   stats: StatsSnapshot | null
+  health: HealthSample[]
   backendInfo: SystemGetInfoResponse | null
   subscriptions: Unsubscribe[]
 }
@@ -16,6 +19,7 @@ export const useConnectionStore = defineStore('connection', {
     connection: 'Disconnected',
     supervisor: null,
     stats: null,
+    health: [],
     backendInfo: null,
     subscriptions: []
   }),
@@ -39,6 +43,10 @@ export const useConnectionStore = defineStore('connection', {
         }),
         ipcClient.onEvent('Stats.Updated', (snapshot) => {
           this.stats = snapshot
+          this.health =
+            snapshot.streamState === 'Live' || snapshot.streamState === 'Reconnecting'
+              ? appendSample(this.health, sampleFrom(snapshot, Date.now()))
+              : []
         }),
         desktop.onSupervisorStatus((status) => {
           this.supervisor = status

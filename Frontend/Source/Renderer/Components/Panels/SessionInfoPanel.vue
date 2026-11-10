@@ -2,6 +2,7 @@
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import DestinationBadge from '@Renderer/Components/Common/DestinationBadge.vue'
+import StreamHealthIndicator from '@Renderer/Components/Panels/StreamHealthIndicator.vue'
 import { useMotion } from '@Renderer/Services/UseMotion'
 import { useConnectionStore } from '@Renderer/Stores/ConnectionStore'
 import { useOutputStore } from '@Renderer/Stores/OutputStore'
@@ -82,6 +83,7 @@ const cells = computed(() => {
       :class="badge.classes"
       >{{ badge.label }}</span
     >
+    <StreamHealthIndicator />
     <div v-for="cell in cells" :key="cell.label" class="flex shrink-0 items-baseline gap-1.5">
       <span class="text-2xs text-content-muted">{{ cell.label }}</span>
       <span class="whitespace-nowrap text-[13px] font-semibold tabular-nums">{{ cell.value }}</span>
