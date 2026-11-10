@@ -53,13 +53,15 @@ export const FilterDescriptions: readonly FilterDescription[] = [
   }
 ]
 
-export const VoicePreset: Record<FilterKind, { enabled: boolean; values: Record<string, number> }> =
-  {
-    noise_suppress: { enabled: true, values: {} },
-    noise_gate: { enabled: true, values: { open_threshold: -30, close_threshold: -38 } },
-    compressor: { enabled: true, values: { ratio: 4, threshold: -18, output_gain: 4 } },
-    limiter: { enabled: true, values: { threshold: -3 } }
-  }
+export const VoicePreset: Record<
+  FilterKind,
+  { enabled: boolean; values: Record<string, number | string> }
+> = {
+  noise_suppress: { enabled: true, values: { method: 'rnnoise' } },
+  noise_gate: { enabled: true, values: { open_threshold: -30, close_threshold: -38 } },
+  compressor: { enabled: true, values: { ratio: 4, threshold: -18, output_gain: 4 } },
+  limiter: { enabled: true, values: { threshold: -3 } }
+}
 
 export function isFilterKind(value: string): value is FilterKind {
   return FilterDescriptions.some((description) => description.kind === value)
