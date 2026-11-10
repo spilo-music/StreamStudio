@@ -1,6 +1,6 @@
 import type { OAuthConfig, ProviderConfig } from './AccountTypes'
 
-function provider(value: unknown, needsSecret: boolean): ProviderConfig | null {
+function provider(value: unknown): ProviderConfig | null {
   if (typeof value !== 'object' || value === null) {
     return null
   }
@@ -8,10 +8,15 @@ function provider(value: unknown, needsSecret: boolean): ProviderConfig | null {
   const clientId = typeof record['clientId'] === 'string' ? record['clientId'].trim() : ''
   const clientSecret =
     typeof record['clientSecret'] === 'string' ? record['clientSecret'].trim() : ''
-  if (clientId === '' || (needsSecret && clientSecret === '')) {
+  if (clientId === '') {
     return null
   }
-  return needsSecret ? { clientId, clientSecret } : { clientId }
+  return clientSecret === '' ? { clientId } : { clientId, clientSecret }
+}
+
+function twitchConfig(value: unknown): ProviderConfig | null {
+  const found = provider(value)
+  return found === null ? null : { clientId: found.clientId }
 }
 
 export function parseOAuthConfig(text: string): OAuthConfig {
@@ -23,7 +28,7 @@ export function parseOAuthConfig(text: string): OAuthConfig {
   }
   const root =
     typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : {}
-  return { twitch: provider(root['twitch'], false), youtube: provider(root['youtube'], true) }
+  return { twitch: twitchConfig(root['twitch']), youtube: provider(root['youtube']) }
 }
 
 export function loadOAuthConfig(

@@ -31,13 +31,15 @@ export interface Endpoints {
   twitchApi: string
   googleOAuth: string
   googleApi: string
+  tokenGateway: string
 }
 
 export const DefaultEndpoints: Endpoints = {
   twitchId: 'https://id.twitch.tv',
   twitchApi: 'https://api.twitch.tv/helix',
   googleOAuth: 'https://oauth2.googleapis.com',
-  googleApi: 'https://www.googleapis.com/youtube/v3'
+  googleApi: 'https://www.googleapis.com/youtube/v3',
+  tokenGateway: 'https://updates.strmstudio.hu/api/youtube'
 }
 
 export interface StoredAccount {

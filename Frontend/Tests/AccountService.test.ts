@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { AccountService } from '../Source/Main/Accounts/AccountService'
+import { YouTubeClient } from '../Source/Main/Accounts/ProviderClients'
+import { DefaultEndpoints } from '../Source/Main/Accounts/AccountTypes'
 import type {
   SecretVault,
   StoredAccounts,
@@ -81,12 +83,19 @@ async function settle(): Promise<void> {
 }
 
 describe('parseOAuthConfig', () => {
-  test('requires a secret for YouTube only', () => {
+  test('treats the YouTube secret as optional and never keeps one for Twitch', () => {
     const config = parseOAuthConfig(
-      JSON.stringify({ twitch: { clientId: 'a' }, youtube: { clientId: 'b' } })
+      JSON.stringify({
+        twitch: { clientId: 'a', clientSecret: 'ignored' },
+        youtube: { clientId: 'b' }
+      })
     )
     expect(config.twitch).toEqual({ clientId: 'a' })
-    expect(config.youtube).toBeNull()
+    expect(config.youtube).toEqual({ clientId: 'b' })
+    const withSecret = parseOAuthConfig(
+      JSON.stringify({ youtube: { clientId: 'b', clientSecret: 's' } })
+    )
+    expect(withSecret.youtube).toEqual({ clientId: 'b', clientSecret: 's' })
   })
 
   test('fills missing providers from later files', () => {
@@ -284,5 +293,69 @@ describe('AccountService', () => {
     service.unlink('twitch')
     expect(service.status().find((item) => item.provider === 'twitch')?.linked).toBe(false)
     expect(vault.saved.twitch).toBeUndefined()
+  })
+})
+
+describe('YouTube token requests', () => {
+  function client(
+    secret: string | undefined,
+    handler: (call: RecordedCall) => Response
+  ): { client: YouTubeClient; calls: RecordedCall[] } {
+    const calls: RecordedCall[] = []
+    const youtube = new YouTubeClient(
+      secret === undefined ? { clientId: 'yt' } : { clientId: 'yt', clientSecret: secret },
+      { ...DefaultEndpoints, tokenGateway: 'https://gateway.example.test/api/youtube' },
+      (url, init) => {
+        const call: RecordedCall = {
+          url,
+          method: init?.method ?? 'GET',
+          body: typeof init?.body === 'string' ? init.body : '',
+          authorization: ''
+        }
+        calls.push(call)
+        return Promise.resolve(handler(call))
+      }
+    )
+    return { client: youtube, calls }
+  }
+
+  test('goes through the gateway when the app holds no secret', async () => {
+    const { client: youtube, calls } = client(undefined, () =>
+      json({ access_token: 'a', refresh_token: 'r', expires_in: 3000 })
+    )
+    const outcome = await youtube.poll('device-code-123')
+    expect(outcome.kind).toBe('done')
+    expect(calls[0]?.url).toBe('https://gateway.example.test/api/youtube/token')
+    expect(JSON.parse(calls[0]?.body ?? '{}')).toEqual({ deviceCode: 'device-code-123' })
+    await youtube.refresh('refresh-token-123')
+    expect(calls[1]?.url).toBe('https://gateway.example.test/api/youtube/refresh')
+    expect(JSON.parse(calls[1]?.body ?? '{}')).toEqual({ refreshToken: 'refresh-token-123' })
+    expect(calls.every((call) => !call.body.includes('client_secret'))).toBe(true)
+  })
+
+  test('talks to Google directly when a developer secret is configured', async () => {
+    const { client: youtube, calls } = client('dev-secret', () =>
+      json({ access_token: 'a', expires_in: 3000 })
+    )
+    await youtube.poll('device-code-123')
+    expect(calls[0]?.url).toBe(`${DefaultEndpoints.googleOAuth}/token`)
+    expect(calls[0]?.body).toContain('client_secret=dev-secret')
+  })
+
+  test('maps the gateway answers the same way as Google answers', async () => {
+    const answers: Record<string, number> = {
+      authorization_pending: 428,
+      slow_down: 403,
+      access_denied: 403,
+      expired_token: 400
+    }
+    const kinds: string[] = []
+    for (const [error, status] of Object.entries(answers)) {
+      const { client: youtube } = client(undefined, () => json({ error }, status))
+      kinds.push((await youtube.poll('device-code-123')).kind)
+    }
+    expect(kinds).toEqual(['pending', 'slow', 'denied', 'expired'])
+    const { client: rejected } = client(undefined, () => json({ error: 'invalid_grant' }, 400))
+    expect(rejected.refresh('refresh-token-123')).rejects.toThrow('expired')
   })
 })

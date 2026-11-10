@@ -269,16 +269,37 @@ export class YouTubeClient {
     }
   }
 
+  private tokenRequest(kind: 'poll' | 'refresh', value: string): Promise<Response> {
+    const secret = this.config.clientSecret ?? ''
+    if (secret !== '') {
+      return this.fetcher(
+        `${this.endpoints.googleOAuth}/token`,
+        form(
+          kind === 'poll'
+            ? {
+                client_id: this.config.clientId,
+                client_secret: secret,
+                device_code: value,
+                grant_type: DeviceGrant
+              }
+            : {
+                client_id: this.config.clientId,
+                client_secret: secret,
+                refresh_token: value,
+                grant_type: 'refresh_token'
+              }
+        )
+      )
+    }
+    return this.fetcher(`${this.endpoints.tokenGateway}/${kind === 'poll' ? 'token' : 'refresh'}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(kind === 'poll' ? { deviceCode: value } : { refreshToken: value })
+    })
+  }
+
   public async poll(deviceCode: string): Promise<PollOutcome> {
-    const response = await this.fetcher(
-      `${this.endpoints.googleOAuth}/token`,
-      form({
-        client_id: this.config.clientId,
-        client_secret: this.config.clientSecret ?? '',
-        device_code: deviceCode,
-        grant_type: DeviceGrant
-      })
-    )
+    const response = await this.tokenRequest('poll', deviceCode)
     const body = await readJson(response)
     if (response.ok) {
       return { kind: 'done', tokens: tokensFrom(body) }
@@ -302,15 +323,7 @@ export class YouTubeClient {
   }
 
   public async refresh(refreshToken: string): Promise<TokenSet> {
-    const response = await this.fetcher(
-      `${this.endpoints.googleOAuth}/token`,
-      form({
-        client_id: this.config.clientId,
-        client_secret: this.config.clientSecret ?? '',
-        refresh_token: refreshToken,
-        grant_type: 'refresh_token'
-      })
-    )
+    const response = await this.tokenRequest('refresh', refreshToken)
     const body = await readJson(response)
     if (!response.ok) {
       throw new AccountError('The Google sign-in expired, connect the account again')

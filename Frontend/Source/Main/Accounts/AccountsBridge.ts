@@ -3,7 +3,9 @@ import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { app, ipcMain, safeStorage, shell } from 'electron'
 import { BridgeChannels } from '@Common/BridgeContract'
+import { secureBaseUrl } from '../Updates/UpdateConfig'
 import { AccountService } from './AccountService'
+import { DefaultEndpoints } from './AccountTypes'
 import type { AccountProvider, SecretVault, StoredAccounts, StreamInfoInput } from './AccountTypes'
 import { loadOAuthConfig } from './OAuthConfig'
 
@@ -76,8 +78,16 @@ export class AccountsBridge {
       join(app.getAppPath(), 'oauth.local.json')
     ].filter((candidate) => candidate !== '')
     const config = loadOAuthConfig(candidates, readIfPresent)
+    const gateway = process.env['STREAMSTUDIO_GATEWAY_URL']
     this.service = new AccountService({
       config,
+      endpoints: {
+        ...DefaultEndpoints,
+        tokenGateway:
+          gateway === undefined || gateway === ''
+            ? DefaultEndpoints.tokenGateway
+            : secureBaseUrl(gateway).replace(/\/$/, '')
+      },
       vault: new EncryptedVault(join(app.getPath('userData'), VaultFile)),
       fetcher: (url, init) => fetch(url, init),
       onChange: () => {
