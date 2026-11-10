@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { Clapperboard, Minus, Plus, Trash2 } from 'lucide-vue-next'
 import Button from 'primevue/button'
+import InputNumber from 'primevue/inputnumber'
+import Select from 'primevue/select'
 import { storeToRefs } from 'pinia'
 import { computed, ref } from 'vue'
 import ItemContextMenu from '@Renderer/Components/Common/ItemContextMenu.vue'
@@ -13,7 +15,26 @@ import { useUiStore } from '@Renderer/Stores/UiStore'
 const sceneStore = useSceneStore()
 const ui = useUiStore()
 const motion = useMotion()
-const { scenes, activeSceneName } = storeToRefs(sceneStore)
+const { scenes, activeSceneName, transition } = storeToRefs(sceneStore)
+const transitionOptions = [
+  { label: 'Cut', value: 'cut' },
+  { label: 'Fade', value: 'fade' },
+  { label: 'Slide', value: 'slide' },
+  { label: 'Swipe', value: 'swipe' }
+]
+
+function changeKind(kind: string): void {
+  void sceneStore.setTransition(kind, transition.value.durationMs)
+}
+
+function changeDuration(value: number | null): void {
+  if (value !== null) {
+    void sceneStore.setTransition(
+      transition.value.kind,
+      Math.min(5000, Math.max(50, Math.round(value)))
+    )
+  }
+}
 
 const menu = ref<InstanceType<typeof ItemContextMenu> | null>(null)
 const menuScene = ref<string | null>(null)
@@ -96,5 +117,30 @@ function removeActive(): void {
     </TransitionGroup>
     <p v-else class="p-4 text-center text-content-muted">No scenes</p>
     <ItemContextMenu ref="menu" :entries="entries" />
+    <template #footer>
+      <span class="shrink-0 px-1 text-2xs text-content-muted">Transition</span>
+      <Select
+        class="mixer-select min-w-0 flex-1"
+        size="small"
+        option-label="label"
+        option-value="value"
+        :options="transitionOptions"
+        :model-value="transition.kind"
+        aria-label="Scene transition"
+        @update:model-value="changeKind"
+      />
+      <InputNumber
+        v-if="transition.kind !== 'cut'"
+        class="mixer-offset"
+        size="small"
+        suffix=" ms"
+        :model-value="transition.durationMs"
+        :min="50"
+        :max="5000"
+        :step="50"
+        aria-label="Transition length"
+        @update:model-value="changeDuration"
+      />
+    </template>
   </WidgetCard>
 </template>

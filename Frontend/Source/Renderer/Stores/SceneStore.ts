@@ -1,16 +1,18 @@
 import { defineStore } from 'pinia'
-import type { SceneInfo } from '@Protocol/ProtocolTypes'
+import type { SceneGetTransitionResponse, SceneInfo } from '@Protocol/ProtocolTypes'
 import type { Unsubscribe } from '@Renderer/Services/IIpcClient'
 import { useUiStore } from './UiStore'
 
 interface SceneStoreState {
   scenes: SceneInfo[]
+  transition: SceneGetTransitionResponse
   subscriptions: Unsubscribe[]
 }
 
 export const useSceneStore = defineStore('scenes', {
   state: (): SceneStoreState => ({
     scenes: [],
+    transition: { kind: 'cut', durationMs: 300 },
     subscriptions: []
   }),
   getters: {
@@ -33,7 +35,18 @@ export const useSceneStore = defineStore('scenes', {
     async refresh(): Promise<void> {
       try {
         this.scenes = (await this.services.ipcClient.request('Scene.List', {})).scenes
+        this.transition = await this.services.ipcClient.request('Scene.GetTransition', {})
       } catch (error) {
+        useUiStore().reportError(error)
+      }
+    },
+    async setTransition(kind: string, durationMs: number): Promise<void> {
+      const previous = this.transition
+      this.transition = { kind, durationMs }
+      try {
+        await this.services.ipcClient.request('Scene.SetTransition', { kind, durationMs })
+      } catch (error) {
+        this.transition = previous
         useUiStore().reportError(error)
       }
     },
