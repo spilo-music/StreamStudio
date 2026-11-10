@@ -216,6 +216,10 @@ class ElectronDesktopBridge implements DesktopBridge {
     }
   }
 
+  public copyDiagnostics(): Promise<number> {
+    return ipcRenderer.invoke(BridgeChannels.DiagnosticsCopy) as Promise<number>
+  }
+
   public onUpdatesChanged(listener: (status: UpdateStatus) => void): Unsubscribe {
     const handler = (_event: IpcRendererEvent, status: UpdateStatus): void => {
       listener(status)
@@ -288,6 +292,7 @@ contextBridge.exposeInMainWorld('desktop', {
   applyUpdate: () => bridge.applyUpdate(),
   setUpdateChecks: (enabled: boolean) => bridge.setUpdateChecks(enabled),
   setGlobalHotkeys: (bindings: GlobalHotkeyBinding[]) => bridge.setGlobalHotkeys(bindings),
+  copyDiagnostics: () => bridge.copyDiagnostics(),
   onGlobalHotkey: (listener: (action: string) => void) => bridge.onGlobalHotkey(listener),
   onUpdatesChanged: (listener: (status: UpdateStatus) => void) => bridge.onUpdatesChanged(listener)
 } satisfies DesktopBridge)

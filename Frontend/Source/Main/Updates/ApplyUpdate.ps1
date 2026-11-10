@@ -6,6 +6,18 @@ $resultFile = [string]$config.resultFile
 $exe = [string]$config.exe
 $version = [string]$config.version
 $processId = [int]$config.processId
+$launchArguments = @()
+if ($config.args) {
+  foreach ($argument in @($config.args)) {
+    $text = [string]$argument
+    if ($text -match '\s') {
+      $launchArguments += ('"' + $text + '"')
+    }
+    else {
+      $launchArguments += $text
+    }
+  }
+}
 $logFile = Join-Path $stageDir 'apply.log'
 $tarExe = Join-Path (Join-Path $env:SystemRoot 'System32') 'tar.exe'
 
@@ -112,5 +124,10 @@ if ($ok) {
   Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
 }
 if (Test-Path -LiteralPath $exe) {
-  Start-Process -FilePath $exe -WorkingDirectory $installDir
+  if ($launchArguments.Count -gt 0) {
+    Start-Process -FilePath $exe -WorkingDirectory $installDir -ArgumentList $launchArguments
+  }
+  else {
+    Start-Process -FilePath $exe -WorkingDirectory $installDir
+  }
 }

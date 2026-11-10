@@ -329,7 +329,8 @@ describe('apply script', () => {
       stageDirectory: paths.stage,
       executable: join(paths.install, 'missing.exe'),
       processId: 2_000_000_000,
-      version: '9.9.9'
+      version: '9.9.9',
+      arguments: []
     })
   }
 
@@ -368,6 +369,35 @@ describe('apply script', () => {
 
   test('swaps the files in a folder with accented letters', () => {
     swapScenario('Prøgram Files é')
+  })
+
+  test('starts the app again with the same command line switches', () => {
+    const paths = fakeInstall('Programs')
+    const payload = join(paths.root, 'payload')
+    mkdirSync(join(payload, 'resources'), { recursive: true })
+    writeFileSync(join(payload, 'resources', 'app.asar'), 'new app')
+    zipFolder(payload, join(paths.stage, 'app.zip'))
+    writeFileSync(
+      join(paths.stage, 'plan.json'),
+      JSON.stringify({ components: [{ file: 'app.zip', replace: ['resources/app.asar'] }] })
+    )
+    writeFileSync(join(paths.stage, 'state.json'), '{"runtime":"r","components":{}}')
+    const shell = join(process.env['SystemRoot'] ?? 'C:/Windows', 'System32', 'cmd.exe')
+    writeApplyFiles({
+      installDirectory: paths.install,
+      stageRoot: paths.root,
+      stageDirectory: paths.stage,
+      executable: shell,
+      processId: 2_000_000_000,
+      version: '9.9.9',
+      arguments: ['/c', 'echo launched with switches>started.txt']
+    })
+    expect(runApply(paths.root).ok).toBe(true)
+    const flag = join(paths.install, 'started.txt')
+    for (let attempt = 0; attempt < 40 && !existsSync(flag); attempt += 1) {
+      spawnSync('powershell.exe', ['-NoProfile', '-Command', 'Start-Sleep -Milliseconds 250'])
+    }
+    expect(existsSync(flag)).toBe(true)
   })
 
   test('restores the previous version when a package cannot be unpacked', () => {

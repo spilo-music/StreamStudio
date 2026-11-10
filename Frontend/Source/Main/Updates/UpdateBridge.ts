@@ -2,6 +2,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { app, ipcMain } from 'electron'
 import { BridgeChannels } from '@Common/BridgeContract'
+import type { UpdateStatus } from '@Common/UpdateContract'
 import { launchApply, ResultFileName } from './ApplyUpdate'
 import { CheckIntervalMs, FirstCheckDelayMs, InstallMarker, resolveUpdateUrl } from './UpdateConfig'
 import { parseInstalledState } from './UpdateManifest'
@@ -87,7 +88,8 @@ export class UpdateBridge {
         stageDirectory: prepared.stageDirectory,
         executable: process.execPath,
         processId: process.pid,
-        version: prepared.version
+        version: prepared.version,
+        arguments: process.argv.slice(1)
       })
       app.quit()
     })
@@ -111,6 +113,10 @@ export class UpdateBridge {
         )
       }, FirstCheckDelayMs)
     )
+  }
+
+  public status(): UpdateStatus {
+    return this.service.status()
   }
 
   public dispose(): void {

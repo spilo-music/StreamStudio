@@ -3,6 +3,7 @@ import { BridgeChannels } from '@Common/BridgeContract'
 import type { BackendEndpoint } from '@Common/BridgeContract'
 import { AccountsBridge } from './Accounts/AccountsBridge'
 import { XboxBridge } from './Xbox/XboxBridge'
+import { DiagnosticsBridge } from './Diagnostics/DiagnosticsBridge'
 import { HotkeyBridge } from './Hotkeys/HotkeyBridge'
 import { SystemBridge } from './System/SystemBridge'
 import { UpdateBridge } from './Updates/UpdateBridge'
@@ -42,6 +43,11 @@ export class BridgeRegistrar {
       this.window.send(channel, payload)
     })
     this.updates.register()
+    const updates = this.updates
+    new DiagnosticsBridge(
+      () => this.supervisor.getStatus(),
+      () => updates.status()
+    ).register()
     ipcMain.handle(BridgeChannels.GetEndpoint, () => this.endpoint)
     ipcMain.handle(BridgeChannels.GetStatus, () => this.supervisor.getStatus())
     ipcMain.handle(BridgeChannels.PickFile, () => this.window.pickFile())

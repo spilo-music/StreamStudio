@@ -72,6 +72,7 @@ export interface DesktopBridge {
   onUpdatesChanged(listener: (status: UpdateStatus) => void): Unsubscribe
   setGlobalHotkeys(bindings: GlobalHotkeyBinding[]): Promise<string[]>
   onGlobalHotkey(listener: (action: string) => void): Unsubscribe
+  copyDiagnostics(): Promise<number>
 }
 
 export const BridgeChannels = {
@@ -107,5 +108,6 @@ export const BridgeChannels = {
   UpdatesAutomatic: 'updates:automatic',
   UpdatesChanged: 'updates:changed',
   HotkeysSet: 'hotkeys:set',
-  HotkeysPressed: 'hotkeys:pressed'
+  HotkeysPressed: 'hotkeys:pressed',
+  DiagnosticsCopy: 'diagnostics:copy'
 } as const

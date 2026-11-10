@@ -10,6 +10,7 @@ export interface ApplyRequest {
   executable: string
   processId: number
   version: string
+  arguments: string[]
 }
 
 const Bom = String.fromCharCode(0xfeff)
@@ -27,7 +28,8 @@ export function writeApplyFiles(request: ApplyRequest): void {
       resultFile: join(request.stageRoot, ResultFileName),
       exe: request.executable,
       version: request.version,
-      processId: request.processId
+      processId: request.processId,
+      args: request.arguments
     }),
     'utf8'
   )
