@@ -33,8 +33,7 @@ export type PollOutcome =
 
 const DeviceGrant = 'urn:ietf:params:oauth:grant-type:device_code'
 const TwitchScopes = 'channel:read:stream_key channel:manage:broadcast'
-const YouTubeScopes =
-  'https://www.googleapis.com/auth/youtube https://www.googleapis.com/auth/youtube.force-ssl'
+const YouTubeScopes = 'https://www.googleapis.com/auth/youtube'
 
 function form(values: Record<string, string>): RequestInit {
   return {

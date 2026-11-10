@@ -319,6 +319,15 @@ describe('YouTube token requests', () => {
     return { client: youtube, calls }
   }
 
+  test('asks only for the scope that Google allows on devices', async () => {
+    const { client: youtube, calls } = client(undefined, () =>
+      json({ device_code: 'd', user_code: 'u', verification_url: 'https://www.google.com/device' })
+    )
+    await youtube.requestDeviceCode()
+    const scope = new URLSearchParams(calls[0]?.body ?? '').get('scope')
+    expect(scope).toBe('https://www.googleapis.com/auth/youtube')
+  })
+
   test('goes through the gateway when the app holds no secret', async () => {
     const { client: youtube, calls } = client(undefined, () =>
       json({ access_token: 'a', refresh_token: 'r', expires_in: 3000 })
@@ -356,6 +365,11 @@ describe('YouTube token requests', () => {
     }
     expect(kinds).toEqual(['pending', 'slow', 'denied', 'expired'])
     const { client: rejected } = client(undefined, () => json({ error: 'invalid_grant' }, 400))
-    expect(rejected.refresh('refresh-token-123')).rejects.toThrow('expired')
+    const failure = await rejected.refresh('refresh-token-123').then(
+      () => null,
+      (error: unknown) => error
+    )
+    expect(failure).toBeInstanceOf(Error)
+    expect((failure as Error).message).toContain('expired')
   })
 })
