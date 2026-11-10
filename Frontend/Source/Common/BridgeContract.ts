@@ -6,6 +6,7 @@ import type {
   StreamInfoInput,
   StreamPreparation
 } from './AccountContract'
+import type { UpdateStatus } from './UpdateContract'
 import type { XboxStatus } from './XboxContract'
 import type { HardwareInfo, NetworkProgress, NetworkResult } from './SystemContract'
 
@@ -59,6 +60,11 @@ export interface DesktopBridge {
   refreshXbox(): Promise<void>
   xboxSourceUrl(consoleId: string, quality: number, enhance: string): Promise<string>
   onXboxChanged(listener: (status: XboxStatus) => void): Unsubscribe
+  getUpdates(): Promise<UpdateStatus>
+  checkForUpdates(): Promise<UpdateStatus>
+  applyUpdate(): Promise<void>
+  setUpdateChecks(enabled: boolean): Promise<void>
+  onUpdatesChanged(listener: (status: UpdateStatus) => void): Unsubscribe
 }
 
 export const BridgeChannels = {
@@ -87,5 +93,10 @@ export const BridgeChannels = {
   XboxUnlink: 'xbox:unlink',
   XboxRefresh: 'xbox:refresh',
   XboxSourceUrl: 'xbox:sourceUrl',
-  XboxChanged: 'xbox:changed'
+  XboxChanged: 'xbox:changed',
+  UpdatesGet: 'updates:get',
+  UpdatesCheck: 'updates:check',
+  UpdatesApply: 'updates:apply',
+  UpdatesAutomatic: 'updates:automatic',
+  UpdatesChanged: 'updates:changed'
 } as const

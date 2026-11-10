@@ -2,6 +2,7 @@ import { appendFileSync, createReadStream, createWriteStream, existsSync } from 
 import { cp, mkdir, rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import archiver from 'archiver'
+import { buildComponents } from './Components'
 
 const root = resolve(import.meta.dirname, '..')
 const source = resolve(root, '../Frontend/Release/win-unpacked')
@@ -26,6 +27,8 @@ await run(['bun', 'run', 'build'])
 const uninstaller = resolve(source, 'resources/Uninstaller')
 await rm(uninstaller, { recursive: true, force: true })
 await cp(resolve(root, 'Dist'), uninstaller, { recursive: true })
+
+await buildComponents(source, resolve(root, 'Release/Components'))
 
 await mkdir(resolve(root, 'Payload'), { recursive: true })
 {

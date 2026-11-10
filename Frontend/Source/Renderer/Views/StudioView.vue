@@ -15,6 +15,7 @@ import ScenesPanel from '@Renderer/Components/Panels/ScenesPanel.vue'
 import SourcesPanel from '@Renderer/Components/Panels/SourcesPanel.vue'
 import { useAudioStore } from '@Renderer/Stores/AudioStore'
 import { useAccountsStore } from '@Renderer/Stores/AccountsStore'
+import { useUpdatesStore } from '@Renderer/Stores/UpdatesStore'
 import { useXboxStore } from '@Renderer/Stores/XboxStore'
 import { useConnectionStore } from '@Renderer/Stores/ConnectionStore'
 import { useOutputStore } from '@Renderer/Stores/OutputStore'
@@ -29,6 +30,7 @@ import { useUiStore } from '@Renderer/Stores/UiStore'
 const connection = useConnectionStore()
 const accounts = useAccountsStore()
 const xbox = useXboxStore()
+const updates = useUpdatesStore()
 const scenes = useSceneStore()
 const audio = useAudioStore()
 const output = useOutputStore()
@@ -82,6 +84,14 @@ watch(
   protectWindow,
   (hidden) => {
     void window.desktop.setCaptureProtection(hidden)
+  },
+  { immediate: true }
+)
+
+watch(
+  () => settings.current.general.checkForUpdates,
+  (enabled) => {
+    void updates.setAutomatic(enabled)
   },
   { immediate: true }
 )
@@ -148,6 +158,7 @@ onMounted(() => {
   void connection.initialize()
   void accounts.initialize()
   void xbox.initialize()
+  void updates.initialize()
   void nextTick(() => {
     motion.reveal('.widget-card')
   })

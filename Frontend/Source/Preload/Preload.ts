@@ -10,6 +10,7 @@ import type {
   StreamInfoInput,
   StreamPreparation
 } from '@Common/AccountContract'
+import type { UpdateStatus } from '@Common/UpdateContract'
 import type { XboxStatus } from '@Common/XboxContract'
 import type { HardwareInfo, NetworkProgress, NetworkResult } from '@Common/SystemContract'
 import type {
@@ -184,6 +185,32 @@ class ElectronDesktopBridge implements DesktopBridge {
     ) as Promise<string>
   }
 
+  public getUpdates(): Promise<UpdateStatus> {
+    return ipcRenderer.invoke(BridgeChannels.UpdatesGet) as Promise<UpdateStatus>
+  }
+
+  public checkForUpdates(): Promise<UpdateStatus> {
+    return ipcRenderer.invoke(BridgeChannels.UpdatesCheck) as Promise<UpdateStatus>
+  }
+
+  public applyUpdate(): Promise<void> {
+    return ipcRenderer.invoke(BridgeChannels.UpdatesApply) as Promise<void>
+  }
+
+  public setUpdateChecks(enabled: boolean): Promise<void> {
+    return ipcRenderer.invoke(BridgeChannels.UpdatesAutomatic, enabled) as Promise<void>
+  }
+
+  public onUpdatesChanged(listener: (status: UpdateStatus) => void): Unsubscribe {
+    const handler = (_event: IpcRendererEvent, status: UpdateStatus): void => {
+      listener(status)
+    }
+    ipcRenderer.on(BridgeChannels.UpdatesChanged, handler)
+    return () => {
+      ipcRenderer.removeListener(BridgeChannels.UpdatesChanged, handler)
+    }
+  }
+
   public onXboxChanged(listener: (status: XboxStatus) => void): Unsubscribe {
     const handler = (_event: IpcRendererEvent, status: XboxStatus): void => {
       listener(status)
@@ -240,5 +267,10 @@ contextBridge.exposeInMainWorld('desktop', {
   refreshXbox: () => bridge.refreshXbox(),
   xboxSourceUrl: (consoleId: string, quality: number, enhance: string) =>
     bridge.xboxSourceUrl(consoleId, quality, enhance),
-  onXboxChanged: (listener: (status: XboxStatus) => void) => bridge.onXboxChanged(listener)
+  onXboxChanged: (listener: (status: XboxStatus) => void) => bridge.onXboxChanged(listener),
+  getUpdates: () => bridge.getUpdates(),
+  checkForUpdates: () => bridge.checkForUpdates(),
+  applyUpdate: () => bridge.applyUpdate(),
+  setUpdateChecks: (enabled: boolean) => bridge.setUpdateChecks(enabled),
+  onUpdatesChanged: (listener: (status: UpdateStatus) => void) => bridge.onUpdatesChanged(listener)
 } satisfies DesktopBridge)
