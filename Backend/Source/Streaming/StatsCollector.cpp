@@ -23,6 +23,9 @@ Protocol::StatsSnapshot StatsCollector::Collect() {
     snapshot.fps = counters.framesPerSecond;
     snapshot.totalFrames = static_cast<std::int64_t>(counters.totalFrames);
     snapshot.droppedFrames = static_cast<std::int64_t>(counters.droppedFrames);
+    snapshot.laggedFrames = static_cast<std::int64_t>(counters.laggedFrames);
+    snapshot.networkDroppedFrames = static_cast<std::int64_t>(counters.networkDroppedFrames);
+    snapshot.congestion = counters.congestion;
     snapshot.bitrateKbps = bitrateKbps;
     snapshot.cpuUsagePercent = sampler_.CpuUsagePercent();
     snapshot.gpuUsagePercent = sampler_.GpuUsagePercent();

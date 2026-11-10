@@ -15,6 +15,8 @@ public:
     virtual Status Remove(const std::string& name) = 0;
     virtual Status Activate(const std::string& name) = 0;
     virtual std::vector<Protocol::SceneInfo> List() const = 0;
+    virtual Status SetTransition(const std::string& kind, int durationMs) = 0;
+    virtual Protocol::SceneGetTransitionResponse GetTransition() const = 0;
 };
 
 }

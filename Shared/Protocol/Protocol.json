@@ -77,6 +77,11 @@
       "monitoring": "bool",
       "syncOffsetMs": "int"
     },
+    "AudioFilterInfo": {
+      "kind": "string",
+      "enabled": "bool",
+      "values": "json"
+    },
     "AudioDeviceInfo": {
       "id": "string",
       "name": "string",
@@ -97,7 +102,10 @@
       "gpuUsagePercent": "double",
       "streamState": "StreamState",
       "isRecording": "bool",
-      "uptimeSeconds": "int"
+      "uptimeSeconds": "int",
+      "laggedFrames": "int",
+      "networkDroppedFrames": "int",
+      "congestion": "double"
     },
     "PropertyOption": {
       "value": "json",
@@ -347,6 +355,37 @@
       "request": {
         "name": "string",
         "enabled": "bool"
+      },
+      "response": {}
+    },
+    "Audio.GetFilters": {
+      "request": {
+        "name": "string"
+      },
+      "response": {
+        "filters": "AudioFilterInfo[]"
+      }
+    },
+    "Audio.SetFilter": {
+      "request": {
+        "name": "string",
+        "kind": "string",
+        "enabled": "bool",
+        "values": "json"
+      },
+      "response": {}
+    },
+    "Scene.GetTransition": {
+      "request": {},
+      "response": {
+        "kind": "string",
+        "durationMs": "int"
+      }
+    },
+    "Scene.SetTransition": {
+      "request": {
+        "kind": "string",
+        "durationMs": "int"
       },
       "response": {}
     },

@@ -65,6 +65,11 @@ public:
     Status SetAudioMuted(const std::string& name, bool muted) override;
     Status SetAudioMonitoring(const std::string& name, bool enabled) override;
     Status SetAudioSyncOffset(const std::string& name, int offsetMs) override;
+    Result<std::vector<Protocol::AudioFilterInfo>> ListAudioFilters(const std::string& name) const override;
+    Status SetAudioFilter(const std::string& name, const std::string& kind, bool enabled,
+                          const nlohmann::json& values) override;
+    Status SetTransition(const std::string& kind, int durationMs) override;
+    Protocol::SceneGetTransitionResponse GetTransition() const override;
     Status SetAudioDevice(const std::string& name, const std::string& deviceId) override;
     std::vector<Protocol::AudioLevel> ReadAudioLevels() const override;
 
@@ -88,6 +93,8 @@ private:
     std::map<std::string, std::vector<SimulatedSource>> scenes_;
     std::string activeScene_;
     std::map<std::string, Protocol::AudioChannelInfo> audioChannels_;
+    std::map<std::string, std::map<std::string, Protocol::AudioFilterInfo>> audioFilters_;
+    Protocol::SceneGetTransitionResponse transition_{"cut", 300};
     std::optional<StreamTarget> activeStream_;
     Clock::time_point streamStartedAt_;
     bool recording_{false};

@@ -8,7 +8,8 @@ SceneCommandHandler::SceneCommandHandler(ISceneManager& scenes) : scenes_(scenes
 
 std::vector<std::string_view> SceneCommandHandler::Commands() const {
     return {Protocol::CommandNames::SceneList, Protocol::CommandNames::SceneCreate,
-            Protocol::CommandNames::SceneRemove, Protocol::CommandNames::SceneActivate};
+            Protocol::CommandNames::SceneRemove, Protocol::CommandNames::SceneActivate,
+            Protocol::CommandNames::SceneGetTransition, Protocol::CommandNames::SceneSetTransition};
 }
 
 Result<nlohmann::json> SceneCommandHandler::Handle(std::string_view command, const nlohmann::json& payload) {
@@ -22,6 +23,14 @@ Result<nlohmann::json> SceneCommandHandler::Handle(std::string_view command, con
     if (command == Protocol::CommandNames::SceneRemove) {
         const auto request = ProtocolCodec::ParsePayload<Protocol::SceneRemoveRequest>(payload);
         return request ? FromStatus(scenes_.Remove(request->name)) : std::unexpected(request.error());
+    }
+    if (command == Protocol::CommandNames::SceneGetTransition) {
+        return nlohmann::json(scenes_.GetTransition());
+    }
+    if (command == Protocol::CommandNames::SceneSetTransition) {
+        const auto request = ProtocolCodec::ParsePayload<Protocol::SceneSetTransitionRequest>(payload);
+        return request ? FromStatus(scenes_.SetTransition(request->kind, request->durationMs))
+                       : std::unexpected(request.error());
     }
     const auto request = ProtocolCodec::ParsePayload<Protocol::SceneActivateRequest>(payload);
     return request ? FromStatus(scenes_.Activate(request->name)) : std::unexpected(request.error());

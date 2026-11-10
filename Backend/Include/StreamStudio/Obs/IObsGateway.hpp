@@ -33,6 +33,9 @@ struct OutputCounters {
     double framesPerSecond{0.0};
     std::uint64_t totalFrames{0};
     std::uint64_t droppedFrames{0};
+    std::uint64_t laggedFrames{0};
+    std::uint64_t networkDroppedFrames{0};
+    double congestion{0.0};
     std::uint64_t streamedBytes{0};
 };
 
@@ -100,6 +103,8 @@ public:
     virtual Status CreateScene(const std::string& name) = 0;
     virtual Status RemoveScene(const std::string& name) = 0;
     virtual Status ActivateScene(const std::string& name) = 0;
+    virtual Status SetTransition(const std::string& kind, int durationMs) = 0;
+    virtual Protocol::SceneGetTransitionResponse GetTransition() const = 0;
     virtual std::vector<Protocol::SceneInfo> ListScenes() const = 0;
 
     virtual Status AddSource(const std::string& sceneName, const std::string& sourceName,
@@ -134,6 +139,9 @@ public:
     virtual Status SetAudioMonitoring(const std::string& name, bool enabled) = 0;
     virtual Status SetAudioSyncOffset(const std::string& name, int offsetMs) = 0;
     virtual Status SetAudioDevice(const std::string& name, const std::string& deviceId) = 0;
+    virtual Result<std::vector<Protocol::AudioFilterInfo>> ListAudioFilters(const std::string& name) const = 0;
+    virtual Status SetAudioFilter(const std::string& name, const std::string& kind, bool enabled,
+                                  const nlohmann::json& values) = 0;
     virtual std::vector<Protocol::AudioLevel> ReadAudioLevels() const = 0;
 
     virtual OutputCounters ReadCounters() const = 0;

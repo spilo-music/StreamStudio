@@ -1,5 +1,7 @@
 #include "StreamStudio/Audio/AudioMixerService.hpp"
 
+#include "StreamStudio/Audio/AudioFilterCatalog.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <iterator>
@@ -70,6 +72,37 @@ Status AudioMixerService::SetSyncOffset(const std::string& name, int offsetMs) {
         return Fail(Protocol::ErrorCode::InvalidPayload, "sync offset must be between 0 and 2000 ms");
     }
     return gateway_.SetAudioSyncOffset(name, offsetMs);
+}
+
+Result<std::vector<Protocol::AudioFilterInfo>> AudioMixerService::ListFilters(const std::string& name) const {
+    const auto stored = gateway_.ListAudioFilters(name);
+    if (!stored) {
+        return std::unexpected(stored.error());
+    }
+    std::vector<Protocol::AudioFilterInfo> result;
+    for (const auto& definition : AudioFilterCatalog::All()) {
+        const auto found = std::find_if(stored->begin(), stored->end(),
+                                        [&definition](const Protocol::AudioFilterInfo& info) {
+                                            return info.kind == definition.kind;
+                                        });
+        result.push_back(found != stored->end()
+                             ? *found
+                             : Protocol::AudioFilterInfo{definition.kind, false, AudioFilterCatalog::Defaults(definition)});
+    }
+    return result;
+}
+
+Status AudioMixerService::SetFilter(const std::string& name, const std::string& kind, bool enabled,
+                                    const nlohmann::json& values) {
+    const AudioFilterDefinition* definition = AudioFilterCatalog::Find(kind);
+    if (definition == nullptr) {
+        return Fail(Protocol::ErrorCode::InvalidPayload, "unknown filter: " + kind);
+    }
+    const auto normalized = AudioFilterCatalog::Normalize(*definition, values);
+    if (!normalized) {
+        return std::unexpected(normalized.error());
+    }
+    return gateway_.SetAudioFilter(name, kind, enabled, *normalized);
 }
 
 std::vector<Protocol::AudioLevel> AudioMixerService::Levels() const {

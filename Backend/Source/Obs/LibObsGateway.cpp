@@ -21,6 +21,7 @@
 #include <graphics/matrix4.h>
 #include <graphics/vec3.h>
 
+#include "StreamStudio/Audio/AudioFilterCatalog.hpp"
 #include "StreamStudio/Scenes/SceneNesting.hpp"
 #include "StreamStudio/Sources/NativeValueCodec.hpp"
 #include "StreamStudio/Utilities/WindowsStrings.hpp"
@@ -286,6 +287,53 @@ struct LibObsGateway::Implementation {
     std::map<std::string, std::unique_ptr<LevelMeter>> levelMeters;
     std::map<std::string, std::string> audioDeviceIds;
     std::map<std::string, SceneMeter> sceneMeters;
+    std::map<std::string, std::map<std::string, Protocol::AudioFilterInfo>> filterStates;
+    std::map<std::string, std::map<std::string, SourcePtr>> filterSources;
+    SourcePtr transition;
+    std::string transitionKind{"cut"};
+    int transitionMs{300};
+    bool outputIsTransition{false};
+
+    static const char* TransitionId(const std::string& kind) {
+        if (kind == "fade") {
+            return "fade_transition";
+        }
+        if (kind == "slide") {
+            return "slide_transition";
+        }
+        if (kind == "swipe") {
+            return "swipe_transition";
+        }
+        return nullptr;
+    }
+
+    void ApplyTransitionSize() {
+        if (!transition) {
+            return;
+        }
+        obs_video_info video{};
+        obs_get_video_info(&video);
+        obs_transition_set_size(transition.get(), video.base_width, video.base_height);
+    }
+
+    obs_source_t* EnsureTransition() {
+        const char* id = TransitionId(transitionKind);
+        if (id == nullptr) {
+            return nullptr;
+        }
+        if (!transition) {
+            transition.reset(obs_source_create_private(id, transitionKind.c_str(), nullptr));
+            ApplyTransitionSize();
+        }
+        return transition.get();
+    }
+
+    void DropTransition() {
+        if (transition) {
+            obs_transition_clear(transition.get());
+        }
+        outputIsTransition = false;
+    }
 
     std::vector<obs_source_t*> SceneAudioSources() const {
         std::vector<obs_source_t*> found;
@@ -763,6 +811,8 @@ void LibObsGateway::Shutdown() {
     for (std::uint32_t channel = 0; channel < 3; ++channel) {
         obs_set_output_source(channel, nullptr);
     }
+    implementation_->filterSources.clear();
+    implementation_->transition.reset();
     implementation_->sceneMeters.clear();
     implementation_->levelMeters.clear();
     implementation_->audioSources.clear();
@@ -796,6 +846,7 @@ Status LibObsGateway::RemoveScene(const std::string& name) {
     }
     if (implementation_->activeScene == name) {
         obs_set_output_source(0, nullptr);
+        implementation_->DropTransition();
         implementation_->activeScene.clear();
     }
     obs_source_t* removed = obs_scene_get_source(found->second.get());
@@ -819,9 +870,48 @@ Status LibObsGateway::ActivateScene(const std::string& name) {
     if (found == implementation_->scenes.end()) {
         return Fail(Protocol::ErrorCode::NotFound, "scene not found: " + name);
     }
-    obs_set_output_source(0, obs_scene_get_source(found->second.get()));
+    obs_source_t* next = obs_scene_get_source(found->second.get());
+    const auto previous = implementation_->scenes.find(implementation_->activeScene);
+    obs_source_t* transition = previous != implementation_->scenes.end() && implementation_->activeScene != name
+                                   ? implementation_->EnsureTransition()
+                                   : nullptr;
+    if (transition == nullptr) {
+        obs_set_output_source(0, next);
+        implementation_->DropTransition();
+    } else {
+        if (!implementation_->outputIsTransition) {
+            obs_transition_set(transition, obs_scene_get_source(previous->second.get()));
+            obs_set_output_source(0, transition);
+            implementation_->outputIsTransition = true;
+        }
+        obs_transition_start(transition, OBS_TRANSITION_MODE_AUTO,
+                             static_cast<std::uint32_t>(implementation_->transitionMs), next);
+    }
     implementation_->activeScene = name;
     return {};
+}
+
+Status LibObsGateway::SetTransition(const std::string& kind, int durationMs) {
+    std::lock_guard lock(implementation_->mutex);
+    if (kind != "cut" && Implementation::TransitionId(kind) == nullptr) {
+        return Fail(Protocol::ErrorCode::InvalidPayload, "unknown transition: " + kind);
+    }
+    if (kind != implementation_->transitionKind) {
+        const auto active = implementation_->scenes.find(implementation_->activeScene);
+        if (implementation_->outputIsTransition && active != implementation_->scenes.end()) {
+            obs_set_output_source(0, obs_scene_get_source(active->second.get()));
+        }
+        implementation_->DropTransition();
+        implementation_->transition.reset();
+        implementation_->transitionKind = kind;
+    }
+    implementation_->transitionMs = durationMs;
+    return {};
+}
+
+Protocol::SceneGetTransitionResponse LibObsGateway::GetTransition() const {
+    std::lock_guard lock(implementation_->mutex);
+    return Protocol::SceneGetTransitionResponse{implementation_->transitionKind, implementation_->transitionMs};
 }
 
 std::vector<Protocol::SceneInfo> LibObsGateway::ListScenes() const {
@@ -1675,6 +1765,68 @@ Status LibObsGateway::SetAudioDevice(const std::string& name, const std::string&
     return {};
 }
 
+Result<std::vector<Protocol::AudioFilterInfo>> LibObsGateway::ListAudioFilters(const std::string& name) const {
+    std::lock_guard lock(implementation_->mutex);
+    if (implementation_->FindAudioSource(name) == nullptr) {
+        return Fail(Protocol::ErrorCode::NotFound, "audio channel not found: " + name);
+    }
+    std::vector<Protocol::AudioFilterInfo> result;
+    const auto found = implementation_->filterStates.find(name);
+    if (found != implementation_->filterStates.end()) {
+        for (const auto& [kind, info] : found->second) {
+            result.push_back(info);
+        }
+    }
+    return result;
+}
+
+Status LibObsGateway::SetAudioFilter(const std::string& name, const std::string& kind, bool enabled,
+                                     const nlohmann::json& values) {
+    std::lock_guard lock(implementation_->mutex);
+    obs_source_t* source = implementation_->FindAudioSource(name);
+    if (source == nullptr) {
+        return Fail(Protocol::ErrorCode::NotFound, "audio channel not found: " + name);
+    }
+    if (AudioFilterCatalog::Find(kind) == nullptr) {
+        return Fail(Protocol::ErrorCode::InvalidPayload, "unknown filter: " + kind);
+    }
+    auto& states = implementation_->filterStates[name];
+    states[kind] = Protocol::AudioFilterInfo{kind, enabled, values};
+    auto& chain = implementation_->filterSources[name];
+    const auto existing = chain.find(kind);
+    if (enabled && existing != chain.end()) {
+        DataPtr settings(obs_data_create_from_json(values.dump().c_str()));
+        obs_source_update(existing->second.get(), settings.get());
+        return {};
+    }
+    if (!enabled && existing == chain.end()) {
+        return {};
+    }
+    for (auto& [filterKind, filter] : chain) {
+        obs_source_filter_remove(source, filter.get());
+    }
+    if (!enabled) {
+        chain.erase(kind);
+    }
+    for (const auto& entry : AudioFilterCatalog::All()) {
+        const auto state = states.find(entry.kind);
+        if (state == states.end() || !state->second.enabled) {
+            continue;
+        }
+        auto current = chain.find(entry.kind);
+        if (current == chain.end()) {
+            DataPtr settings(obs_data_create_from_json(state->second.values.dump().c_str()));
+            SourcePtr created(obs_source_create_private(entry.obsId.c_str(), entry.kind.c_str(), settings.get()));
+            if (!created) {
+                return Fail(Protocol::ErrorCode::ObsFailure, "the " + entry.kind + " filter is not available");
+            }
+            current = chain.emplace(entry.kind, std::move(created)).first;
+        }
+        obs_source_filter_add(source, current->second.get());
+    }
+    return {};
+}
+
 Status LibObsGateway::SetAudioSyncOffset(const std::string& name, int offsetMs) {
     std::lock_guard lock(implementation_->mutex);
     obs_source_t* source = implementation_->FindAudioSource(name);
@@ -1739,11 +1891,15 @@ OutputCounters LibObsGateway::ReadCounters() const {
     OutputCounters counters;
     counters.framesPerSecond = obs_get_active_fps();
     counters.totalFrames = obs_get_total_frames();
-    counters.droppedFrames = obs_get_lagged_frames();
+    counters.laggedFrames = obs_get_lagged_frames();
     for (const auto& destination : implementation_->stream.destinations) {
         counters.streamedBytes += obs_output_get_total_bytes(destination.output.get());
-        counters.droppedFrames += obs_output_get_frames_dropped(destination.output.get());
+        counters.networkDroppedFrames +=
+            static_cast<std::uint64_t>(obs_output_get_frames_dropped(destination.output.get()));
+        counters.congestion = std::max(
+            counters.congestion, static_cast<double>(obs_output_get_congestion(destination.output.get())));
     }
+    counters.droppedFrames = counters.laggedFrames + counters.networkDroppedFrames;
     return counters;
 }
 
@@ -1806,6 +1962,7 @@ Result<Protocol::VideoConfigureResponse> LibObsGateway::ConfigureVideo(const Vid
     } else {
         std::lock_guard lock(implementation_->mutex);
         implementation_->videoConfiguration = configuration;
+        implementation_->ApplyTransitionSize();
     }
     if (handler) {
         static_cast<void>(StartPreviewCapture(previewWidth, previewFps, std::move(handler)));

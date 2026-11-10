@@ -313,6 +313,42 @@ Status SimulatedObsGateway::SetAudioVolume(const std::string& name, double volum
     return {};
 }
 
+Result<std::vector<Protocol::AudioFilterInfo>> SimulatedObsGateway::ListAudioFilters(const std::string& name) const {
+    std::lock_guard lock(mutex_);
+    if (!audioChannels_.contains(name)) {
+        return Fail(Protocol::ErrorCode::NotFound, "audio channel not found: " + name);
+    }
+    std::vector<Protocol::AudioFilterInfo> result;
+    const auto found = audioFilters_.find(name);
+    if (found != audioFilters_.end()) {
+        for (const auto& [kind, info] : found->second) {
+            result.push_back(info);
+        }
+    }
+    return result;
+}
+
+Status SimulatedObsGateway::SetAudioFilter(const std::string& name, const std::string& kind, bool enabled,
+                                           const nlohmann::json& values) {
+    std::lock_guard lock(mutex_);
+    if (!audioChannels_.contains(name)) {
+        return Fail(Protocol::ErrorCode::NotFound, "audio channel not found: " + name);
+    }
+    audioFilters_[name][kind] = Protocol::AudioFilterInfo{kind, enabled, values};
+    return {};
+}
+
+Status SimulatedObsGateway::SetTransition(const std::string& kind, int durationMs) {
+    std::lock_guard lock(mutex_);
+    transition_ = Protocol::SceneGetTransitionResponse{kind, durationMs};
+    return {};
+}
+
+Protocol::SceneGetTransitionResponse SimulatedObsGateway::GetTransition() const {
+    std::lock_guard lock(mutex_);
+    return transition_;
+}
+
 Status SimulatedObsGateway::SetAudioSyncOffset(const std::string& name, int offsetMs) {
     std::lock_guard lock(mutex_);
     const auto channel = audioChannels_.find(name);

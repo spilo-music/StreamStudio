@@ -319,3 +319,24 @@ TEST(SceneCollectionTests, CurrentCollectionsRestoreThePlaybackDevice) {
         }
     }
 }
+
+TEST(SceneCollectionTests, RestoresAudioFiltersAndTheTransition) {
+    MemoryStorage storage;
+    {
+        Session first(storage);
+        ASSERT_TRUE(first.mixer.SetFilter("Microphone", "noise_gate", true, {{"open_threshold", -20}}).has_value());
+        ASSERT_TRUE(first.scenes.SetTransition("slide", 700).has_value());
+        ASSERT_TRUE(first.collections.SaveNow().has_value());
+    }
+    Session second(storage);
+    ASSERT_TRUE(second.collections.Restore().has_value());
+    const auto filters = second.mixer.ListFilters("Microphone");
+    ASSERT_TRUE(filters.has_value());
+    const auto gate = std::find_if(filters->begin(), filters->end(),
+                                   [](const Protocol::AudioFilterInfo& info) { return info.kind == "noise_gate"; });
+    ASSERT_NE(gate, filters->end());
+    EXPECT_TRUE(gate->enabled);
+    EXPECT_EQ(gate->values["open_threshold"].get<double>(), -20.0);
+    EXPECT_EQ(second.scenes.GetTransition().kind, "slide");
+    EXPECT_EQ(second.scenes.GetTransition().durationMs, 700);
+}

@@ -545,6 +545,26 @@ inline void from_json(const nlohmann::json& source, AudioChannelInfo& value) {
     source.at("syncOffsetMs").get_to(value.syncOffsetMs);
 }
 
+struct AudioFilterInfo {
+    std::string kind{};
+    bool enabled{};
+    nlohmann::json values{};
+};
+
+inline void to_json(nlohmann::json& target, const AudioFilterInfo& value) {
+    target = nlohmann::json{
+        {"kind", value.kind},
+        {"enabled", value.enabled},
+        {"values", value.values}
+    };
+}
+
+inline void from_json(const nlohmann::json& source, AudioFilterInfo& value) {
+    source.at("kind").get_to(value.kind);
+    source.at("enabled").get_to(value.enabled);
+    source.at("values").get_to(value.values);
+}
+
 struct AudioDeviceInfo {
     std::string id{};
     std::string name{};
@@ -598,6 +618,9 @@ struct StatsSnapshot {
     StreamState streamState{};
     bool isRecording{};
     std::int64_t uptimeSeconds{};
+    std::int64_t laggedFrames{};
+    std::int64_t networkDroppedFrames{};
+    double congestion{};
 };
 
 inline void to_json(nlohmann::json& target, const StatsSnapshot& value) {
@@ -610,7 +633,10 @@ inline void to_json(nlohmann::json& target, const StatsSnapshot& value) {
         {"gpuUsagePercent", value.gpuUsagePercent},
         {"streamState", value.streamState},
         {"isRecording", value.isRecording},
-        {"uptimeSeconds", value.uptimeSeconds}
+        {"uptimeSeconds", value.uptimeSeconds},
+        {"laggedFrames", value.laggedFrames},
+        {"networkDroppedFrames", value.networkDroppedFrames},
+        {"congestion", value.congestion}
     };
 }
 
@@ -624,6 +650,9 @@ inline void from_json(const nlohmann::json& source, StatsSnapshot& value) {
     source.at("streamState").get_to(value.streamState);
     source.at("isRecording").get_to(value.isRecording);
     source.at("uptimeSeconds").get_to(value.uptimeSeconds);
+    source.at("laggedFrames").get_to(value.laggedFrames);
+    source.at("networkDroppedFrames").get_to(value.networkDroppedFrames);
+    source.at("congestion").get_to(value.congestion);
 }
 
 struct PropertyOption {
@@ -1709,6 +1738,130 @@ inline void from_json(const nlohmann::json& source, AudioSetMonitoringResponse& 
     (void)value;
 }
 
+struct AudioGetFiltersRequest {
+    std::string name{};
+};
+
+inline void to_json(nlohmann::json& target, const AudioGetFiltersRequest& value) {
+    target = nlohmann::json{
+        {"name", value.name}
+    };
+}
+
+inline void from_json(const nlohmann::json& source, AudioGetFiltersRequest& value) {
+    source.at("name").get_to(value.name);
+}
+
+struct AudioGetFiltersResponse {
+    std::vector<AudioFilterInfo> filters{};
+};
+
+inline void to_json(nlohmann::json& target, const AudioGetFiltersResponse& value) {
+    target = nlohmann::json{
+        {"filters", value.filters}
+    };
+}
+
+inline void from_json(const nlohmann::json& source, AudioGetFiltersResponse& value) {
+    source.at("filters").get_to(value.filters);
+}
+
+struct AudioSetFilterRequest {
+    std::string name{};
+    std::string kind{};
+    bool enabled{};
+    nlohmann::json values{};
+};
+
+inline void to_json(nlohmann::json& target, const AudioSetFilterRequest& value) {
+    target = nlohmann::json{
+        {"name", value.name},
+        {"kind", value.kind},
+        {"enabled", value.enabled},
+        {"values", value.values}
+    };
+}
+
+inline void from_json(const nlohmann::json& source, AudioSetFilterRequest& value) {
+    source.at("name").get_to(value.name);
+    source.at("kind").get_to(value.kind);
+    source.at("enabled").get_to(value.enabled);
+    source.at("values").get_to(value.values);
+}
+
+struct AudioSetFilterResponse {
+};
+
+inline void to_json(nlohmann::json& target, const AudioSetFilterResponse& value) {
+    (void)value;
+    target = nlohmann::json::object();
+}
+
+inline void from_json(const nlohmann::json& source, AudioSetFilterResponse& value) {
+    (void)source;
+    (void)value;
+}
+
+struct SceneGetTransitionRequest {
+};
+
+inline void to_json(nlohmann::json& target, const SceneGetTransitionRequest& value) {
+    (void)value;
+    target = nlohmann::json::object();
+}
+
+inline void from_json(const nlohmann::json& source, SceneGetTransitionRequest& value) {
+    (void)source;
+    (void)value;
+}
+
+struct SceneGetTransitionResponse {
+    std::string kind{};
+    std::int64_t durationMs{};
+};
+
+inline void to_json(nlohmann::json& target, const SceneGetTransitionResponse& value) {
+    target = nlohmann::json{
+        {"kind", value.kind},
+        {"durationMs", value.durationMs}
+    };
+}
+
+inline void from_json(const nlohmann::json& source, SceneGetTransitionResponse& value) {
+    source.at("kind").get_to(value.kind);
+    source.at("durationMs").get_to(value.durationMs);
+}
+
+struct SceneSetTransitionRequest {
+    std::string kind{};
+    std::int64_t durationMs{};
+};
+
+inline void to_json(nlohmann::json& target, const SceneSetTransitionRequest& value) {
+    target = nlohmann::json{
+        {"kind", value.kind},
+        {"durationMs", value.durationMs}
+    };
+}
+
+inline void from_json(const nlohmann::json& source, SceneSetTransitionRequest& value) {
+    source.at("kind").get_to(value.kind);
+    source.at("durationMs").get_to(value.durationMs);
+}
+
+struct SceneSetTransitionResponse {
+};
+
+inline void to_json(nlohmann::json& target, const SceneSetTransitionResponse& value) {
+    (void)value;
+    target = nlohmann::json::object();
+}
+
+inline void from_json(const nlohmann::json& source, SceneSetTransitionResponse& value) {
+    (void)source;
+    (void)value;
+}
+
 struct AudioSetSyncOffsetRequest {
     std::string name{};
     std::int64_t offsetMs{};
@@ -1990,6 +2143,10 @@ inline constexpr std::string_view PreviewStop = "Preview.Stop";
 inline constexpr std::string_view SourceGetLayout = "Source.GetLayout";
 inline constexpr std::string_view SourceSetGeometry = "Source.SetGeometry";
 inline constexpr std::string_view AudioSetMonitoring = "Audio.SetMonitoring";
+inline constexpr std::string_view AudioGetFilters = "Audio.GetFilters";
+inline constexpr std::string_view AudioSetFilter = "Audio.SetFilter";
+inline constexpr std::string_view SceneGetTransition = "Scene.GetTransition";
+inline constexpr std::string_view SceneSetTransition = "Scene.SetTransition";
 inline constexpr std::string_view AudioSetSyncOffset = "Audio.SetSyncOffset";
 inline constexpr std::string_view SourceSetOrder = "Source.SetOrder";
 inline constexpr std::string_view OutputConfigure = "Output.Configure";

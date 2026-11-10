@@ -4,6 +4,8 @@
 #include <array>
 #include <set>
 
+#include "StreamStudio/Audio/AudioFilterCatalog.hpp"
+
 namespace StreamStudio {
 
 namespace {
@@ -14,11 +16,11 @@ constexpr std::size_t MaximumScenes = 200;
 constexpr std::size_t MaximumSourcesPerScene = 500;
 constexpr std::size_t MaximumNameBytes = 256;
 
-constexpr std::array<std::string_view, 14> MutatingCommands = {
+constexpr std::array<std::string_view, 16> MutatingCommands = {
     "Scene.Create",       "Scene.Remove",        "Scene.Activate",   "Source.Add",
     "Source.Remove",      "Source.SetProperties", "Source.SetFlags",  "Source.SetGeometry",
     "Source.SetOrder",    "Audio.SetVolume",     "Audio.SetMuted",   "Audio.SetMonitoring", "Audio.SetDevice",
-    "Audio.SetSyncOffset"};
+    "Audio.SetSyncOffset", "Audio.SetFilter", "Scene.SetTransition"};
 
 bool ValidName(const nlohmann::json& value) {
     return value.is_string() && !value.get_ref<const std::string&>().empty() &&
@@ -119,16 +121,25 @@ nlohmann::json SceneCollectionService::Snapshot() const {
     }
     nlohmann::json devices = nlohmann::json::object();
     nlohmann::json offsets = nlohmann::json::object();
+    nlohmann::json filters = nlohmann::json::object();
     for (const auto& channel : gateway_.ListAudioChannels()) {
         devices[channel.name] = channel.deviceId;
         offsets[channel.name] = channel.syncOffsetMs;
+        if (const auto stored = gateway_.ListAudioFilters(channel.name)) {
+            for (const auto& filter : *stored) {
+                filters[channel.name][filter.kind] = {{"enabled", filter.enabled}, {"values", filter.values}};
+            }
+        }
     }
+    const Protocol::SceneGetTransitionResponse transition = gateway_.GetTransition();
     return {{"version", FormatVersion},
             {"activeScene", active},
             {"scenes", std::move(scenes)},
             {"audioSchema", AudioSchema},
             {"audioDevices", std::move(devices)},
             {"audioSyncOffsets", std::move(offsets)},
+            {"audioFilters", std::move(filters)},
+            {"transition", {{"kind", transition.kind}, {"durationMs", transition.durationMs}}},
             {"audioProfiles", profiles_.Export()}};
 }
 
@@ -236,6 +247,31 @@ Status SceneCollectionService::Apply(const nlohmann::json& document) {
             if (offset.is_number_integer() && offset.get<int>() >= 0 && offset.get<int>() <= 2000) {
                 static_cast<void>(gateway_.SetAudioSyncOffset(channel, offset.get<int>()));
             }
+        }
+    }
+    if (document.contains("audioFilters") && document["audioFilters"].is_object()) {
+        for (const auto& [channel, kinds] : document["audioFilters"].items()) {
+            if (!kinds.is_object()) {
+                continue;
+            }
+            for (const auto& [kind, state] : kinds.items()) {
+                const AudioFilterDefinition* definition = AudioFilterCatalog::Find(kind);
+                if (definition == nullptr || !state.is_object() || !state.value("enabled", nlohmann::json(false)).is_boolean()) {
+                    continue;
+                }
+                const auto values = AudioFilterCatalog::Normalize(*definition, state.value("values", nlohmann::json::object()));
+                if (values) {
+                    static_cast<void>(gateway_.SetAudioFilter(channel, kind, state.value("enabled", false), *values));
+                }
+            }
+        }
+    }
+    if (document.contains("transition") && document["transition"].is_object()) {
+        const auto& transition = document["transition"];
+        const std::string kind = transition.value("kind", std::string("cut"));
+        const int duration = transition.value("durationMs", 300);
+        if ((kind == "cut" || kind == "fade" || kind == "slide" || kind == "swipe") && duration >= 50 && duration <= 5000) {
+            static_cast<void>(gateway_.SetTransition(kind, duration));
         }
     }
     profiles_.Restore(document.value("audioProfiles", nlohmann::json::object()), active);

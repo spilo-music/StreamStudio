@@ -44,6 +44,12 @@ export interface AudioChannelInfo {
   syncOffsetMs: number
 }
 
+export interface AudioFilterInfo {
+  kind: string
+  enabled: boolean
+  values: JsonValue
+}
+
 export interface AudioDeviceInfo {
   id: string
   name: string
@@ -67,6 +73,9 @@ export interface StatsSnapshot {
   streamState: StreamState
   isRecording: boolean
   uptimeSeconds: number
+  laggedFrames: number
+  networkDroppedFrames: number
+  congestion: number
 }
 
 export interface PropertyOption {
@@ -341,6 +350,37 @@ export interface AudioSetMonitoringRequest {
 
 export type AudioSetMonitoringResponse = Record<string, never>
 
+export interface AudioGetFiltersRequest {
+  name: string
+}
+
+export interface AudioGetFiltersResponse {
+  filters: AudioFilterInfo[]
+}
+
+export interface AudioSetFilterRequest {
+  name: string
+  kind: string
+  enabled: boolean
+  values: JsonValue
+}
+
+export type AudioSetFilterResponse = Record<string, never>
+
+export type SceneGetTransitionRequest = Record<string, never>
+
+export interface SceneGetTransitionResponse {
+  kind: string
+  durationMs: number
+}
+
+export interface SceneSetTransitionRequest {
+  kind: string
+  durationMs: number
+}
+
+export type SceneSetTransitionResponse = Record<string, never>
+
 export interface AudioSetSyncOffsetRequest {
   name: string
   offsetMs: number
@@ -433,6 +473,10 @@ export interface CommandMap {
   'Source.GetLayout': { request: SourceGetLayoutRequest; response: SourceGetLayoutResponse }
   'Source.SetGeometry': { request: SourceSetGeometryRequest; response: SourceSetGeometryResponse }
   'Audio.SetMonitoring': { request: AudioSetMonitoringRequest; response: AudioSetMonitoringResponse }
+  'Audio.GetFilters': { request: AudioGetFiltersRequest; response: AudioGetFiltersResponse }
+  'Audio.SetFilter': { request: AudioSetFilterRequest; response: AudioSetFilterResponse }
+  'Scene.GetTransition': { request: SceneGetTransitionRequest; response: SceneGetTransitionResponse }
+  'Scene.SetTransition': { request: SceneSetTransitionRequest; response: SceneSetTransitionResponse }
   'Audio.SetSyncOffset': { request: AudioSetSyncOffsetRequest; response: AudioSetSyncOffsetResponse }
   'Source.SetOrder': { request: SourceSetOrderRequest; response: SourceSetOrderResponse }
   'Output.Configure': { request: OutputConfigureRequest; response: OutputConfigureResponse }

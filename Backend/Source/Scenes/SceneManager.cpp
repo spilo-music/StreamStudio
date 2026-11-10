@@ -57,4 +57,19 @@ std::vector<Protocol::SceneInfo> SceneManager::List() const {
     return gateway_.ListScenes();
 }
 
+
+Status SceneManager::SetTransition(const std::string& kind, int durationMs) {
+    if (kind != "cut" && kind != "fade" && kind != "slide" && kind != "swipe") {
+        return Fail(Protocol::ErrorCode::InvalidPayload, "unknown transition: " + kind);
+    }
+    if (durationMs < 50 || durationMs > 5000) {
+        return Fail(Protocol::ErrorCode::InvalidPayload, "the transition length must be between 50 and 5000 ms");
+    }
+    return gateway_.SetTransition(kind, durationMs);
+}
+
+Protocol::SceneGetTransitionResponse SceneManager::GetTransition() const {
+    return gateway_.GetTransition();
+}
+
 }
