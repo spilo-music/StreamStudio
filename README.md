@@ -203,7 +203,7 @@ Releasing a version:
 
 1. `bun Installer/Scripts/GenerateUpdateKey.ts` once (writes the private key outside the repository and the public key into the source). Back the private key up.
 2. Raise `version` in `Frontend/package.json` and run `bun run package`.
-3. `bun Installer/Scripts/Release.ts --notes "What changed"` (add `--installer-url https://...` for the download page). This writes `Installer/Release/Updates/` with `latest.json`, `latest.json.sig` and the changed part zips. Upload that folder to the update server.
+3. `bun Installer/Scripts/Release.ts --notes "What changed"` (add `--installer-url https://...` for the download page). This writes `Installer/Release/Updates/` with `latest.json`, `latest.json.sig` and the changed part zips. Upload that folder to the update server with `bun Installer/Scripts/Publish.ts` (scp over the key `~/.ssh/streamstudio_vps` to `/srv/streamstudio-updates`; the part zips go first, then the signature and manifest are swapped in with `mv`, and the script fetches the manifest back over https and checks its signature and file sizes). The server is an nginx site for `updates.strmstudio.hu` (Let's Encrypt via certbot, GET and HEAD only, request and connection limits per address).
 
 For testing, `STREAMSTUDIO_UPDATE_URL=http://127.0.0.1:<port>/` points the app at a local server (plain http is accepted only for localhost).
 
