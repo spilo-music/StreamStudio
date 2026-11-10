@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { InstallOptions, InstallProgress, UninstallOptions } from '@Common/InstallerContract'
 import {
   AppExecutable,
@@ -14,6 +14,8 @@ import {
 } from './InstallPaths'
 import type { Environment, FileSystemProbe } from './InstallPaths'
 import type { Registry } from './Registry'
+
+const UpdateFolder = 'StreamStudio-Updates'
 
 export interface ShortcutService {
   create(shortcutPath: string, target: string, description: string): void
@@ -183,6 +185,10 @@ export class InstallEngine {
         detail: 'Removing program files'
       })
     }
+    await rm(join(dirname(this.deps.appData), 'Local', UpdateFolder), {
+      recursive: true,
+      force: true
+    }).catch(() => undefined)
     if (options.removeUserData) {
       report({ phase: 'removing', fraction: 0.9, detail: 'Removing settings and accounts' })
       for (const folder of UserDataFolders) {

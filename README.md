@@ -184,6 +184,29 @@ How it works:
 - Silent mode for scripts and tests: `StreamStudio-Setup-<version>.exe --silent --dir=<folder> --no-desktop-shortcut --no-start-menu --no-launch --log=<file>`, and `StreamStudio.exe --uninstall --silent [--remove-data]`.
 - `bun Scripts/MakeIcon.ts` in `Installer/` regenerates the icon and splash from `Assets/*.svg`.
 
+## Automatic updates
+
+The installed app checks `https://updates.strmstudio.hu/latest.json` (Settings, General, Updates) about 45 seconds after start and then every six hours, and downloads only the parts that changed. A portable or development run never updates itself: it needs the `StreamStudio.install.json` marker next to the exe.
+
+Parts (`Installer/Scripts/Components.ts`): `app` (`resources/app.asar`, about 15 MB zipped), `backend` (`resources/Backend`, about 200 MB zipped) and `uninstaller`. A part is identified by a content hash, so a part that did not change between two versions is never downloaded again. The Electron runtime itself is not updated in place: if it changes, the manifest differs in `runtime` and the app offers the full installer instead.
+
+Trust model:
+
+- `latest.json` is signed with an Ed25519 key. The private key lives only on the release machine (`%USERPROFILE%\.streamstudio\update-signing.pem`, outside the repository); the public key is compiled into the app (`Main/Updates/UpdatePublicKey.ts`). A manifest with a bad signature is ignored.
+- Every part has a SHA-512 and a size in the signed manifest and is checked while downloading. Install paths in the manifest must stay under `resources/` and may not contain `..`.
+- The server only ever hosts files. It holds no key, so a compromised server cannot publish an update.
+- If the server is down the app keeps working and tries again later.
+
+Applying: the app downloads to `%LOCALAPPDATA%\StreamStudio-Updates`, verifies, and on "Restart and update" starts a hidden PowerShell script and quits. After the app and backend have exited the script moves each target to `*.old`, unpacks the new part, writes `resources/components.json` and relaunches the app. If anything fails it puts the old files back and the app reports it on the next start. The script uses the Windows `tar.exe`, or .NET zip extraction when the path has accented letters (`tar.exe` cannot open those).
+
+Releasing a version:
+
+1. `bun Installer/Scripts/GenerateUpdateKey.ts` once (writes the private key outside the repository and the public key into the source). Back the private key up.
+2. Raise `version` in `Frontend/package.json` and run `bun run package`.
+3. `bun Installer/Scripts/Release.ts --notes "What changed"` (add `--installer-url https://...` for the download page). This writes `Installer/Release/Updates/` with `latest.json`, `latest.json.sig` and the changed part zips. Upload that folder to the update server.
+
+For testing, `STREAMSTUDIO_UPDATE_URL=http://127.0.0.1:<port>/` points the app at a local server (plain http is accepted only for localhost).
+
 ## Xbox console as a source
 
 Settings, Xbox signs in with a Microsoft account (device code, same flow as Twitch), lists the consoles on the account and lets you add one with Add Source, Xbox Console. It is the same remote streaming that the Xbox app and xbox.com use, so no capture card is needed. The picture is limited to what that service sends (up to 1080p, already compressed).

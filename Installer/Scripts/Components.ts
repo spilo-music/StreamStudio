@@ -81,7 +81,7 @@ async function filesOf(source: string, spec: ComponentSpec): Promise<string[]> {
 async function runtimeFiles(source: string): Promise<string[]> {
   const found: string[] = []
   for (const entry of (await readdir(source)).sort()) {
-    if (entry !== 'resources') {
+    if (entry !== 'resources' && entry !== 'StreamStudio.exe') {
       await walk(source, join(source, entry), found)
     }
   }
