@@ -1,9 +1,10 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { app, ipcMain, safeStorage, shell } from 'electron'
+import { app, ipcMain, safeStorage } from 'electron'
 import type { IUserToken } from 'xal-node/dist/lib/tokens/usertoken.js'
 import { BridgeChannels } from '@Common/BridgeContract'
+import { AuthWindows } from '../Accounts/AuthWindow'
 import { isQuality, PlayerServer } from './PlayerServer'
 import { XboxApi } from './XboxApi'
 import { XboxAuth } from './XboxAuth'
@@ -44,6 +45,7 @@ class EncryptedTokenVault implements XboxTokenVault {
 export class XboxBridge {
   private readonly server: PlayerServer
   private service: XboxService | null = null
+  private readonly windows = new AuthWindows()
   private ready: Promise<XboxService> | null = null
 
   public constructor(private readonly notify: (channel: string, payload: unknown) => void) {
@@ -78,10 +80,16 @@ export class XboxBridge {
       auth,
       playerUrl: () => this.server.baseUrl(),
       onChange: () => {
-        this.notify(BridgeChannels.XboxChanged, service.status())
+        const status = service.status()
+        if (status.pending === null) {
+          this.windows.close('xbox')
+        }
+        this.notify(BridgeChannels.XboxChanged, status)
       },
       openUrl: (url) => {
-        void shell.openExternal(url)
+        this.windows.show('xbox', url, 'Connect Xbox', () => {
+          service.cancelLink()
+        })
       }
     })
     this.service = service

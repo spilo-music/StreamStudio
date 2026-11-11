@@ -24,7 +24,7 @@ export interface AccountServiceOptions {
   now?: () => number
   sleep?: (milliseconds: number) => Promise<void>
   onChange?: () => void
-  openUrl?: (url: string) => void
+  openUrl?: (url: string, provider: AccountProvider) => void
 }
 
 interface PendingState {
@@ -113,7 +113,7 @@ export class AccountService {
     this.pending.set(provider, state)
     this.changed()
     if (code.verificationUri.startsWith('https://')) {
-      this.options.openUrl?.(code.verificationUri)
+      this.options.openUrl?.(code.verificationUri, provider)
     }
     void this.waitForApproval(provider, client, code, state)
     return state.link

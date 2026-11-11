@@ -5,6 +5,7 @@ import { app, ipcMain, safeStorage, shell } from 'electron'
 import { BridgeChannels } from '@Common/BridgeContract'
 import { secureBaseUrl } from '../Updates/UpdateConfig'
 import { AccountService } from './AccountService'
+import { AuthWindows } from './AuthWindow'
 import { DefaultEndpoints } from './AccountTypes'
 import type { AccountProvider, SecretVault, StoredAccounts, StreamInfoInput } from './AccountTypes'
 import { loadOAuthConfig } from './OAuthConfig'
@@ -68,6 +69,7 @@ function isInfo(value: unknown): value is StreamInfoInput {
 
 export class AccountsBridge {
   private readonly service: AccountService
+  private readonly windows = new AuthWindows()
 
   public constructor(notify: (channel: string, payload: unknown) => void) {
     const candidates = [
@@ -91,9 +93,21 @@ export class AccountsBridge {
       vault: new EncryptedVault(join(app.getPath('userData'), VaultFile)),
       fetcher: (url, init) => fetch(url, init),
       onChange: () => {
-        notify(BridgeChannels.AccountsChanged, this.service.status())
+        const status = this.service.status()
+        for (const entry of status) {
+          if (entry.pending === null) {
+            this.windows.close(entry.provider)
+          }
+        }
+        notify(BridgeChannels.AccountsChanged, status)
       },
-      openUrl: (url) => {
+      openUrl: (url, provider) => {
+        if (provider === 'twitch') {
+          this.windows.show(provider, url, 'Connect Twitch', () => {
+            this.service.cancel(provider)
+          })
+          return
+        }
         void shell.openExternal(url)
       }
     })
