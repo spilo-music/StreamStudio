@@ -2,6 +2,7 @@ import type {
   AccountProvider,
   AccountStatus,
   CategoryMatch,
+  LiveStatus,
   PendingLink,
   StreamInfoInput,
   StreamPreparation
@@ -11,6 +12,7 @@ export type {
   AccountProvider,
   AccountStatus,
   CategoryMatch,
+  LiveStatus,
   PendingLink,
   StreamInfoInput,
   StreamPreparation

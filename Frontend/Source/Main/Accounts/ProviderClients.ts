@@ -1,6 +1,7 @@
 import { AccountError } from './AccountTypes'
 import type {
   CategoryMatch,
+  LiveStatus,
   Endpoints,
   ProviderConfig,
   StoredAccount,
@@ -70,6 +71,17 @@ function tokensFrom(body: Record<string, unknown>, previousRefresh = ''): TokenS
     refreshToken: text(body['refresh_token']) || previousRefresh,
     expiresIn: number(body['expires_in'], 3600)
   }
+}
+
+export class TemporaryAccountError extends AccountError {}
+
+function refreshFailure(status: number, platform: string): AccountError {
+  if (status === 400 || status === 401 || status === 403) {
+    return new AccountError(`The ${platform} sign-in expired, connect the account again`)
+  }
+  return new TemporaryAccountError(
+    `${platform} could not renew the sign-in right now (${String(status)}), try again in a moment`
+  )
 }
 
 const BoxArtHost = 'static-cdn.jtvnw.net'
@@ -158,13 +170,28 @@ export class TwitchClient {
     )
     const body = await readJson(response)
     if (!response.ok) {
-      throw new AccountError('The Twitch sign-in expired, connect the account again')
+      throw refreshFailure(response.status, 'Twitch')
     }
     return tokensFrom(body, refreshToken)
   }
 
   private headers(token: string): Record<string, string> {
     return { Authorization: `Bearer ${token}`, 'Client-Id': this.config.clientId }
+  }
+
+  public async liveStatus(account: StoredAccount, token: string): Promise<LiveStatus> {
+    const response = await this.fetcher(
+      `${this.endpoints.twitchApi}/streams?user_id=${encodeURIComponent(account.userId)}`,
+      { headers: this.headers(token) }
+    )
+    const body = await readJson(response)
+    if (!response.ok || !Array.isArray(body['data'])) {
+      throw new AccountError('Could not ask Twitch whether the channel is live')
+    }
+    const first = body['data'][0] as Record<string, unknown> | undefined
+    return first === undefined
+      ? { live: false, detail: '' }
+      : { live: true, detail: text(first['title']) }
   }
 
   public async identity(token: string): Promise<{ id: string; name: string }> {
@@ -325,7 +352,7 @@ export class YouTubeClient {
     const response = await this.tokenRequest('refresh', refreshToken)
     const body = await readJson(response)
     if (!response.ok) {
-      throw new AccountError('The Google sign-in expired, connect the account again')
+      throw refreshFailure(response.status, 'Google')
     }
     return tokensFrom(body, refreshToken)
   }
@@ -367,6 +394,30 @@ export class YouTubeClient {
       throw new AccountError(`YouTube: ${text(error['message']) || String(response.status)}`)
     }
     return body
+  }
+
+  public async liveStatus(token: string): Promise<LiveStatus> {
+    const broadcasts = await this.call(
+      token,
+      '/liveBroadcasts?part=snippet&broadcastStatus=active&maxResults=5'
+    )
+    const active = Array.isArray(broadcasts['items'])
+      ? (broadcasts['items'] as Array<Record<string, unknown>>)
+      : []
+    if (active.length > 0) {
+      const snippet = (active[0]?.['snippet'] ?? {}) as Record<string, unknown>
+      return { live: true, detail: text(snippet['title']) }
+    }
+    const streams = await this.call(token, '/liveStreams?part=status&mine=true&maxResults=25')
+    const receiving = Array.isArray(streams['items'])
+      ? (streams['items'] as Array<Record<string, unknown>>).some(
+          (item) =>
+            text(((item['status'] ?? {}) as Record<string, unknown>)['streamStatus']) === 'active'
+        )
+      : false
+    return receiving
+      ? { live: true, detail: 'Video is already arriving on your stream key' }
+      : { live: false, detail: '' }
   }
 
   public async prepare(token: string, info: StreamInfoInput): Promise<StreamPreparation> {

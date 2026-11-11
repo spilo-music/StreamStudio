@@ -216,6 +216,84 @@ describe('AccountService', () => {
     expect(service.status().find((item) => item.provider === 'twitch')?.linked).toBe(false)
   })
 
+  test('keeps the account when the token cannot be renewed because of a network or server problem', async () => {
+    const account = {
+      accessToken: 'old',
+      refreshToken: 'rt',
+      expiresAt: 0,
+      userId: '42',
+      displayName: 'S'
+    }
+    for (const failing of [
+      () => json({ message: 'down' }, 503),
+      () => Promise.reject(new Error('offline'))
+    ]) {
+      const vault = new MemoryVault({ twitch: account })
+      const { service } = build((call) => {
+        const result = failing()
+        return call.url.includes('oauth2/token') ? (result as Response) : json({}, 204)
+      }, vault)
+      await service.load()
+      const failure = await service.liveStatus('twitch').then(
+        () => null,
+        (error: unknown) => error
+      )
+      expect(failure).toBeInstanceOf(Error)
+      expect(service.status().find((entry) => entry.provider === 'twitch')?.linked).toBe(true)
+    }
+  })
+
+  test('asks Twitch whether the channel is live', async () => {
+    const vault = new MemoryVault({
+      twitch: {
+        accessToken: 'tok',
+        refreshToken: 'rt',
+        expiresAt: 9_999_999_999,
+        userId: '42',
+        displayName: 'S'
+      }
+    })
+    let live = true
+    const { service, calls } = build(
+      () => json({ data: live ? [{ title: 'Late show' }] : [] }),
+      vault
+    )
+    await service.load()
+    expect(await service.liveStatus('twitch')).toEqual({ live: true, detail: 'Late show' })
+    live = false
+    expect(await service.liveStatus('twitch')).toEqual({ live: false, detail: '' })
+    expect(calls[0]?.url).toContain('/streams?user_id=42')
+  })
+
+  test('asks YouTube about active broadcasts and about video arriving on the stream key', async () => {
+    const vault = new MemoryVault({
+      youtube: {
+        accessToken: 'tok',
+        refreshToken: 'rt',
+        expiresAt: 9_999_999_999,
+        userId: 'UC1',
+        displayName: 'Y'
+      }
+    })
+    let scenario: 'broadcast' | 'stream' | 'free' = 'broadcast'
+    const { service } = build((call) => {
+      if (call.url.includes('/liveBroadcasts')) {
+        return json({ items: scenario === 'broadcast' ? [{ snippet: { title: 'Weekly' } }] : [] })
+      }
+      return json({
+        items: [{ status: { streamStatus: scenario === 'stream' ? 'active' : 'inactive' } }]
+      })
+    }, vault)
+    await service.load()
+    expect(await service.liveStatus('youtube')).toEqual({ live: true, detail: 'Weekly' })
+    scenario = 'stream'
+    const receiving = await service.liveStatus('youtube')
+    expect(receiving.live).toBe(true)
+    expect(receiving.detail).toContain('stream key')
+    scenario = 'free'
+    expect(await service.liveStatus('youtube')).toEqual({ live: false, detail: '' })
+  })
+
   test('prepare fails when the account is not connected', async () => {
     const { service } = build(() => json({}), new MemoryVault())
     await service.load()

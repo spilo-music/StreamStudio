@@ -1,5 +1,10 @@
 import { defineStore } from 'pinia'
-import type { AccountProvider, AccountStatus, CategoryMatch } from '@Common/AccountContract'
+import type {
+  AccountProvider,
+  AccountStatus,
+  CategoryMatch,
+  LiveStatus
+} from '@Common/AccountContract'
 import type { DestinationKind } from '@Renderer/Models/SettingsModel'
 import type { Unsubscribe } from '@Renderer/Services/IIpcClient'
 import { useUiStore } from './UiStore'
@@ -86,6 +91,17 @@ export const useAccountsStore = defineStore('accounts', {
         return found
       } catch {
         return []
+      }
+    },
+    async checkLive(kind: DestinationKind): Promise<LiveStatus | null> {
+      const provider = providerOf(kind)
+      if (provider === null) {
+        return null
+      }
+      try {
+        return await this.services.desktop.checkLive(provider)
+      } catch {
+        return null
       }
     },
     async unlink(kind: DestinationKind): Promise<void> {

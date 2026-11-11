@@ -23,6 +23,11 @@ export interface StreamInfoInput {
   privacy: 'public' | 'unlisted' | 'private'
 }
 
+export interface LiveStatus {
+  live: boolean
+  detail: string
+}
+
 export interface StreamPreparation {
   url: string
   key: string

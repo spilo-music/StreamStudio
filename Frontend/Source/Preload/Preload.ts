@@ -6,6 +6,7 @@ import type {
   AccountProvider,
   AccountStatus,
   CategoryMatch,
+  LiveStatus,
   PendingLink,
   StreamInfoInput,
   StreamPreparation
@@ -119,6 +120,10 @@ class ElectronDesktopBridge implements DesktopBridge {
       provider,
       info
     ) as Promise<StreamPreparation>
+  }
+
+  public checkLive(provider: AccountProvider): Promise<LiveStatus> {
+    return ipcRenderer.invoke(BridgeChannels.AccountsLive, provider) as Promise<LiveStatus>
   }
 
   public searchCategories(query: string): Promise<CategoryMatch[]> {
@@ -272,6 +277,7 @@ contextBridge.exposeInMainWorld('desktop', {
   prepareStream: (provider: AccountProvider, info: StreamInfoInput) =>
     bridge.prepareStream(provider, info),
   searchCategories: (query: string) => bridge.searchCategories(query),
+  checkLive: (provider: AccountProvider) => bridge.checkLive(provider),
   onAccountsChanged: (listener: (accounts: AccountStatus[]) => void) =>
     bridge.onAccountsChanged(listener),
   getHardware: () => bridge.getHardware(),

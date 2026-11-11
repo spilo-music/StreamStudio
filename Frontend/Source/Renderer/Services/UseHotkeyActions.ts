@@ -26,7 +26,7 @@ export function useHotkeyActions(): { run: (action: HotkeyAction) => void } {
   function run(action: HotkeyAction): void {
     switch (action) {
       case 'StartStreaming':
-        void output.startStream()
+        void output.startFromHotkey()
         break
       case 'StopStreaming':
         void output.stopStream()

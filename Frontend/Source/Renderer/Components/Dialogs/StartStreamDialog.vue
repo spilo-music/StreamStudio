@@ -7,11 +7,14 @@ import Password from 'primevue/password'
 import Select from 'primevue/select'
 import Textarea from 'primevue/textarea'
 import ToggleSwitch from 'primevue/toggleswitch'
+import { AlertTriangle, XCircle } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import type { CategoryMatch } from '@Common/AccountContract'
 import DestinationBadge from '@Renderer/Components/Common/DestinationBadge.vue'
 import type { AppSettings, DestinationConfig } from '@Renderer/Models/SettingsModel'
 import { infoFields, validateDestination } from '@Renderer/Services/Destinations'
+import { blocking } from '@Renderer/Services/Preflight'
+import type { PreflightIssue } from '@Renderer/Services/Preflight'
 import { useAccountsStore } from '@Renderer/Stores/AccountsStore'
 import { useOutputStore } from '@Renderer/Stores/OutputStore'
 import { useSettingsStore } from '@Renderer/Stores/SettingsStore'
@@ -24,6 +27,8 @@ const accounts = useAccountsStore()
 const suggestions = ref<CategoryMatch[]>([])
 let searchToken = 0
 const draft = ref<AppSettings>(settings.snapshot())
+const stage = ref<'form' | 'checking' | 'review'>('form')
+const issues = ref<PreflightIssue[]>([])
 
 const privacyOptions = [
   { label: 'Public', value: 'public' },
@@ -73,11 +78,23 @@ function typed(destination: DestinationConfig, value: string): void {
   destination.info.categoryId = ''
 }
 
+const hasErrors = computed(() => blocking(issues.value))
+
 async function start(): Promise<void> {
-  if (!canStart.value) {
+  if (!canStart.value || stage.value === 'checking') {
     return
   }
   settings.replace(draft.value)
+  stage.value = 'checking'
+  issues.value = await output.preflight()
+  if (issues.value.length === 0) {
+    await goLive()
+    return
+  }
+  stage.value = 'review'
+}
+
+async function goLive(): Promise<void> {
   ui.closeDialog()
   await output.startStream()
 }
@@ -92,7 +109,38 @@ async function start(): Promise<void> {
     :style="{ width: '36rem', maxWidth: '94vw' }"
     @update:visible="ui.closeDialog()"
   >
-    <div v-if="destinations.length === 0" class="py-4 text-center text-content-muted">
+    <div v-if="stage === 'review'" class="flex flex-col gap-3">
+      <p class="text-content-secondary">
+        {{
+          hasErrors
+            ? 'Fix these before going live:'
+            : 'Check these first. You can still go live if you are sure:'
+        }}
+      </p>
+      <ul class="flex max-h-[50vh] flex-col gap-2 overflow-y-auto pr-1">
+        <li
+          v-for="issue in issues"
+          :key="issue.id"
+          class="flex gap-3 rounded-md bg-surface-raised p-3"
+        >
+          <XCircle
+            v-if="issue.severity === 'error'"
+            :size="18"
+            class="mt-0.5 shrink-0 text-status-live"
+          />
+          <AlertTriangle v-else :size="18" class="mt-0.5 shrink-0 text-status-warning" />
+          <div>
+            <p class="font-medium">{{ issue.title }}</p>
+            <p class="mt-0.5 text-2xs text-content-muted">{{ issue.detail }}</p>
+          </div>
+        </li>
+      </ul>
+      <div class="mt-1 flex justify-end gap-2">
+        <Button text severity="secondary" label="Back" @click="stage = 'form'" />
+        <Button v-if="!hasErrors" severity="danger" label="Go Live anyway" @click="goLive" />
+      </div>
+    </div>
+    <div v-else-if="destinations.length === 0" class="py-4 text-center text-content-muted">
       No destinations yet. Add Twitch, YouTube or a custom server in Settings, Streaming.
     </div>
     <div v-else class="flex max-h-[60vh] flex-col gap-2 overflow-y-auto pr-1">
@@ -200,13 +248,20 @@ async function start(): Promise<void> {
         </div>
       </section>
     </div>
-    <p v-if="destinations.length > 0" class="mt-3 text-2xs text-content-muted">
+    <p
+      v-if="stage !== 'review' && destinations.length > 0"
+      class="mt-3 text-2xs text-content-muted"
+    >
       Titles and categories are remembered for next time. Connected accounts get the title and
       category pushed automatically and need no stream key.
     </p>
-    <div class="mt-4 flex justify-end gap-2">
+    <div v-if="stage !== 'review'" class="mt-4 flex justify-end gap-2">
       <Button text severity="secondary" label="Cancel" @click="ui.closeDialog()" />
-      <Button :label="`Go Live (${String(enabled.length)})`" :disabled="!canStart" @click="start" />
+      <Button
+        :label="stage === 'checking' ? 'Checking...' : `Go Live (${String(enabled.length)})`"
+        :disabled="!canStart || stage === 'checking'"
+        @click="start"
+      />
     </div>
   </Dialog>
 </template>

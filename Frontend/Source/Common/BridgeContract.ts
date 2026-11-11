@@ -2,6 +2,7 @@ import type {
   AccountProvider,
   AccountStatus,
   CategoryMatch,
+  LiveStatus,
   PendingLink,
   StreamInfoInput,
   StreamPreparation
@@ -53,6 +54,7 @@ export interface DesktopBridge {
   unlinkAccount(provider: AccountProvider): Promise<void>
   prepareStream(provider: AccountProvider, info: StreamInfoInput): Promise<StreamPreparation>
   searchCategories(query: string): Promise<CategoryMatch[]>
+  checkLive(provider: AccountProvider): Promise<LiveStatus>
   onAccountsChanged(listener: (accounts: AccountStatus[]) => void): Unsubscribe
   getHardware(): Promise<HardwareInfo>
   measureNetwork(): Promise<NetworkResult>
@@ -89,6 +91,7 @@ export const BridgeChannels = {
   AccountsUnlink: 'accounts:unlink',
   AccountsPrepare: 'accounts:prepare',
   AccountsSearch: 'accounts:search',
+  AccountsLive: 'accounts:live',
   AccountsOpenConfig: 'accounts:openConfig',
   AccountsChanged: 'accounts:changed',
   SystemHardware: 'system:hardware',

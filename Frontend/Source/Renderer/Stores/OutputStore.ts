@@ -14,7 +14,11 @@ import {
   buildVideoConfigure
 } from '@Renderer/Services/OutputPayloads'
 import { providerOf, useAccountsStore } from './AccountsStore'
+import { blocking, liveIssue, localChecks } from '@Renderer/Services/Preflight'
+import type { PreflightIssue } from '@Renderer/Services/Preflight'
+import { useAudioStore } from './AudioStore'
 import { useConnectionStore } from './ConnectionStore'
+import { useSourceStore } from './SourceStore'
 import { useSettingsStore } from './SettingsStore'
 import { useUiStore } from './UiStore'
 
@@ -85,7 +89,51 @@ export const useOutputStore = defineStore('output', {
     resetApplied(): void {
       this.appliedVideo = ''
     },
+    async preflight(): Promise<PreflightIssue[]> {
+      const settings = useSettingsStore().current
+      const accounts = useAccountsStore()
+      const active = enabledDestinations(settings)
+      const muted = (name: string): boolean | null =>
+        useAudioStore().channels.find((channel) => channel.name === name)?.muted ?? null
+      const issues = localChecks({
+        engineConnected: useConnectionStore().isOnline,
+        networkOnline: navigator.onLine,
+        streaming: this.isStreaming,
+        destinations: active,
+        isLinked: (kind) => accounts.isLinked(kind),
+        visibleSources: useSourceStore().entries.filter((entry) => entry.visible).length,
+        microphoneMuted: muted('Microphone'),
+        desktopMuted: muted('Desktop Audio'),
+        bitrateKbps: settings.stream.bitrateKbps
+      })
+      if (blocking(issues)) {
+        return issues
+      }
+      const live = await Promise.all(
+        active
+          .filter((destination) => accounts.isLinked(destination.kind))
+          .map(async (destination) => {
+            const status = await accounts.checkLive(destination.kind)
+            return status === null ? null : liveIssue(destination, status)
+          })
+      )
+      return [...issues, ...live.filter((issue): issue is PreflightIssue => issue !== null)]
+    },
+    async startFromHotkey(): Promise<void> {
+      if (this.isStreaming || this.streamBusy) {
+        return
+      }
+      const issues = await this.preflight()
+      if (issues.length === 0) {
+        await this.startStream()
+      } else {
+        useUiStore().openDialog('StartStream')
+      }
+    },
     async startStream(): Promise<void> {
+      if (this.isStreaming) {
+        return
+      }
       if (!(await this.applySettings())) {
         return
       }

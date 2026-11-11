@@ -142,6 +142,12 @@ export class AccountsBridge {
       }
       return ready.then(() => this.service.prepare(provider, info))
     })
+    ipcMain.handle(BridgeChannels.AccountsLive, (_event, provider: unknown) => {
+      if (!isProvider(provider)) {
+        throw new Error('Unknown platform')
+      }
+      return ready.then(() => this.service.liveStatus(provider))
+    })
     ipcMain.handle(BridgeChannels.AccountsSearch, (_event, query: unknown) =>
       typeof query === 'string' ? this.service.searchCategories(query) : []
     )

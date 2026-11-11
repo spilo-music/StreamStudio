@@ -4,6 +4,7 @@ import type {
   AccountStatus,
   CategoryMatch,
   Endpoints,
+  LiveStatus,
   OAuthConfig,
   PendingLink,
   SecretVault,
@@ -12,7 +13,7 @@ import type {
   StreamInfoInput,
   StreamPreparation
 } from './AccountTypes'
-import { TwitchClient, YouTubeClient } from './ProviderClients'
+import { TemporaryAccountError, TwitchClient, YouTubeClient } from './ProviderClients'
 import type { DeviceCode, Fetcher, PollOutcome, TokenSet } from './ProviderClients'
 
 export interface AccountServiceOptions {
@@ -224,7 +225,9 @@ export class AccountService {
       this.persist()
       return renewed
     } catch (error) {
-      this.unlink(provider)
+      if (error instanceof AccountError && !(error instanceof TemporaryAccountError)) {
+        this.unlink(provider)
+      }
       throw error
     }
   }
@@ -239,6 +242,17 @@ export class AccountService {
     }
     if (this.youtube !== null) {
       return this.youtube.prepare(account.accessToken, info)
+    }
+    throw new AccountError('This platform is not configured')
+  }
+
+  public async liveStatus(provider: AccountProvider): Promise<LiveStatus> {
+    const account = await this.freshAccount(provider)
+    if (provider === 'twitch' && this.twitch !== null) {
+      return this.twitch.liveStatus(account, account.accessToken)
+    }
+    if (this.youtube !== null) {
+      return this.youtube.liveStatus(account.accessToken)
     }
     throw new AccountError('This platform is not configured')
   }
