@@ -7,7 +7,7 @@ export type DialogKind =
   | 'ConfirmStopStream'
   | 'SourceProperties'
   | 'StartStream'
-  | 'AudioFilters'
+  | 'AudioChannel'
 
 export type NoticeTone = 'info' | 'error'
 
@@ -19,7 +19,7 @@ export interface Notice {
 interface UiStoreState {
   dialog: DialogKind | null
   propertiesSource: string | null
-  filtersChannel: string | null
+  audioChannel: string | null
   notice: Notice | null
   noticeTimer: ReturnType<typeof setTimeout> | null
 }
@@ -28,7 +28,7 @@ export const useUiStore = defineStore('ui', {
   state: (): UiStoreState => ({
     dialog: null,
     propertiesSource: null,
-    filtersChannel: null,
+    audioChannel: null,
     notice: null,
     noticeTimer: null
   }),
@@ -40,9 +40,9 @@ export const useUiStore = defineStore('ui', {
       this.propertiesSource = sourceName
       this.dialog = 'SourceProperties'
     },
-    openAudioFilters(channelName: string): void {
-      this.filtersChannel = channelName
-      this.dialog = 'AudioFilters'
+    openAudioChannel(channelName: string): void {
+      this.audioChannel = channelName
+      this.dialog = 'AudioChannel'
     },
     closeDialog(): void {
       this.dialog = null

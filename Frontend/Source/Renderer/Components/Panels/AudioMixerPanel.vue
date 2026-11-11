@@ -8,7 +8,7 @@ import { useUiStore } from '@Renderer/Stores/UiStore'
 
 const audioStore = useAudioStore()
 const ui = useUiStore()
-const { channels, devices, levels } = storeToRefs(audioStore)
+const { channels, levels } = storeToRefs(audioStore)
 </script>
 
 <template>
@@ -22,15 +22,11 @@ const { channels, devices, levels } = storeToRefs(audioStore)
         :key="channel.name"
         :channel="channel"
         :level="levels[channel.name]"
-        :devices="devices.filter((device) => device.kind === channel.kind)"
-        :filters-active="audioStore.filtersActive(channel.name)"
+        :tuned="audioStore.filtersActive(channel.name) || channel.syncOffsetMs > 0"
         @volume="(volume) => audioStore.setVolume(channel.name, volume)"
         @toggle-mute="audioStore.toggleMuted(channel.name)"
         @toggle-monitoring="audioStore.toggleMonitoring(channel.name)"
-        @open-filters="ui.openAudioFilters(channel.name)"
-        @sync-offset="(offsetMs) => audioStore.setSyncOffset(channel.name, offsetMs)"
-        @device="(deviceId) => audioStore.setDevice(channel.name, deviceId)"
-        @devices-requested="audioStore.loadDevices()"
+        @open-settings="ui.openAudioChannel(channel.name)"
       />
     </div>
     <p v-else class="p-4 text-center text-content-muted">No audio sources</p>

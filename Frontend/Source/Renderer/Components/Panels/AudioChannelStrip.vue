@@ -1,28 +1,22 @@
 <script setup lang="ts">
-import { Headphones, Volume2, VolumeX, WandSparkles } from 'lucide-vue-next'
+import { Headphones, Settings, Volume2, VolumeX } from 'lucide-vue-next'
 import Button from 'primevue/button'
-import InputNumber from 'primevue/inputnumber'
-import Select from 'primevue/select'
 import Slider from 'primevue/slider'
 import { computed } from 'vue'
-import type { AudioChannelInfo, AudioDeviceInfo, AudioLevel } from '@Protocol/ProtocolTypes'
+import type { AudioChannelInfo, AudioLevel } from '@Protocol/ProtocolTypes'
 import AudioLevelMeter from '@Renderer/Components/Panels/AudioLevelMeter.vue'
 
 const props = defineProps<{
   channel: AudioChannelInfo
   level: AudioLevel | undefined
-  devices: AudioDeviceInfo[]
-  filtersActive: boolean
+  tuned: boolean
 }>()
 
 const emit = defineEmits<{
   volume: [volume: number]
   toggleMute: []
   toggleMonitoring: []
-  device: [deviceId: string]
-  syncOffset: [offsetMs: number]
-  openFilters: []
-  devicesRequested: []
+  openSettings: []
 }>()
 
 const SilenceDb = -100
@@ -55,15 +49,7 @@ const readoutTone = computed(() => {
   return 'text-content-primary'
 })
 
-function handleShow(): void {
-  emit('devicesRequested')
-}
-
 const percent = computed(() => Math.round(props.channel.volume * 100))
-
-function handleOffset(value: number | null): void {
-  emit('syncOffset', Math.min(2000, Math.max(0, Math.round(value ?? 0))))
-}
 
 function handleChange(value: number | number[]): void {
   emit('volume', (Array.isArray(value) ? (value[0] ?? 0) : value) / 100)
@@ -79,20 +65,6 @@ function handleChange(value: number | number[]): void {
       <span class="truncate text-[12px] font-medium">{{ props.channel.name }}</span>
       <span class="font-mono text-2xs tabular-nums" :class="readoutTone">{{ readout }} dB</span>
     </div>
-    <Select
-      v-if="props.channel.deviceId !== ''"
-      class="mixer-select mb-1.5"
-      size="small"
-      fluid
-      option-label="name"
-      option-value="id"
-      :model-value="props.channel.deviceId"
-      :options="props.devices"
-      :aria-label="`${props.channel.name} device`"
-      :overlay-style="{ maxWidth: '24rem' }"
-      @update:model-value="(value: string) => emit('device', value)"
-      @show="handleShow"
-    />
     <AudioLevelMeter :peak-db="peakDb" :rms-db="rmsDb" />
     <div class="mt-0.5 flex items-center gap-1.5">
       <Button
@@ -124,12 +96,12 @@ function handleChange(value: number | number[]): void {
         text
         size="small"
         severity="secondary"
-        :class="props.filtersActive ? '!text-primary' : ''"
-        aria-label="Voice filters"
-        title="Voice filters"
-        @click="emit('openFilters')"
+        :class="props.tuned ? '!text-primary' : ''"
+        :aria-label="`Settings for ${props.channel.name}`"
+        :title="props.tuned ? 'Audio settings (filters or delay are on)' : 'Audio settings'"
+        @click="emit('openSettings')"
       >
-        <WandSparkles :size="14" />
+        <Settings :size="14" />
       </Button>
       <Slider
         class="flex-1"
@@ -142,24 +114,6 @@ function handleChange(value: number | number[]): void {
       <span class="w-12 text-right font-mono text-[10px] tabular-nums text-content-muted">{{
         gainLabel
       }}</span>
-    </div>
-    <div class="mt-1 flex items-center gap-1.5">
-      <span
-        class="text-[10px] text-content-muted"
-        title="Delays this sound so it lines up with the picture"
-        >Delay</span
-      >
-      <InputNumber
-        class="mixer-offset"
-        size="small"
-        suffix=" ms"
-        :model-value="props.channel.syncOffsetMs"
-        :min="0"
-        :max="2000"
-        :step="10"
-        :aria-label="`${props.channel.name} sync delay`"
-        @update:model-value="handleOffset"
-      />
     </div>
   </div>
 </template>
