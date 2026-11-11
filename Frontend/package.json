@@ -6,7 +6,7 @@
   "main": "Dist/Main/Main.js",
   "scripts": {
     "build:main": "bun build Source/Main/Main.ts --outdir Dist/Main --target node --format esm --external electron",
-    "build:preload": "bun build Source/Preload/Preload.ts --outfile Dist/Preload/Preload.cjs --target node --format cjs --external electron",
+    "build:preload": "bun build Source/Preload/Preload.ts --outfile Dist/Preload/Preload.cjs --target node --format cjs --external electron && bun build Source/Preload/AuthPreload.ts --outfile Dist/Preload/AuthPreload.cjs --target node --format cjs --external electron",
     "build:renderer": "bunx --bun vite build",
     "build:xbox": "bun build Source/XboxPlayer/Player.ts --outfile Dist/XboxPlayer/Player.js --target browser && bun Scripts/CopyXboxPlayer.ts",
     "build": "bun run build:main && bun run build:preload && bun run build:xbox && bun run build:renderer",

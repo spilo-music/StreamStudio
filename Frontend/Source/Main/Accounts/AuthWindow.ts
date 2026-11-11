@@ -1,4 +1,5 @@
-import { BrowserWindow, session } from 'electron'
+import { join } from 'node:path'
+import { app, BrowserWindow, session } from 'electron'
 import type { BrowserWindowConstructorOptions } from 'electron'
 
 interface OpenAuthWindow {
@@ -30,6 +31,10 @@ export class AuthWindows {
       decide(false)
     })
     authSession.setPermissionCheckHandler(() => false)
+    authSession.registerPreloadScript({
+      type: 'frame',
+      filePath: join(app.getAppPath(), 'Dist', 'Preload', 'AuthPreload.cjs')
+    })
     const parent = BrowserWindow.getFocusedWindow() ?? undefined
     const windowOptions: BrowserWindowConstructorOptions = {
       width: 520,
