@@ -7,10 +7,28 @@ interface OpenAuthWindow {
   closing: boolean
 }
 
+const ActivateScript = `(() => {
+  const started = Date.now()
+  const timer = setInterval(() => {
+    if (Date.now() - started > 15000) { clearInterval(timer); return }
+    const field = document.querySelector('input[type="text"], input:not([type])')
+    if (!field || !field.value) { return }
+    const buttons = Array.from(document.querySelectorAll('button'))
+    const button = buttons.find((item) => /activ|aktiv/i.test(item.textContent || '') && !item.disabled)
+    if (button) { clearInterval(timer); button.click() }
+  }, 300)
+})()`
+
 export class AuthWindows {
   private readonly open = new Map<string, OpenAuthWindow>()
 
-  public show(key: string, url: string, title: string, dismissed: () => void): void {
+  public show(
+    key: string,
+    url: string,
+    title: string,
+    dismissed: () => void,
+    autoActivate = false
+  ): void {
     this.close(key)
     if (!url.startsWith('https://')) {
       return
@@ -63,6 +81,13 @@ export class AuthWindows {
         event.preventDefault()
       }
     })
+    if (autoActivate) {
+      window.webContents.on('did-finish-load', () => {
+        if (window.webContents.getURL().includes('/activate')) {
+          void window.webContents.executeJavaScript(ActivateScript).catch(() => undefined)
+        }
+      })
+    }
     window.on('page-title-updated', (event) => {
       event.preventDefault()
     })

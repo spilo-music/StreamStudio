@@ -103,9 +103,15 @@ export class AccountsBridge {
       },
       openUrl: (url, provider) => {
         if (provider === 'twitch') {
-          this.windows.show(provider, url, 'Connect Twitch', () => {
-            this.service.cancel(provider)
-          })
+          this.windows.show(
+            provider,
+            url,
+            'Connect Twitch',
+            () => {
+              this.service.cancel(provider)
+            },
+            true
+          )
           return
         }
         void shell.openExternal(url)
