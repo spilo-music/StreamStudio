@@ -14,6 +14,7 @@ export interface SupervisorOptions {
   parentProcessId: number
   startupTimeoutMs: number
   healthIntervalMs: number
+  startupPollMs: number
   healthTimeoutMs: number
   healthFailureLimit: number
   shutdownGraceMs: number
@@ -154,7 +155,7 @@ export class BackendSupervisor {
       if (await this.client.ping(this.options.endpointUrl, this.options.healthTimeoutMs)) {
         return true
       }
-      await this.delay(this.options.healthIntervalMs)
+      await this.delay(this.options.startupPollMs)
     }
     return false
   }

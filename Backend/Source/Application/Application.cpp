@@ -1,6 +1,8 @@
 #include "StreamStudio/Application/Application.hpp"
 
+#include <chrono>
 #include <memory>
+#include <string>
 
 #include "StreamStudio/Audio/AudioMixerService.hpp"
 #include "StreamStudio/Audio/SceneAudioProfiles.hpp"
@@ -55,6 +57,12 @@ void Application::RequestShutdown() {
 }
 
 int Application::Run() {
+    const auto begun = std::chrono::steady_clock::now();
+    const auto mark = [this, begun](const char* step) {
+        const auto elapsed =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - begun).count();
+        logger_.Info("Startup", std::string(step) + " at " + std::to_string(elapsed) + " ms");
+    };
     ConsoleInterruptHandler interruptHandler(shutdownSignal_);
     ParentProcessWatcher parentWatcher(configuration_.parentProcessId, [this] {
         logger_.Warning("Application", "parent process exited; shutting down");
@@ -64,6 +72,7 @@ int Application::Run() {
     CommandDispatcher dispatcher;
     IpcServer server(configuration_.port, configuration_.authToken, dispatcher, logger_);
     EventPublisher events(server);
+    mark("servers created");
 
     ObsGatewayFactory gatewayFactory(logger_);
     auto context = ObsContext::Create(gatewayFactory.Create(configuration_.obs), configuration_.obs);
@@ -72,11 +81,14 @@ int Application::Run() {
         return 3;
     }
     IObsGateway& gateway = (*context)->Gateway();
+    mark("obs ready");
 
     SceneAudioProfiles audioProfiles(gateway);
     SceneManager scenes(gateway, events, &audioProfiles);
     WindowsAudioDeviceEnumerator audioDevices;
+    mark("audio devices");
     WindowsSourceChoiceProvider sourceChoices;
+    mark("source choices");
     SourcePropertyService sourceProperties(gateway, sourceChoices, audioDevices);
     SourceManager sources(gateway, sourceProperties);
     AudioMixerService audio(gateway, audioDevices, &audioProfiles);
@@ -89,13 +101,16 @@ int Application::Run() {
                                                                 "Default.sscollection");
         collections = std::make_unique<SceneCollectionService>(gateway, audioProfiles, *collectionStorage, logger_);
         static_cast<void>(collections->Restore());
+        mark("collection restored");
         dispatcher.SetObserver([&collections](std::string_view command) { collections->Observe(command); });
     }
     OutputSettingsService outputSettings(gateway, stream);
     FrameServer frameServer(configuration_.framePort, configuration_.authToken, logger_);
     FrameBroadcaster frames(frameServer);
     FrameStreamPreviewService preview(gateway, frames, logger_, configuration_.parentProcessId);
+    mark("preview service");
     WindowsSystemStatsSampler sampler;
+    mark("stats sampler");
     StatsCollector collector(gateway, stream, recording, sampler);
 
     const bool registered =
@@ -112,6 +127,7 @@ int Application::Run() {
         return 4;
     }
 
+    mark("commands registered");
     if (auto status = server.Start(); !status) {
         logger_.Error("Application", status.error().message);
         return 5;
@@ -122,6 +138,7 @@ int Application::Run() {
     }
     StatsPublisher statsPublisher(collector, events, configuration_.statsInterval);
     AudioLevelPublisher levelPublisher(audio, events, std::chrono::milliseconds(50));
+    mark("ready");
     logger_.Info("Application", "ready on port " + std::to_string(configuration_.port));
 
     shutdownSignal_.Wait();

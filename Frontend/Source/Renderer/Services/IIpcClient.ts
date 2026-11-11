@@ -29,6 +29,7 @@ export interface RequestOptions {
 export interface IIpcClient {
   readonly state: ConnectionState
   connect(): void
+  retryNow(): void
   disconnect(): void
   request<TName extends CommandName>(
     command: TName,

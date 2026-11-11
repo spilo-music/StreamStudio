@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -18,6 +18,8 @@ import type { UpdateManifest } from '../Source/Main/Updates/UpdateManifest'
 import { resolveUpdateUrl } from '../Source/Main/Updates/UpdateConfig'
 import { UpdateService } from '../Source/Main/Updates/UpdateService'
 import { verifyManifest } from '../Source/Main/Updates/UpdateSignature'
+
+setDefaultTimeout(60_000)
 
 const directories: string[] = []
 

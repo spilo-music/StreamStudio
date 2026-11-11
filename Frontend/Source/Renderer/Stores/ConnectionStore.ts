@@ -50,6 +50,9 @@ export const useConnectionStore = defineStore('connection', {
         }),
         desktop.onSupervisorStatus((status) => {
           this.supervisor = status
+          if (status.state === 'Running') {
+            ipcClient.retryNow()
+          }
         })
       )
       this.supervisor = await desktop.getSupervisorStatus()

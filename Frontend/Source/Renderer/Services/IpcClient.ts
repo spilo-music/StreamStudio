@@ -54,6 +54,16 @@ export class IpcClient implements IIpcClient {
     void this.open()
   }
 
+  public retryNow(): void {
+    if (!this.wanted || this.currentState === 'Connected' || this.reconnectTimer === null) {
+      return
+    }
+    clearTimeout(this.reconnectTimer)
+    this.reconnectTimer = null
+    this.reconnectAttempt = 0
+    void this.open()
+  }
+
   public disconnect(): void {
     this.wanted = false
     if (this.reconnectTimer !== null) {

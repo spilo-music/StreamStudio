@@ -17,13 +17,13 @@ export class ServiceContainer {
     const ipcClient = new IpcClient(
       async () => (await desktop.getBackendEndpoint()).url,
       (url) => new BrowserSocket(url),
-      { requestTimeoutMs: 15000, reconnectInitialDelayMs: 500, reconnectMaxDelayMs: 10000 }
+      { requestTimeoutMs: 15000, reconnectInitialDelayMs: 250, reconnectMaxDelayMs: 1500 }
     )
     const frameClient = new FrameClient(
       async () => (await desktop.getBackendEndpoint()).frameUrl,
       (url) => new BrowserSocket(url),
       (onFrame) => new WebCodecsVideoDecoder(onFrame),
-      { reconnectInitialDelayMs: 500, reconnectMaxDelayMs: 5000 }
+      { reconnectInitialDelayMs: 250, reconnectMaxDelayMs: 1500 }
     )
     return new ServiceContainer(ipcClient, frameClient, desktop)
   }

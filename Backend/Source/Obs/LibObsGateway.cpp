@@ -136,6 +136,23 @@ void ForwardObsLog(int level, const char* format, va_list arguments, void*) {
     std::fflush(stdout);
 }
 
+class StartupClock {
+public:
+    void Mark(const char* label) {
+        const auto now = std::chrono::steady_clock::now();
+        const auto step = std::chrono::duration_cast<std::chrono::milliseconds>(now - last_).count();
+        const auto total = std::chrono::duration_cast<std::chrono::milliseconds>(now - first_).count();
+        std::printf("[startup] %-28s %5lld ms (total %5lld ms)\n", label, static_cast<long long>(step),
+                    static_cast<long long>(total));
+        std::fflush(stdout);
+        last_ = now;
+    }
+
+private:
+    std::chrono::steady_clock::time_point first_{std::chrono::steady_clock::now()};
+    std::chrono::steady_clock::time_point last_{first_};
+};
+
 bool LoadPlugin(const std::filesystem::path& root, const std::string& name) {
     const std::string binary = PathToUtf8(root / "core" / name / name);
     const std::string data = PathToUtf8(root / "core" / name / "data");
@@ -719,11 +736,13 @@ Status LibObsGateway::Initialize(const ObsSettings& settings) {
     const std::filesystem::path runtimeRoot =
         settings.dataPath.empty() ? (executableDirectory / ".." / "..").lexically_normal()
                                   : settings.dataPath.parent_path();
+    StartupClock clock;
     base_set_log_handler(&ForwardObsLog, nullptr);
     if (!obs_startup("en-US", nullptr, nullptr)) {
         return Fail(Protocol::ErrorCode::ObsFailure, "obs_startup failed");
     }
     implementation_->started = true;
+    clock.Mark("obs_startup");
 
     obs_video_info videoInfo{};
     videoInfo.graphics_module = "libobs-d3d11";
@@ -742,6 +761,7 @@ Status LibObsGateway::Initialize(const ObsSettings& settings) {
     if (obs_reset_video(&videoInfo) != OBS_VIDEO_SUCCESS) {
         return Fail(Protocol::ErrorCode::ObsFailure, "obs_reset_video failed");
     }
+    clock.Mark("obs_reset_video");
 
     implementation_->videoConfiguration = VideoConfiguration{
         static_cast<int>(settings.width),  static_cast<int>(settings.height),
@@ -753,6 +773,7 @@ Status LibObsGateway::Initialize(const ObsSettings& settings) {
     if (!obs_reset_audio(&audioInfo)) {
         return Fail(Protocol::ErrorCode::ObsFailure, "obs_reset_audio failed");
     }
+    clock.Mark("obs_reset_audio");
 
     const std::string coreData = PathToUtf8(runtimeRoot / "data" / "libobs") + "/";
     obs_add_data_path(coreData.c_str());
@@ -761,12 +782,15 @@ Status LibObsGateway::Initialize(const ObsSettings& settings) {
         if (LoadPlugin(runtimeRoot, plugin)) {
             ++loadedPlugins;
         }
+        clock.Mark(plugin);
     }
     if (loadedPlugins == 0) {
         return Fail(Protocol::ErrorCode::ObsFailure, "no OBS plugins could be loaded from " + runtimeRoot.string());
     }
     obs_post_load_modules();
+    clock.Mark("obs_post_load_modules");
     obs_set_audio_monitoring_device("Default", "default");
+    clock.Mark("audio monitoring device");
 
     {
         ScenePtr mainScene(obs_scene_create("Main Scene"));
@@ -777,12 +801,15 @@ Status LibObsGateway::Initialize(const ObsSettings& settings) {
         }
     }
 
+    clock.Mark("main scene");
     const char* const desktopKind = "wasapi_output_capture";
     const char* const microphoneKind = "wasapi_input_capture";
     DataPtr deviceSettings = implementation_->MakeData();
     obs_data_set_string(deviceSettings.get(), "device_id", "default");
     SourcePtr desktop(obs_source_create(desktopKind, "Desktop Audio", deviceSettings.get(), nullptr));
+    clock.Mark("desktop audio source");
     SourcePtr microphone(obs_source_create(microphoneKind, "Microphone", deviceSettings.get(), nullptr));
+    clock.Mark("microphone source");
     if (desktop) {
         obs_set_output_source(1, desktop.get());
         implementation_->levelMeters["Desktop Audio"] = std::make_unique<LevelMeter>(desktop.get());

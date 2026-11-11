@@ -48,6 +48,7 @@ export class DesktopApplication {
         parentProcessId: process.pid,
         startupTimeoutMs: 20000,
         healthIntervalMs: 3000,
+        startupPollMs: 150,
         healthTimeoutMs: 2000,
         healthFailureLimit: 3,
         shutdownGraceMs: 5000,

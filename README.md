@@ -216,14 +216,6 @@ Releasing a version:
 
 For testing, `STREAMSTUDIO_UPDATE_URL=http://127.0.0.1:<port>/` points the app at a local server (plain http is accepted only for localhost).
 
-## Website
-
-`Website/` is the public landing page and privacy policy: Vue 3, TypeScript, Vite and Tailwind only (no other CSS), with Inter as a self-hosted font. `bun run dev` serves it on port 5180, `bun run build` writes `Website/Dist` (two pages, `index.html` and `privacy.html`, about 100 KB of script).
-
-- The page content lives in `Source/App.vue` and `Source/Components/`; version, download address, checksum and contact address are in `Source/Config/SiteConfig.ts` and must be updated with every release (a test checks that the download name matches the shown version and that every screenshot exists). The contact address is empty until one is chosen, and the footer and privacy page hide the line until then.
-- The screenshots in `public/screens/` are captures of the real app window with demo scenes drawn from HTML (no real game footage). The health block on the page is an illustration of the live indicator, not a capture.
-- Deploying is a plain copy of `Dist` to the web root of `strmstudio.hu` (nginx, `try_files $uri $uri/ =404`); the installer download is served from `/download/`.
-
 ## Xbox console as a source
 
 Settings, Xbox signs in with a Microsoft account (device code, same flow as Twitch), lists the consoles on the account and lets you add one with Add Source, Xbox Console. It is the same remote streaming that the Xbox app and xbox.com use, so no capture card is needed. The picture is limited to what that service sends (up to 1080p, already compressed).

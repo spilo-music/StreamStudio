@@ -55,6 +55,41 @@ describe('IpcClient', () => {
     return socket
   }
 
+  test('retries at once instead of waiting for the backoff', async () => {
+    const slow = new IpcClient(
+      () => Promise.resolve('ws://test'),
+      () => {
+        const socket = new FakeSocket()
+        sockets.push(socket)
+        return socket
+      },
+      { requestTimeoutMs: 50, reconnectInitialDelayMs: 5000, reconnectMaxDelayMs: 5000 }
+    )
+    slow.connect()
+    await wait(0)
+    sockets[0]?.close()
+    expect(slow.state).toBe('Connecting')
+    expect(sockets).toHaveLength(1)
+    slow.retryNow()
+    await wait(0)
+    expect(sockets).toHaveLength(2)
+    sockets[1]?.onopen?.()
+    expect(slow.state).toBe('Connected')
+    slow.disconnect()
+  })
+
+  test('ignores a retry request when nothing is waiting', async () => {
+    client.retryNow()
+    await wait(0)
+    expect(sockets).toHaveLength(0)
+    const socket = await connectClient()
+    client.retryNow()
+    await wait(0)
+    expect(sockets).toHaveLength(1)
+    expect(client.state).toBe('Connected')
+    socket.close()
+  })
+
   test('resolves a request with the matching response payload', async () => {
     const socket = await connectClient()
     const pending = client.request('System.Ping', {})

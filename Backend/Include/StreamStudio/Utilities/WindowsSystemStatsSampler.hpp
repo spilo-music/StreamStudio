@@ -1,6 +1,8 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
+#include <thread>
 
 #include "StreamStudio/Utilities/ISystemStatsSampler.hpp"
 
@@ -20,8 +22,11 @@ public:
 private:
     std::uint64_t previousIdle_{0};
     std::uint64_t previousTotal_{0};
-    void* gpuQuery_{nullptr};
-    void* gpuCounter_{nullptr};
+    void InitializeGpuCounter();
+
+    std::atomic<void*> gpuCounter_{nullptr};
+    std::atomic<void*> gpuQuery_{nullptr};
+    std::jthread gpuInitializer_;
 };
 
 }

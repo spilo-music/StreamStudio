@@ -19,6 +19,10 @@ std::uint64_t ToInteger(const FILETIME& time) {
 }
 
 WindowsSystemStatsSampler::WindowsSystemStatsSampler() {
+    gpuInitializer_ = std::jthread([this] { InitializeGpuCounter(); });
+}
+
+void WindowsSystemStatsSampler::InitializeGpuCounter() {
     PDH_HQUERY query = nullptr;
     if (PdhOpenQueryW(nullptr, 0, &query) != ERROR_SUCCESS) {
         return;
@@ -30,13 +34,17 @@ WindowsSystemStatsSampler::WindowsSystemStatsSampler() {
         return;
     }
     PdhCollectQueryData(query);
-    gpuQuery_ = query;
-    gpuCounter_ = counter;
+    gpuCounter_.store(counter, std::memory_order_release);
+    gpuQuery_.store(query, std::memory_order_release);
 }
 
 WindowsSystemStatsSampler::~WindowsSystemStatsSampler() {
-    if (gpuQuery_ != nullptr) {
-        PdhCloseQuery(static_cast<PDH_HQUERY>(gpuQuery_));
+    if (gpuInitializer_.joinable()) {
+        gpuInitializer_.join();
+    }
+    void* query = gpuQuery_.exchange(nullptr);
+    if (query != nullptr) {
+        PdhCloseQuery(static_cast<PDH_HQUERY>(query));
     }
 }
 
@@ -61,15 +69,16 @@ double WindowsSystemStatsSampler::CpuUsagePercent() {
 }
 
 double WindowsSystemStatsSampler::GpuUsagePercent() {
-    if (gpuQuery_ == nullptr) {
+    void* query = gpuQuery_.load(std::memory_order_acquire);
+    if (query == nullptr) {
         return 0.0;
     }
-    if (PdhCollectQueryData(static_cast<PDH_HQUERY>(gpuQuery_)) != ERROR_SUCCESS) {
+    if (PdhCollectQueryData(static_cast<PDH_HQUERY>(query)) != ERROR_SUCCESS) {
         return 0.0;
     }
     DWORD bufferSize = 0;
     DWORD itemCount = 0;
-    const PDH_HCOUNTER counter = static_cast<PDH_HCOUNTER>(gpuCounter_);
+    const PDH_HCOUNTER counter = static_cast<PDH_HCOUNTER>(gpuCounter_.load(std::memory_order_acquire));
     PDH_STATUS status = PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &bufferSize, &itemCount, nullptr);
     if (status != static_cast<PDH_STATUS>(PDH_MORE_DATA) || bufferSize == 0) {
         return 0.0;

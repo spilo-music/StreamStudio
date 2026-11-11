@@ -68,6 +68,7 @@ const options: SupervisorOptions = {
   parentProcessId: 99,
   startupTimeoutMs: 200,
   healthIntervalMs: 5,
+  startupPollMs: 5,
   healthTimeoutMs: 20,
   healthFailureLimit: 2,
   shutdownGraceMs: 100,
