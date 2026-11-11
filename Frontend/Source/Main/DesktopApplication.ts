@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { app } from 'electron'
+import { app, session } from 'electron'
 import { BackendEndpointFactory } from './BackendEndpointFactory'
 import { BackendSupervisor } from './BackendSupervisor'
 import { BridgeRegistrar } from './BridgeRegistrar'
@@ -31,6 +31,15 @@ export class DesktopApplication {
     })
 
     await app.whenReady()
+    session.defaultSession.setPermissionRequestHandler((_contents, _permission, decide) => {
+      decide(false)
+    })
+    session.defaultSession.setPermissionCheckHandler(() => false)
+    app.on('web-contents-created', (_event, contents) => {
+      contents.on('will-attach-webview', (event) => {
+        event.preventDefault()
+      })
+    })
     await this.startServices()
   }
 

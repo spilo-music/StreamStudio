@@ -6,7 +6,18 @@ namespace StreamStudio {
 
 inline bool UriCarriesToken(const std::string& uri, const std::string& expected) {
     const std::string marker = "token=";
-    const auto position = uri.find(marker);
+    std::size_t position = std::string::npos;
+    for (std::size_t from = 0;;) {
+        const auto found = uri.find(marker, from);
+        if (found == std::string::npos) {
+            break;
+        }
+        if (found > 0 && (uri[found - 1] == '?' || uri[found - 1] == '&')) {
+            position = found;
+            break;
+        }
+        from = found + 1;
+    }
     if (position == std::string::npos) {
         return false;
     }

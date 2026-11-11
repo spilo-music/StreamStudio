@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app } from 'electron'
+import { app, dialog } from 'electron'
 import { DesktopApplication } from './DesktopApplication'
 
 async function start(): Promise<void> {
@@ -15,7 +15,13 @@ async function start(): Promise<void> {
   await new DesktopApplication().run()
 }
 
+process.on('unhandledRejection', (reason: unknown) => {
+  console.error('Unhandled rejection', reason)
+})
+
 start().catch((error: unknown) => {
   console.error(error)
+  const detail = error instanceof Error ? error.message : String(error)
+  dialog.showErrorBox('StreamStudio could not start', detail)
   app.exit(1)
 })

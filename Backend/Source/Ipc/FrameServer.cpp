@@ -7,6 +7,12 @@
 
 namespace StreamStudio {
 
+namespace {
+
+constexpr std::size_t MaximumBufferedBytes = 32 * 1024 * 1024;
+
+}
+
 FrameServer::FrameServer(int port, std::string authToken, Logger& logger)
     : authToken_(std::move(authToken)), logger_(logger), server_(port, "127.0.0.1") {
     ix::initNetSystem();
@@ -47,6 +53,9 @@ void FrameServer::Stop() {
 void FrameServer::BroadcastBinary(const std::string& message) {
     std::lock_guard lock(clientsMutex_);
     for (ix::WebSocket* client : authorizedClients_) {
+        if (client->bufferedAmount() > MaximumBufferedBytes) {
+            continue;
+        }
         client->sendBinary(message);
     }
 }
