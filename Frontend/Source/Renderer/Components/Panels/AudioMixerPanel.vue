@@ -13,10 +13,7 @@ const { channels, levels } = storeToRefs(audioStore)
 
 <template>
   <WidgetCard title="Audio Mixer" :icon="SlidersVertical">
-    <div
-      v-if="channels.length > 0"
-      class="mixer-strips flex min-h-0 flex-1 items-stretch gap-1.5 px-2 pb-2"
-    >
+    <div v-if="channels.length > 0" class="mixer-strips flex min-h-0 flex-1 gap-1.5 px-2 pb-2">
       <AudioChannelStrip
         v-for="channel in channels"
         :key="channel.name"
