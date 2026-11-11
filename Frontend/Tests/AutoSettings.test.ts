@@ -7,7 +7,8 @@ import {
 } from '../Source/Renderer/Services/AutoSettings'
 import type { HardwareInfo, NetworkResult } from '../Source/Common/SystemContract'
 import { vendorFromId } from '../Source/Main/System/GpuVendor'
-import { measureNetwork } from '../Source/Main/System/NetworkProbe'
+import { measureNetwork, NetworkProbeError, parseSample } from '../Source/Main/System/NetworkProbe'
+import type { ProbeSocket } from '../Source/Main/System/NetworkProbe'
 
 const strong: HardwareInfo = {
   cpuModel: 'Test CPU',
@@ -27,7 +28,7 @@ const weak: HardwareInfo = {
   displayHeight: 1080
 }
 
-const fast: NetworkResult = { uploadMbps: 50, latencyMs: 20, jitterMs: 3 }
+const fast: NetworkResult = { uploadMbps: 50, latencyMs: 20, jitterMs: 3, server: 'Test' }
 
 describe('recommend', () => {
   test('caps a single Twitch destination at the platform limit', () => {
@@ -39,7 +40,7 @@ describe('recommend', () => {
   })
 
   test('splits the upload between destinations', () => {
-    const result = recommend(strong, { uploadMbps: 10, latencyMs: 20, jitterMs: 2 }, [
+    const result = recommend(strong, { uploadMbps: 10, latencyMs: 20, jitterMs: 2, server: '' }, [
       'twitch',
       'youtube'
     ])
@@ -50,8 +51,12 @@ describe('recommend', () => {
   })
 
   test('keeps more headroom on an unsteady connection', () => {
-    const steady = recommend(strong, { uploadMbps: 10, latencyMs: 20, jitterMs: 2 }, ['twitch'])
-    const shaky = recommend(strong, { uploadMbps: 10, latencyMs: 20, jitterMs: 60 }, ['twitch'])
+    const steady = recommend(strong, { uploadMbps: 10, latencyMs: 20, jitterMs: 2, server: '' }, [
+      'twitch'
+    ])
+    const shaky = recommend(strong, { uploadMbps: 10, latencyMs: 20, jitterMs: 60, server: '' }, [
+      'twitch'
+    ])
     expect(shaky.bitrateKbps).toBeLessThan(steady.bitrateKbps)
     expect(shaky.warnings.some((line) => line.includes('unsteady'))).toBe(true)
   })
@@ -64,7 +69,9 @@ describe('recommend', () => {
   })
 
   test('never goes below the minimum bitrate and warns', () => {
-    const result = recommend(strong, { uploadMbps: 0.5, latencyMs: 40, jitterMs: 5 }, ['twitch'])
+    const result = recommend(strong, { uploadMbps: 0.5, latencyMs: 40, jitterMs: 5, server: '' }, [
+      'twitch'
+    ])
     expect(result.bitrateKbps).toBe(800)
     expect(result.warnings.some((line) => line.includes('too slow'))).toBe(true)
     expect(result.outputResolution).toBe('640x360')
@@ -84,8 +91,10 @@ describe('recommend', () => {
 
   test('uses the lowest platform cap among destinations', () => {
     expect(
-      recommend(strong, { uploadMbps: 100, latencyMs: 10, jitterMs: 1 }, ['youtube', 'twitch'])
-        .bitrateKbps
+      recommend(strong, { uploadMbps: 100, latencyMs: 10, jitterMs: 1, server: '' }, [
+        'youtube',
+        'twitch'
+      ]).bitrateKbps
     ).toBe(6000)
   })
 })
@@ -113,37 +122,113 @@ describe('GPU vendor ids', () => {
   })
 })
 
+function sample(seconds: number, megabytes: number, rttMs = 20): string {
+  return JSON.stringify({
+    TCPInfo: {
+      ElapsedTime: seconds * 1_000_000,
+      BytesReceived: megabytes * 1_000_000,
+      RTT: rttMs * 1000,
+      MinRTT: (rttMs - 4) * 1000,
+      RTTVar: 3000
+    }
+  })
+}
+
+class FakeSocket implements ProbeSocket {
+  public binaryType = 'blob'
+  public bufferedAmount = 0
+  public onopen: (() => void) | null = null
+  public onmessage: ((event: { data: unknown }) => void) | null = null
+  public onerror: (() => void) | null = null
+  public onclose: (() => void) | null = null
+  public sentBytes = 0
+  public closed = false
+
+  public constructor(private readonly script: (socket: FakeSocket) => void) {
+    setTimeout(() => {
+      this.script(this)
+    }, 0)
+  }
+
+  public send(data: Uint8Array): void {
+    this.sentBytes += data.byteLength
+    this.bufferedAmount += data.byteLength
+  }
+
+  public close(): void {
+    this.closed = true
+  }
+}
+
+const timing = { durationMs: 150, warmupMs: 1000, connectTimeoutMs: 80 }
+
 describe('measureNetwork', () => {
-  test('computes the sustained upload rate from completed chunks', async () => {
-    let clock = 0
+  test('takes the steady upload rate the server saw, after the warm-up', async () => {
     const result = await measureNetwork({
-      fetcher: (url) => {
-        if (url.includes('__up')) {
-          clock += 400
-        } else {
-          clock += 25
-        }
-        return Promise.resolve(new Response('', { status: 200 }))
-      },
-      now: () => clock,
-      durationMs: 6000,
-      warmupMs: 1200,
-      streams: 1,
-      chunkBytes: 1_000_000
+      ...timing,
+      locate: () => Promise.resolve([{ url: 'wss://a.test/ndt/v7/upload', label: 'Vienna, AT' }]),
+      connect: () =>
+        new FakeSocket((socket) => {
+          socket.onopen?.()
+          socket.onmessage?.({ data: sample(0.5, 1) })
+          socket.onmessage?.({ data: sample(1, 3) })
+          socket.onmessage?.({ data: sample(2, 8) })
+          socket.onmessage?.({ data: sample(3, 13) })
+        })
     })
-    expect(result.uploadMbps).toBeCloseTo(20, 0)
-    expect(result.latencyMs).toBe(25)
-    expect(result.jitterMs).toBe(0)
+    expect(result.uploadMbps).toBeCloseTo(40, 0)
+    expect(result.latencyMs).toBe(16)
+    expect(result.jitterMs).toBe(3)
+    expect(result.server).toBe('Vienna, AT')
   })
 
-  test('fails when the server cannot be reached', async () => {
-    const failure = await measureNetwork({
-      fetcher: () => Promise.reject(new Error('offline')),
-      pings: 1
+  test('moves on to the next server when the first cannot be reached', async () => {
+    const used: string[] = []
+    const result = await measureNetwork({
+      ...timing,
+      locate: () =>
+        Promise.resolve([
+          { url: 'wss://dead.test', label: 'Dead' },
+          { url: 'wss://live.test', label: 'Live' }
+        ]),
+      connect: (url) => {
+        used.push(url)
+        return new FakeSocket((socket) => {
+          if (url.includes('dead')) {
+            socket.onerror?.()
+            return
+          }
+          socket.onopen?.()
+          socket.onmessage?.({ data: sample(2, 10) })
+        })
+      }
+    })
+    expect(used).toEqual(['wss://dead.test', 'wss://live.test'])
+    expect(result.server).toBe('Live')
+  })
+
+  test('fails when no server answers or the list cannot be loaded', async () => {
+    const silent = await measureNetwork({
+      ...timing,
+      locate: () => Promise.resolve([{ url: 'wss://x.test', label: 'X' }]),
+      connect: () => new FakeSocket(() => undefined)
     }).then(
       () => null,
       (error: unknown) => error
     )
-    expect(failure).toBeInstanceOf(Error)
+    expect(silent).toBeInstanceOf(NetworkProbeError)
+    const offline = await measureNetwork({
+      locate: () => Promise.reject(new Error('offline'))
+    }).then(
+      () => null,
+      (error: unknown) => error
+    )
+    expect(offline).toBeInstanceOf(NetworkProbeError)
+  })
+
+  test('ignores messages that are not measurements', () => {
+    expect(parseSample('not json')).toBeNull()
+    expect(parseSample('{"AppInfo":{"NumBytes":5}}')).toBeNull()
+    expect(parseSample(sample(1, 2))?.bytes).toBe(2_000_000)
   })
 })

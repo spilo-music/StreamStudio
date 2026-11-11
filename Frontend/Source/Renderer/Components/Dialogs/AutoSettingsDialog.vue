@@ -89,8 +89,11 @@ onBeforeUnmount(() => {
         stay stable for the platforms you have turned on.
       </p>
       <p class="text-2xs text-content-muted">
-        The speed test uploads about 6 seconds of dummy data to Cloudflare's public speed test
-        server. Nothing from your computer is sent. You see the result before anything changes.
+        The speed test uploads about 8 seconds of dummy data to the nearest Measurement Lab (M-Lab)
+        server, an open research platform that measures the real internet. The server counts what
+        actually arrives, so your own computer cannot skew the result. M-Lab publishes test results,
+        including your IP address, as open data. Nothing else from your computer is sent. You see
+        the result before anything changes.
       </p>
       <div class="mt-2 flex justify-end gap-2">
         <Button text severity="secondary" label="Cancel" @click="close" />
@@ -150,6 +153,9 @@ onBeforeUnmount(() => {
           <div class="text-content-muted tabular-nums">
             {{ Math.round(network.latencyMs) }} ms ping, {{ Math.round(network.jitterMs) }} ms
             jitter
+          </div>
+          <div v-if="network.server !== ''" class="text-content-muted">
+            Measured against {{ network.server }}
           </div>
         </div>
         <div class="rounded-md bg-surface-raised p-2.5">

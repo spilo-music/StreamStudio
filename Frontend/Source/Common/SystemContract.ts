@@ -18,6 +18,7 @@ export interface NetworkResult {
   uploadMbps: number
   latencyMs: number
   jitterMs: number
+  server: string
 }
 
 export interface NetworkProgress {

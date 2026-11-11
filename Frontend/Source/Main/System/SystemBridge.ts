@@ -16,7 +16,6 @@ export class SystemBridge {
       this.running = controller
       try {
         return await measureNetwork({
-          fetcher: (url, init) => fetch(url, init),
           signal: controller.signal,
           onProgress: (progress) => {
             this.notify(BridgeChannels.SystemNetworkProgress, progress)
