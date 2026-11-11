@@ -57,6 +57,16 @@ export interface LinkHandle {
 
 export class XboxAuthError extends Error {}
 
+function withCode(uri: string, userCode: string): string {
+  try {
+    const url = new URL(uri)
+    url.searchParams.set('otc', userCode)
+    return url.toString()
+  } catch {
+    return uri
+  }
+}
+
 const HostPrefix = /^https:\/\//
 
 export class XboxAuth implements XboxTokenSource {
@@ -90,7 +100,7 @@ export class XboxAuth implements XboxTokenSource {
     const code = await this.msal.doDeviceCodeAuth()
     const pending: XboxPendingLink = {
       userCode: code.user_code,
-      verificationUri: code.verification_uri,
+      verificationUri: withCode(code.verification_uri, code.user_code),
       expiresIn: code.expires_in
     }
     const completed = this.msal

@@ -12,7 +12,14 @@ const WithoutPasskeys = `(() => {
     }
   } catch {}
   const started = Date.now()
+  let submitted = false
   const timer = setInterval(() => {
+    const field = document.getElementById('otc')
+    const next = document.getElementById('idSIButton9')
+    if (!submitted && field instanceof HTMLInputElement && field.value !== '' && next) {
+      submitted = true
+      next.click()
+    }
     if (Date.now() - started > 20000) {
       clearInterval(timer)
       return
