@@ -7,7 +7,7 @@ import type {
   StreamInfoInput,
   StreamPreparation
 } from './AccountContract'
-import type { UpdateStatus } from './UpdateContract'
+import type { UpdateStatus, WhatsNew } from './UpdateContract'
 import type { XboxStatus } from './XboxContract'
 import type { HardwareInfo, NetworkProgress, NetworkResult } from './SystemContract'
 
@@ -71,6 +71,8 @@ export interface DesktopBridge {
   checkForUpdates(): Promise<UpdateStatus>
   applyUpdate(): Promise<void>
   setUpdateChecks(enabled: boolean): Promise<void>
+  getWhatsNew(): Promise<WhatsNew | null>
+  dismissWhatsNew(): Promise<void>
   onUpdatesChanged(listener: (status: UpdateStatus) => void): Unsubscribe
   setGlobalHotkeys(bindings: GlobalHotkeyBinding[]): Promise<string[]>
   onGlobalHotkey(listener: (action: string) => void): Unsubscribe
@@ -109,6 +111,8 @@ export const BridgeChannels = {
   UpdatesCheck: 'updates:check',
   UpdatesApply: 'updates:apply',
   UpdatesAutomatic: 'updates:automatic',
+  UpdatesWhatsNew: 'updates:whatsnew',
+  UpdatesWhatsNewDismiss: 'updates:whatsnew-dismiss',
   UpdatesChanged: 'updates:changed',
   HotkeysSet: 'hotkeys:set',
   HotkeysPressed: 'hotkeys:pressed',

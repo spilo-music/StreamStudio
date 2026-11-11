@@ -1,11 +1,12 @@
-import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { app, ipcMain } from 'electron'
+import { app, dialog, ipcMain, shell } from 'electron'
 import { BridgeChannels } from '@Common/BridgeContract'
-import type { UpdateStatus } from '@Common/UpdateContract'
+import type { UpdateStatus, WhatsNew } from '@Common/UpdateContract'
 import { launchApply, ResultFileName } from './ApplyUpdate'
 import { CheckIntervalMs, FirstCheckDelayMs, InstallMarker, resolveUpdateUrl } from './UpdateConfig'
-import { parseInstalledState } from './UpdateManifest'
+import { compareVersions, parseInstalledState } from './UpdateManifest'
+import { UpdateProgressWindow } from './UpdateProgressWindow'
 import { UpdatePublicKey } from './UpdatePublicKey'
 import { UpdateService } from './UpdateService'
 
@@ -40,7 +41,21 @@ function describeResult(source: string | null): string {
   }
 }
 
+const WhatsNewFile = 'whats-new.json'
+const StartupCheckTimeoutMs = 4000
+const MaximumDialogNotes = 1200
+
+function isWhatsNew(value: unknown): value is WhatsNew {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as WhatsNew).version === 'string' &&
+    typeof (value as WhatsNew).notes === 'string'
+  )
+}
+
 export class UpdateBridge {
+  private progress: UpdateProgressWindow | null = null
   private readonly service: UpdateService
   private readonly installDirectory = dirname(process.execPath)
   private readonly stageRoot = join(
@@ -63,6 +78,7 @@ export class UpdateBridge {
         return text === null ? null : parseInstalledState(text)
       },
       onChange: (status) => {
+        this.progress?.progress(status.progress)
         notify(BridgeChannels.UpdatesChanged, status)
       }
     })
@@ -78,24 +94,120 @@ export class UpdateBridge {
       return this.service.status()
     })
     ipcMain.handle(BridgeChannels.UpdatesApply, () => {
-      const prepared = this.service.preparedUpdate()
-      if (prepared === null) {
+      if (!this.applyPrepared()) {
         throw new Error('There is no update ready to install')
       }
-      launchApply({
-        installDirectory: this.installDirectory,
-        stageRoot: this.stageRoot,
-        stageDirectory: prepared.stageDirectory,
-        executable: process.execPath,
-        processId: process.pid,
-        version: prepared.version,
-        arguments: process.argv.slice(1)
-      })
-      app.quit()
+    })
+    ipcMain.handle(BridgeChannels.UpdatesWhatsNew, () => this.readWhatsNew())
+    ipcMain.handle(BridgeChannels.UpdatesWhatsNewDismiss, () => {
+      rmSync(this.whatsNewPath(), { force: true })
     })
     ipcMain.handle(BridgeChannels.UpdatesAutomatic, (_event, enabled: unknown) => {
       this.setAutomatic(enabled === true)
     })
+  }
+
+  private whatsNewPath(): string {
+    return join(app.getPath('userData'), WhatsNewFile)
+  }
+
+  private readWhatsNew(): WhatsNew | null {
+    const text = readText(this.whatsNewPath())
+    if (text === null) {
+      return null
+    }
+    try {
+      const parsed: unknown = JSON.parse(text)
+      if (isWhatsNew(parsed) && compareVersions(parsed.version, app.getVersion()) === 0) {
+        return parsed
+      }
+    } catch {
+      void 0
+    }
+    rmSync(this.whatsNewPath(), { force: true })
+    return null
+  }
+
+  private applyPrepared(): boolean {
+    const prepared = this.service.preparedUpdate()
+    if (prepared === null) {
+      return false
+    }
+    try {
+      mkdirSync(app.getPath('userData'), { recursive: true })
+      writeFileSync(
+        this.whatsNewPath(),
+        JSON.stringify({ version: prepared.version, notes: this.service.status().notes })
+      )
+    } catch {
+      void 0
+    }
+    launchApply({
+      installDirectory: this.installDirectory,
+      stageRoot: this.stageRoot,
+      stageDirectory: prepared.stageDirectory,
+      executable: process.execPath,
+      processId: process.pid,
+      version: prepared.version,
+      arguments: process.argv.slice(1)
+    })
+    app.quit()
+    return true
+  }
+
+  public async promptAtStartup(): Promise<boolean> {
+    if (!this.service.status().supported) {
+      return false
+    }
+    const found = await this.service.available(StartupCheckTimeoutMs).catch(() => null)
+    if (found === null) {
+      return false
+    }
+    const notes = found.notes.trim().slice(0, MaximumDialogNotes)
+    const canDownloadInstaller = found.reinstall && found.installerUrl.startsWith('https://')
+    if (found.reinstall && !canDownloadInstaller) {
+      return false
+    }
+    const answer = await dialog.showMessageBox({
+      type: 'info',
+      title: 'StreamStudio update',
+      message: `Version ${found.version} is available`,
+      detail: `${notes === '' ? '' : `${notes}\n\n`}Do you want to update to the new version now?`,
+      buttons: [canDownloadInstaller ? 'Download' : 'Update', 'Later'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true
+    })
+    if (answer.response !== 0) {
+      return false
+    }
+    if (canDownloadInstaller) {
+      await shell.openExternal(found.installerUrl)
+      app.quit()
+      return true
+    }
+    const progress = new UpdateProgressWindow()
+    this.progress = progress
+    progress.show()
+    await this.service.check()
+    const status = this.service.status()
+    if (status.phase === 'ready') {
+      progress.message('Installing the update', 'StreamStudio restarts in a moment.')
+      progress.progress(1)
+      if (this.applyPrepared()) {
+        return true
+      }
+    }
+    progress.close()
+    this.progress = null
+    await dialog.showMessageBox({
+      type: 'warning',
+      title: 'StreamStudio update',
+      message: 'The update could not be downloaded',
+      detail: `${status.error === '' ? 'Try again later from Settings, General.' : status.error}\n\nStreamStudio starts with the current version.`,
+      buttons: ['OK']
+    })
+    return false
   }
 
   private setAutomatic(enabled: boolean): void {

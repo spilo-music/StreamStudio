@@ -8,6 +8,7 @@ export type DialogKind =
   | 'SourceProperties'
   | 'StartStream'
   | 'AudioChannel'
+  | 'WhatsNew'
 
 export type NoticeTone = 'info' | 'error'
 

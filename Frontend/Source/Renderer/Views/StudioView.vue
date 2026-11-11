@@ -3,6 +3,7 @@ import { storeToRefs } from 'pinia'
 import { computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
 import AddSceneDialog from '@Renderer/Components/Dialogs/AddSceneDialog.vue'
 import AudioChannelDialog from '@Renderer/Components/Dialogs/AudioChannelDialog.vue'
+import WhatsNewDialog from '@Renderer/Components/Dialogs/WhatsNewDialog.vue'
 import StartStreamDialog from '@Renderer/Components/Dialogs/StartStreamDialog.vue'
 import ConfirmStopStreamDialog from '@Renderer/Components/Dialogs/ConfirmStopStreamDialog.vue'
 import AddSourceDialog from '@Renderer/Components/Dialogs/AddSourceDialog.vue'
@@ -193,7 +194,7 @@ onMounted(() => {
   void connection.initialize()
   void accounts.initialize()
   void xbox.initialize()
-  void updates.initialize()
+  void updates.initialize().then(() => updates.showWhatsNew())
   void nextTick(() => {
     motion.reveal('.widget-card')
   })
@@ -226,5 +227,6 @@ onBeforeUnmount(() => {
     <StartStreamDialog v-else-if="dialog === 'StartStream'" />
     <SourcePropertiesDialog v-else-if="dialog === 'SourceProperties'" />
     <AudioChannelDialog v-else-if="dialog === 'AudioChannel'" />
+    <WhatsNewDialog v-else-if="dialog === 'WhatsNew'" />
   </div>
 </template>

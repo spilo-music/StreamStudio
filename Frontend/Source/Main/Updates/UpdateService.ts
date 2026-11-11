@@ -29,6 +29,13 @@ export interface UpdateServiceOptions {
   now?: () => number
 }
 
+export interface AvailableUpdate {
+  version: string
+  notes: string
+  installerUrl: string
+  reinstall: boolean
+}
+
 export interface PreparedUpdate {
   version: string
   stageDirectory: string
@@ -64,6 +71,27 @@ export class UpdateService {
 
   public setLastResult(message: string): void {
     this.update({ lastResult: message })
+  }
+
+  public async available(timeoutMs: number): Promise<AvailableUpdate | null> {
+    if (!this.current.supported || this.busy) {
+      return null
+    }
+    const manifest = await this.fetchManifest(timeoutMs)
+    if (compareVersions(manifest.version, this.options.currentVersion) <= 0) {
+      return null
+    }
+    const installed = this.options.readInstalled()
+    const reinstall = needsFullInstall(manifest, installed)
+    if (!reinstall && componentsToDownload(manifest, installed).length === 0) {
+      return null
+    }
+    return {
+      version: manifest.version,
+      notes: manifest.notes,
+      installerUrl: manifest.installerUrl,
+      reinstall
+    }
   }
 
   public async check(): Promise<void> {
@@ -121,19 +149,19 @@ export class UpdateService {
     this.options.onChange(this.status())
   }
 
-  private async fetchManifest(): Promise<UpdateManifest> {
-    const manifestBytes = await this.fetchSmall('latest.json')
-    const signature = (await this.fetchSmall('latest.json.sig')).toString('utf8')
+  private async fetchManifest(timeoutMs = ManifestTimeoutMs): Promise<UpdateManifest> {
+    const manifestBytes = await this.fetchSmall('latest.json', timeoutMs)
+    const signature = (await this.fetchSmall('latest.json.sig', timeoutMs)).toString('utf8')
     if (!verifyManifest(manifestBytes, signature, this.options.publicKey)) {
       throw new Error('The update could not be verified and was ignored')
     }
     return parseManifest(manifestBytes.toString('utf8'))
   }
 
-  private async fetchSmall(name: string): Promise<Buffer> {
+  private async fetchSmall(name: string, timeoutMs: number): Promise<Buffer> {
     const response = await this.options.fetcher(new URL(name, this.options.baseUrl).href, {
       cache: 'no-store',
-      signal: AbortSignal.timeout(ManifestTimeoutMs)
+      signal: AbortSignal.timeout(timeoutMs)
     })
     if (!response.ok) {
       throw new Error(`The update server answered ${String(response.status)}`)

@@ -278,6 +278,25 @@ describe('update service', () => {
     expect(service.preparedUpdate()).toBeNull()
   })
 
+  test('can look for a newer version without downloading anything', async () => {
+    const manifest = manifestFor('1.1.0', { app })
+    const { service, stageRoot, statuses } = makeService(
+      server(published(manifest, { 'app-1.zip': app }))
+    )
+    const found = await service.available(1000)
+    expect(found?.version).toBe('1.1.0')
+    expect(found?.reinstall).toBe(false)
+    expect(existsSync(stageRoot)).toBe(false)
+    expect(statuses).toHaveLength(0)
+    const same = makeService(server(published(manifestFor('1.0.0', { app }), { 'app-1.zip': app })))
+    expect(await same.service.available(1000)).toBeNull()
+    const runtime = makeService(
+      server(published(manifestFor('1.1.0', { app }, hex(64, '2')), { 'app-1.zip': app })),
+      { runtime: hex(64, '1'), components: {} }
+    )
+    expect((await runtime.service.available(1000))?.reinstall).toBe(true)
+  })
+
   test('reports an unreachable server without crashing', async () => {
     const { service } = makeService(() => Promise.reject(new Error('offline')))
     await service.check()

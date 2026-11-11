@@ -6,7 +6,7 @@ import { XboxBridge } from './Xbox/XboxBridge'
 import { DiagnosticsBridge } from './Diagnostics/DiagnosticsBridge'
 import { HotkeyBridge } from './Hotkeys/HotkeyBridge'
 import { SystemBridge } from './System/SystemBridge'
-import { UpdateBridge } from './Updates/UpdateBridge'
+import type { UpdateBridge } from './Updates/UpdateBridge'
 import type { BackendSupervisor } from './BackendSupervisor'
 import type { MainWindow } from './MainWindow'
 import { PreviewSurfaceHost } from './PreviewSurfaceHost'
@@ -15,12 +15,12 @@ export class BridgeRegistrar {
   public constructor(
     private readonly endpoint: BackendEndpoint,
     private readonly supervisor: BackendSupervisor,
-    private readonly window: MainWindow
+    private readonly window: MainWindow,
+    private readonly updates: UpdateBridge
   ) {}
 
   private readonly previewSurfaces = new PreviewSurfaceHost()
   private xbox: XboxBridge | null = null
-  private updates: UpdateBridge | null = null
   private hotkeys: HotkeyBridge | null = null
 
   public register(): void {
@@ -39,9 +39,6 @@ export class BridgeRegistrar {
       this.window.send(channel, payload)
     })
     this.hotkeys.register()
-    this.updates = new UpdateBridge((channel, payload) => {
-      this.window.send(channel, payload)
-    })
     this.updates.register()
     const updates = this.updates
     new DiagnosticsBridge(
@@ -63,7 +60,7 @@ export class BridgeRegistrar {
 
   public async dispose(): Promise<void> {
     this.hotkeys?.dispose()
-    this.updates?.dispose()
+    this.updates.dispose()
     await this.xbox?.dispose()
   }
 }

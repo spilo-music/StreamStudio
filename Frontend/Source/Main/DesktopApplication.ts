@@ -7,6 +7,7 @@ import { BridgeRegistrar } from './BridgeRegistrar'
 import { ChildProcessLauncher } from './ChildProcessLauncher'
 import { ExponentialBackoffPolicy } from './ExponentialBackoffPolicy'
 import { MainWindow } from './MainWindow'
+import { UpdateBridge } from './Updates/UpdateBridge'
 import { WebSocketBackendClient } from './WebSocketBackendClient'
 
 export class DesktopApplication {
@@ -40,10 +41,16 @@ export class DesktopApplication {
         event.preventDefault()
       })
     })
-    await this.startServices()
+    const updates = new UpdateBridge((channel, payload) => {
+      this.window?.send(channel, payload)
+    })
+    if (await updates.promptAtStartup()) {
+      return
+    }
+    await this.startServices(updates)
   }
 
-  private async startServices(): Promise<void> {
+  private async startServices(updates: UpdateBridge): Promise<void> {
     const descriptor = await new BackendEndpointFactory().create()
     const supervisor = new BackendSupervisor(
       {
@@ -77,7 +84,8 @@ export class DesktopApplication {
     this.registrar = new BridgeRegistrar(
       { url: descriptor.url, frameUrl: descriptor.frameUrl },
       supervisor,
-      window
+      window,
+      updates
     )
     this.registrar.register()
     supervisor.start()

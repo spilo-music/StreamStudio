@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import type { UpdateStatus } from '@Common/UpdateContract'
+import type { UpdateStatus, WhatsNew } from '@Common/UpdateContract'
 import type { Unsubscribe } from '@Renderer/Services/IIpcClient'
 import { useUiStore } from './UiStore'
 
@@ -7,10 +7,16 @@ interface UpdatesStoreState {
   status: UpdateStatus | null
   subscription: Unsubscribe | null
   announced: string
+  whatsNew: WhatsNew | null
 }
 
 export const useUpdatesStore = defineStore('updates', {
-  state: (): UpdatesStoreState => ({ status: null, subscription: null, announced: '' }),
+  state: (): UpdatesStoreState => ({
+    status: null,
+    subscription: null,
+    announced: '',
+    whatsNew: null
+  }),
   getters: {
     ready: (state): boolean => state.status?.phase === 'ready'
   },
@@ -31,6 +37,25 @@ export const useUpdatesStore = defineStore('updates', {
         }
       } catch {
         this.status = null
+      }
+    },
+    async showWhatsNew(): Promise<void> {
+      try {
+        this.whatsNew = await this.services.desktop.getWhatsNew()
+      } catch {
+        this.whatsNew = null
+      }
+      if (this.whatsNew !== null) {
+        useUiStore().openDialog('WhatsNew')
+      }
+    },
+    async dismissWhatsNew(): Promise<void> {
+      this.whatsNew = null
+      useUiStore().closeDialog()
+      try {
+        await this.services.desktop.dismissWhatsNew()
+      } catch {
+        return
       }
     },
     announce(status: UpdateStatus): void {

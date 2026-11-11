@@ -11,7 +11,7 @@ import type {
   StreamInfoInput,
   StreamPreparation
 } from '@Common/AccountContract'
-import type { UpdateStatus } from '@Common/UpdateContract'
+import type { UpdateStatus, WhatsNew } from '@Common/UpdateContract'
 import type { XboxStatus } from '@Common/XboxContract'
 import type { HardwareInfo, NetworkProgress, NetworkResult } from '@Common/SystemContract'
 import type {
@@ -203,6 +203,14 @@ class ElectronDesktopBridge implements DesktopBridge {
     return ipcRenderer.invoke(BridgeChannels.UpdatesApply) as Promise<void>
   }
 
+  public getWhatsNew(): Promise<WhatsNew | null> {
+    return ipcRenderer.invoke(BridgeChannels.UpdatesWhatsNew) as Promise<WhatsNew | null>
+  }
+
+  public dismissWhatsNew(): Promise<void> {
+    return ipcRenderer.invoke(BridgeChannels.UpdatesWhatsNewDismiss) as Promise<void>
+  }
+
   public setUpdateChecks(enabled: boolean): Promise<void> {
     return ipcRenderer.invoke(BridgeChannels.UpdatesAutomatic, enabled) as Promise<void>
   }
@@ -297,6 +305,8 @@ contextBridge.exposeInMainWorld('desktop', {
   checkForUpdates: () => bridge.checkForUpdates(),
   applyUpdate: () => bridge.applyUpdate(),
   setUpdateChecks: (enabled: boolean) => bridge.setUpdateChecks(enabled),
+  getWhatsNew: () => bridge.getWhatsNew(),
+  dismissWhatsNew: () => bridge.dismissWhatsNew(),
   setGlobalHotkeys: (bindings: GlobalHotkeyBinding[]) => bridge.setGlobalHotkeys(bindings),
   copyDiagnostics: () => bridge.copyDiagnostics(),
   onGlobalHotkey: (listener: (action: string) => void) => bridge.onGlobalHotkey(listener),

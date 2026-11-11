@@ -1,5 +1,10 @@
 export type UpdatePhase = 'idle' | 'checking' | 'downloading' | 'ready' | 'reinstall' | 'error'
 
+export interface WhatsNew {
+  version: string
+  notes: string
+}
+
 export interface UpdateStatus {
   supported: boolean
   phase: UpdatePhase
