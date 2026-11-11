@@ -7,28 +7,19 @@ interface OpenAuthWindow {
   closing: boolean
 }
 
-const ActivateScript = `(() => {
-  const started = Date.now()
-  const timer = setInterval(() => {
-    if (Date.now() - started > 15000) { clearInterval(timer); return }
-    const field = document.querySelector('input[type="text"], input:not([type])')
-    if (!field || !field.value) { return }
-    const buttons = Array.from(document.querySelectorAll('button'))
-    const button = buttons.find((item) => /activ|aktiv/i.test(item.textContent || '') && !item.disabled)
-    if (button) { clearInterval(timer); button.click() }
-  }, 300)
-})()`
+export interface AuthWindowOptions {
+  key: string
+  url: string
+  title: string
+  dismissed: () => void
+  intercept?: { prefix: string; handle: (url: string) => void }
+}
 
 export class AuthWindows {
   private readonly open = new Map<string, OpenAuthWindow>()
 
-  public show(
-    key: string,
-    url: string,
-    title: string,
-    dismissed: () => void,
-    autoActivate = false
-  ): void {
+  public show(options: AuthWindowOptions): void {
+    const { key, url, title, dismissed, intercept } = options
     this.close(key)
     if (!url.startsWith('https://')) {
       return
@@ -40,7 +31,7 @@ export class AuthWindows {
     })
     authSession.setPermissionCheckHandler(() => false)
     const parent = BrowserWindow.getFocusedWindow() ?? undefined
-    const options: BrowserWindowConstructorOptions = {
+    const windowOptions: BrowserWindowConstructorOptions = {
       width: 520,
       height: 720,
       minWidth: 420,
@@ -60,10 +51,10 @@ export class AuthWindows {
       }
     }
     if (parent !== undefined) {
-      options.parent = parent
-      options.modal = true
+      windowOptions.parent = parent
+      windowOptions.modal = true
     }
-    const window = new BrowserWindow(options)
+    const window = new BrowserWindow(windowOptions)
     const entry: OpenAuthWindow = { window, dismissed, closing: false }
     this.open.set(key, entry)
     window.removeMenu()
@@ -77,17 +68,22 @@ export class AuthWindows {
       return { action: 'deny' }
     })
     window.webContents.on('will-navigate', (event, target) => {
-      if (!target.startsWith('https://')) {
+      if (!caught(event, target) && !target.startsWith('https://')) {
         event.preventDefault()
       }
     })
-    if (autoActivate) {
-      window.webContents.on('did-finish-load', () => {
-        if (window.webContents.getURL().includes('/activate')) {
-          void window.webContents.executeJavaScript(ActivateScript).catch(() => undefined)
-        }
-      })
+    const caught = (event: { preventDefault: () => void }, target: string): boolean => {
+      if (intercept === undefined || !target.startsWith(intercept.prefix)) {
+        return false
+      }
+      event.preventDefault()
+      this.close(key)
+      intercept.handle(target)
+      return true
     }
+    window.webContents.on('will-redirect', (event, target) => {
+      caught(event, target)
+    })
     window.on('page-title-updated', (event) => {
       event.preventDefault()
     })

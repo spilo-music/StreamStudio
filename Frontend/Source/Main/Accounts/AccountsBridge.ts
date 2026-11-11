@@ -6,6 +6,7 @@ import { BridgeChannels } from '@Common/BridgeContract'
 import { secureBaseUrl } from '../Updates/UpdateConfig'
 import { AccountService } from './AccountService'
 import { AuthWindows } from './AuthWindow'
+import { TwitchRedirectUri } from './ProviderClients'
 import { DefaultEndpoints } from './AccountTypes'
 import type { AccountProvider, SecretVault, StoredAccounts, StreamInfoInput } from './AccountTypes'
 import { loadOAuthConfig } from './OAuthConfig'
@@ -67,6 +68,19 @@ function isInfo(value: unknown): value is StreamInfoInput {
   )
 }
 
+function gatewayEndpoints(
+  gateway: string | undefined
+): Pick<typeof DefaultEndpoints, 'tokenGateway' | 'twitchGateway'> {
+  if (gateway === undefined || gateway === '') {
+    return {
+      tokenGateway: DefaultEndpoints.tokenGateway,
+      twitchGateway: DefaultEndpoints.twitchGateway
+    }
+  }
+  const base = secureBaseUrl(gateway).replace(/\/$/, '')
+  return { tokenGateway: base, twitchGateway: base.replace(/\/youtube$/, '/twitch') }
+}
+
 export class AccountsBridge {
   private readonly service: AccountService
   private readonly windows = new AuthWindows()
@@ -85,10 +99,7 @@ export class AccountsBridge {
       config,
       endpoints: {
         ...DefaultEndpoints,
-        tokenGateway:
-          gateway === undefined || gateway === ''
-            ? DefaultEndpoints.tokenGateway
-            : secureBaseUrl(gateway).replace(/\/$/, '')
+        ...gatewayEndpoints(gateway)
       },
       vault: new EncryptedVault(join(app.getPath('userData'), VaultFile)),
       fetcher: (url, init) => fetch(url, init),
@@ -101,21 +112,22 @@ export class AccountsBridge {
         }
         notify(BridgeChannels.AccountsChanged, status)
       },
-      openUrl: (url, provider) => {
-        if (provider === 'twitch') {
-          this.windows.show(
-            provider,
+      openUrl: (url) => {
+        void shell.openExternal(url)
+      },
+      authorize: (provider, url) =>
+        new Promise<string | null>((resolve) => {
+          this.windows.show({
+            key: provider,
             url,
-            'Connect Twitch',
-            () => {
+            title: 'Connect Twitch',
+            dismissed: () => {
+              resolve(null)
               this.service.cancel(provider)
             },
-            true
-          )
-          return
-        }
-        void shell.openExternal(url)
-      }
+            intercept: { prefix: TwitchRedirectUri, handle: resolve }
+          })
+        })
     })
   }
 

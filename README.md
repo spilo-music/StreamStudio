@@ -165,20 +165,22 @@ Settings, Streaming shows an Account row for Twitch and YouTube destinations. Co
 
 Release builds bundle your `oauth.local.json` as the default sign-in configuration (`bun run package` copies it into `resources/oauth.default.json`, git-ignored), so people who download the installer can press Connect without setting anything up. A file in the user data folder still wins, which lets anyone use their own client IDs. Anything inside a distributed app can be extracted, so only put client IDs there that are meant for public apps: the Twitch client must be a public client without a secret, and the Google secret is treated as non-confidential by Google for installed apps.
 
-Setup for development: copy `oauth.local.example.json` to `oauth.local.json` (git-ignored) next to this README and fill in the client IDs (Twitch needs only the client ID, Google needs the client ID and secret). The file is looked up via `STREAMSTUDIO_OAUTH_FILE`, the user data folder, then the project folder. Tokens are stored encrypted with the OS (Electron safeStorage, DPAPI on Windows) in the user data folder and never reach the renderer.
+Setup for development: copy `oauth.local.example.json` to `oauth.local.json` (git-ignored) next to this README and fill in the client IDs (Twitch needs only the client ID (its secret lives on the gateway), Google needs the client ID and secret). The file is looked up via `STREAMSTUDIO_OAUTH_FILE`, the user data folder, then the project folder. Tokens are stored encrypted with the OS (Electron safeStorage, DPAPI on Windows) in the user data folder and never reach the renderer.
 
-### YouTube sign-in gateway
+### Sign-in gateway
 
 Google only accepts the device sign-in with the client secret, and a secret inside an installer can be read by anyone. So the app ships only the public client ids. The YouTube token exchange and refresh go to `https://updates.strmstudio.hu/api/youtube/token` and `/refresh`, a small Node service (`Server/`, built with `bun run build` to `Server/Dist/Gateway.mjs`) that adds the secret and forwards the request to Google.
 
 - It listens on 127.0.0.1 only; nginx proxies the two paths with a request limit per address. It accepts only JSON posts under 4 KB with a device code or refresh token in a strict format, and returns only the standard token fields. It logs the method, path and status, never a body.
 - The secret lives in `/etc/streamstudio/gateway.json` on the server (readable by root and the service user only). The service runs as the `ssgateway` system user with systemd sandboxing.
 - Device sign-in allows only the `youtube` scope; Google rejects `youtube.force-ssl` there.
+- Twitch works like OBS: the app opens Twitch's own sign-in page in an in-app window (separate throwaway session), the redirect to `http://localhost` is caught before it loads, and the code is exchanged at `/api/twitch/token` (refresh at `/api/twitch/refresh`). The Twitch app must be a Confidential client with `http://localhost` as its redirect URL; its secret sits in the `twitch` section of `gateway.json`, next to `youtube`.
+- YouTube still uses the device sign-in in the system browser, because Google refuses sign-in inside embedded windows.
 - A client secret in `oauth.local.json` (developer machines) still works and is then used directly. `Frontend/Scripts/StageOauth.ts` never copies a secret into a build.
 
 ## Automatic settings
 
-Settings, General, Run Auto Settings measures the computer and the connection and fills in the output settings. It reads the processor threads, memory, graphics vendor and display size, then runs a short upload test against Cloudflare's public speed test (about six seconds of dummy data, three parallel streams, the first 1.2 seconds ignored as warm-up). The bitrate is the measured upload times a safety share (70 percent, less on a jittery line) divided by the number of enabled destinations, capped by the lowest platform limit. Resolution and frame rate are the lower of what the bitrate and the hardware can carry. The result is shown as a before and after table and nothing changes until you apply it and press OK.
+Settings, General, Run Auto Settings measures the computer and the connection and fills in the output settings. It reads the processor threads, memory, graphics vendor and display size, then runs an upload test against the nearest Measurement Lab (M-Lab NDT7) server, about eight seconds, with the throughput and round trip time measured by the server and the first 1.5 seconds ignored as warm-up. If a server does not answer it tries the next of three. M-Lab publishes the results, including the IP address, as open data. The bitrate is the measured upload times a safety share (70 percent, less on a jittery line) divided by the number of enabled destinations, capped by the lowest platform limit. Resolution and frame rate are the lower of what the bitrate and the hardware can carry. The result is shown as a before and after table and nothing changes until you apply it and press OK.
 
 ## Installer
 

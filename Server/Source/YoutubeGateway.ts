@@ -21,9 +21,9 @@ const GoogleTokenUrl = 'https://oauth2.googleapis.com/token'
 const DeviceGrant = 'urn:ietf:params:oauth:grant-type:device_code'
 const DeviceCodePattern = /^[A-Za-z0-9._~/+-]{8,512}$/
 const RefreshTokenPattern = /^[A-Za-z0-9._~/+-]{8,2048}$/
-const MaximumReplyBytes = 32768
-const UpstreamTimeoutMs = 10_000
-const PassedStatuses = new Set([400, 401, 403, 428])
+export const MaximumReplyBytes = 32768
+export const UpstreamTimeoutMs = 10_000
+export const PassedStatuses = new Set([400, 401, 403, 428])
 const PassedKeys = [
   'access_token',
   'refresh_token',
@@ -31,22 +31,24 @@ const PassedKeys = [
   'token_type',
   'scope',
   'error',
-  'error_description'
+  'error_description',
+  'status',
+  'message'
 ]
 
-function reply(status: number, body: Record<string, unknown>): GatewayReply {
+export function reply(status: number, body: Record<string, unknown>): GatewayReply {
   return { status, body: JSON.stringify(body) }
 }
 
-function failure(status: number, error: string): GatewayReply {
+export function failure(status: number, error: string): GatewayReply {
   return reply(status, { error })
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function field(payload: unknown, name: string, pattern: RegExp): string | null {
+export function field(payload: unknown, name: string, pattern: RegExp): string | null {
   if (!isRecord(payload) || Object.keys(payload).length !== 1) {
     return null
   }
@@ -54,7 +56,7 @@ function field(payload: unknown, name: string, pattern: RegExp): string | null {
   return typeof value === 'string' && pattern.test(value) ? value : null
 }
 
-function sanitized(raw: string): Record<string, unknown> | null {
+export function sanitized(raw: string): Record<string, unknown> | null {
   let parsed: unknown
   try {
     parsed = JSON.parse(raw)

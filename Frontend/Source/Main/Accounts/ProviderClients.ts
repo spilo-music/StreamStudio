@@ -34,6 +34,7 @@ export type PollOutcome =
 
 const DeviceGrant = 'urn:ietf:params:oauth:grant-type:device_code'
 const TwitchScopes = 'channel:read:stream_key channel:manage:broadcast'
+export const TwitchRedirectUri = 'http://localhost'
 const YouTubeScopes = 'https://www.googleapis.com/auth/youtube'
 
 function form(values: Record<string, string>): RequestInit {
@@ -109,65 +110,41 @@ export class TwitchClient {
     private readonly fetcher: Fetcher
   ) {}
 
-  public async requestDeviceCode(): Promise<DeviceCode> {
-    const response = await this.fetcher(
-      `${this.endpoints.twitchId}/oauth2/device`,
-      form({ client_id: this.config.clientId, scopes: TwitchScopes })
-    )
-    const body = await readJson(response)
-    if (!response.ok || text(body['device_code']) === '') {
-      throw new AccountError(
-        `Twitch refused the sign-in request: ${text(body['message']) || String(response.status)}`
-      )
-    }
-    return {
-      deviceCode: text(body['device_code']),
-      userCode: text(body['user_code']),
-      verificationUri: text(body['verification_uri']),
-      expiresIn: number(body['expires_in'], 600),
-      interval: number(body['interval'], 5)
-    }
+  public authorizeUrl(state: string): string {
+    const query = new URLSearchParams({
+      client_id: this.config.clientId,
+      redirect_uri: TwitchRedirectUri,
+      response_type: 'code',
+      scope: TwitchScopes,
+      state
+    })
+    return `${this.endpoints.twitchId}/oauth2/authorize?${query.toString()}`
   }
 
-  public async poll(deviceCode: string): Promise<PollOutcome> {
-    const response = await this.fetcher(
-      `${this.endpoints.twitchId}/oauth2/token`,
-      form({
-        client_id: this.config.clientId,
-        scopes: TwitchScopes,
-        device_code: deviceCode,
-        grant_type: DeviceGrant
-      })
-    )
+  private gatewayRequest(
+    kind: 'token' | 'refresh',
+    body: Record<string, string>
+  ): Promise<Response> {
+    return this.fetcher(`${this.endpoints.twitchGateway}/${kind}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+  }
+
+  public async exchange(code: string): Promise<TokenSet> {
+    const response = await this.gatewayRequest('token', { code })
     const body = await readJson(response)
-    if (response.ok) {
-      return { kind: 'done', tokens: tokensFrom(body) }
+    if (!response.ok) {
+      throw new AccountError(
+        `Twitch refused the sign-in: ${text(body['message']) || String(response.status)}`
+      )
     }
-    const message = text(body['message'])
-    if (message === 'authorization_pending') {
-      return { kind: 'pending' }
-    }
-    if (message === 'slow_down') {
-      return { kind: 'slow' }
-    }
-    if (message === 'access_denied') {
-      return { kind: 'denied' }
-    }
-    if (message === 'invalid device code' || message === 'expired_token') {
-      return { kind: 'expired' }
-    }
-    throw new AccountError(`Twitch sign-in failed: ${message || String(response.status)}`)
+    return tokensFrom(body)
   }
 
   public async refresh(refreshToken: string): Promise<TokenSet> {
-    const response = await this.fetcher(
-      `${this.endpoints.twitchId}/oauth2/token`,
-      form({
-        client_id: this.config.clientId,
-        grant_type: 'refresh_token',
-        refresh_token: refreshToken
-      })
-    )
+    const response = await this.gatewayRequest('refresh', { refreshToken })
     const body = await readJson(response)
     if (!response.ok) {
       throw refreshFailure(response.status, 'Twitch')

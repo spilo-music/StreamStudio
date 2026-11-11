@@ -1,19 +1,24 @@
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { handleTwitchRequest } from './TwitchGateway'
 import { handleGatewayRequest, MaximumBodyBytes } from './YoutubeGateway'
 import type { GatewayConfig } from './YoutubeGateway'
 
 const configPath = process.env['STREAMSTUDIO_GATEWAY_CONFIG'] ?? '/etc/streamstudio/gateway.json'
 const port = Number(process.env['STREAMSTUDIO_GATEWAY_PORT'] ?? '47200')
 
-function loadConfig(): GatewayConfig {
-  const parsed: unknown = JSON.parse(readFileSync(configPath, 'utf8'))
-  const youtube =
+interface FullConfig {
+  youtube: GatewayConfig
+  twitch: GatewayConfig | null
+}
+
+function credentials(parsed: unknown, name: string): GatewayConfig | null {
+  const section =
     typeof parsed === 'object' && parsed !== null
-      ? (parsed as Record<string, unknown>)['youtube']
+      ? (parsed as Record<string, unknown>)[name]
       : undefined
   const record =
-    typeof youtube === 'object' && youtube !== null ? (youtube as Record<string, unknown>) : {}
+    typeof section === 'object' && section !== null ? (section as Record<string, unknown>) : {}
   const clientId = record['clientId']
   const clientSecret = record['clientSecret']
   if (
@@ -22,9 +27,18 @@ function loadConfig(): GatewayConfig {
     typeof clientSecret !== 'string' ||
     clientSecret === ''
   ) {
-    throw new Error('The gateway configuration needs youtube.clientId and youtube.clientSecret')
+    return null
   }
   return { clientId, clientSecret }
+}
+
+function loadConfig(): FullConfig {
+  const parsed: unknown = JSON.parse(readFileSync(configPath, 'utf8'))
+  const youtube = credentials(parsed, 'youtube')
+  if (youtube === null) {
+    throw new Error('The gateway configuration needs youtube.clientId and youtube.clientSecret')
+  }
+  return { youtube, twitch: credentials(parsed, 'twitch') }
 }
 
 const config = loadConfig()
@@ -49,13 +63,26 @@ const server = createServer((request, response) => {
       return
     }
     const path = (request.url ?? '').split('?')[0] ?? ''
-    void handleGatewayRequest(
-      { config, fetcher: (url, init) => fetch(url, init) },
-      request.method ?? '',
-      path,
-      request.headers['content-type'] ?? '',
-      Buffer.concat(chunks).toString('utf8')
-    ).then((result) => {
+    const fetcher = (url: string, init: RequestInit): Promise<Response> => fetch(url, init)
+    const body = Buffer.concat(chunks).toString('utf8')
+    const contentType = request.headers['content-type'] ?? ''
+    const method = request.method ?? ''
+    let answer: Promise<{ status: number; body: string }>
+    if (path.startsWith('/api/twitch/')) {
+      answer =
+        config.twitch === null
+          ? Promise.resolve({ status: 404, body: '{"error":"not_found"}' })
+          : handleTwitchRequest({ config: config.twitch, fetcher }, method, path, contentType, body)
+    } else {
+      answer = handleGatewayRequest(
+        { config: config.youtube, fetcher },
+        method,
+        path,
+        contentType,
+        body
+      )
+    }
+    void answer.then((result) => {
       console.log(`${request.method ?? ''} ${path} ${String(result.status)}`)
       response.writeHead(result.status, {
         'Content-Type': 'application/json',

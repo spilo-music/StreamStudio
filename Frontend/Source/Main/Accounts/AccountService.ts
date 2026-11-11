@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { AccountError, DefaultEndpoints } from './AccountTypes'
 import type {
   AccountProvider,
@@ -25,6 +26,7 @@ export interface AccountServiceOptions {
   sleep?: (milliseconds: number) => Promise<void>
   onChange?: () => void
   openUrl?: (url: string, provider: AccountProvider) => void
+  authorize?: (provider: AccountProvider, url: string) => Promise<string | null>
 }
 
 interface PendingState {
@@ -100,6 +102,9 @@ export class AccountService {
     }
     this.cancel(provider)
     this.errors.delete(provider)
+    if (client instanceof TwitchClient) {
+      return this.linkInWindow(provider, client)
+    }
     const code: DeviceCode = await client.requestDeviceCode()
     const state: PendingState = {
       link: {
@@ -119,9 +124,67 @@ export class AccountService {
     return state.link
   }
 
+  private linkInWindow(provider: AccountProvider, client: TwitchClient): PendingLink {
+    const authorize = this.options.authorize
+    if (authorize === undefined) {
+      throw new AccountError('Signing in is not available here')
+    }
+    const nonce = randomUUID()
+    const url = client.authorizeUrl(nonce)
+    const state: PendingState = {
+      link: { userCode: '', verificationUri: url, expiresIn: 600 },
+      cancelled: false,
+      error: ''
+    }
+    this.pending.set(provider, state)
+    this.changed()
+    void this.finishWindowLink(provider, client, state, nonce, authorize(provider, url))
+    return state.link
+  }
+
+  private async finishWindowLink(
+    provider: AccountProvider,
+    client: TwitchClient,
+    state: PendingState,
+    nonce: string,
+    redirected: Promise<string | null>
+  ): Promise<void> {
+    try {
+      const target = await redirected
+      if (state.cancelled || target === null) {
+        return
+      }
+      const query = new URL(target).searchParams
+      if (query.get('error') !== null) {
+        state.error =
+          query.get('error') === 'access_denied'
+            ? 'The sign-in was declined'
+            : `Twitch refused the sign-in: ${query.get('error_description') ?? query.get('error') ?? ''}`
+        return
+      }
+      const code = query.get('code') ?? ''
+      if (query.get('state') !== nonce || code === '') {
+        state.error = 'The sign-in answer was not valid, try again'
+        return
+      }
+      await this.complete(provider, client, await client.exchange(code))
+      this.pending.delete(provider)
+    } catch (error) {
+      state.error = error instanceof Error ? error.message : 'Sign-in failed'
+    } finally {
+      if (this.pending.get(provider) === state) {
+        if (state.error !== '') {
+          this.errors.set(provider, state.error)
+        }
+        this.pending.delete(provider)
+      }
+      this.changed()
+    }
+  }
+
   private async waitForApproval(
     provider: AccountProvider,
-    client: TwitchClient | YouTubeClient,
+    client: YouTubeClient,
     code: DeviceCode,
     state: PendingState
   ): Promise<void> {

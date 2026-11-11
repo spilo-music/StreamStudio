@@ -87,8 +87,13 @@ export class XboxBridge {
         this.notify(BridgeChannels.XboxChanged, status)
       },
       openUrl: (url) => {
-        this.windows.show('xbox', url, 'Connect Xbox', () => {
-          service.cancelLink()
+        this.windows.show({
+          key: 'xbox',
+          url,
+          title: 'Connect Xbox',
+          dismissed: () => {
+            service.cancelLink()
+          }
         })
       }
     })

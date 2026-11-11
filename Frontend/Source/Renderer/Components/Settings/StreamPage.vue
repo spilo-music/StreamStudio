@@ -100,11 +100,14 @@ function remove(index: number): void {
           class="flex items-center gap-2"
         >
           <span class="flex-1">
-            Enter code
-            <strong class="tracking-widest">{{
-              accounts.statusOf(destination.kind)?.pending?.userCode
-            }}</strong>
-            in the browser window that opened
+            <template v-if="accounts.statusOf(destination.kind)?.pending?.userCode">
+              Enter code
+              <strong class="tracking-widest">{{
+                accounts.statusOf(destination.kind)?.pending?.userCode
+              }}</strong>
+              in the browser window that opened
+            </template>
+            <template v-else>Finish signing in in the window that opened</template>
           </span>
           <Button
             size="small"

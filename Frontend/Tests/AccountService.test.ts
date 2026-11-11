@@ -46,7 +46,8 @@ const info: StreamInfoInput = {
 function build(
   handler: (call: RecordedCall) => Response,
   vault: SecretVault,
-  now: () => number = () => 1_000_000
+  now: () => number = () => 1_000_000,
+  authorize?: (url: string) => Promise<string | null>
 ): { service: AccountService; calls: RecordedCall[]; opened: string[] } {
   const calls: RecordedCall[] = []
   const opened: string[] = []
@@ -71,7 +72,15 @@ function build(
     },
     now,
     sleep: () => Promise.resolve(),
-    openUrl: (url) => opened.push(url)
+    openUrl: (url) => opened.push(url),
+    ...(authorize === undefined
+      ? {}
+      : {
+          authorize: (_provider: string, url: string) => {
+            opened.push(url)
+            return authorize(url)
+          }
+        })
   })
   return { service, calls, opened }
 }
@@ -115,57 +124,83 @@ describe('parseOAuthConfig', () => {
 })
 
 describe('AccountService', () => {
-  test('links a Twitch account through the device code flow', async () => {
-    let polls = 0
+  function redirectWith(extra: (state: string) => string): (url: string) => Promise<string | null> {
+    return (url) => {
+      const state = new URL(url).searchParams.get('state') ?? ''
+      return Promise.resolve(`http://localhost/?${extra(state)}`)
+    }
+  }
+
+  test('links a Twitch account through the sign-in window', async () => {
     const vault = new MemoryVault()
-    const { service, opened } = build((call) => {
-      if (call.url.endsWith('/oauth2/device')) {
-        return json({
-          device_code: 'dc',
-          user_code: 'ABCD',
-          verification_uri: 'https://www.twitch.tv/activate',
-          expires_in: 600,
-          interval: 1
-        })
-      }
-      if (call.url.endsWith('/oauth2/token')) {
-        polls += 1
-        return polls < 2
-          ? json({ message: 'authorization_pending' }, 400)
-          : json({ access_token: 'at', refresh_token: 'rt', expires_in: 3600 })
-      }
-      return json({ data: [{ id: '42', display_name: 'Streamer', login: 'streamer' }] })
-    }, vault)
+    const { service, opened, calls } = build(
+      (call) => {
+        if (call.url.endsWith('/twitch/token')) {
+          return json({ access_token: 'at', refresh_token: 'rt', expires_in: 3600 })
+        }
+        return json({ data: [{ id: '42', display_name: 'Streamer', login: 'streamer' }] })
+      },
+      vault,
+      () => 1_000_000,
+      redirectWith((state) => `code=abcdefghij&state=${state}`)
+    )
     await service.load()
     const pending = await service.link('twitch')
-    expect(pending.userCode).toBe('ABCD')
-    expect(opened).toEqual(['https://www.twitch.tv/activate'])
+    expect(pending.userCode).toBe('')
+    const url = new URL(opened[0] ?? '')
+    expect(url.origin + url.pathname).toBe('https://id.twitch.tv/oauth2/authorize')
+    expect(url.searchParams.get('client_id')).toBe('tw')
+    expect(url.searchParams.get('response_type')).toBe('code')
+    expect(url.searchParams.get('redirect_uri')).toBe('http://localhost')
     await settle()
     const status = service.status().find((item) => item.provider === 'twitch')
     expect(status?.linked).toBe(true)
     expect(status?.displayName).toBe('Streamer')
     expect(status?.pending).toBeNull()
     expect(vault.saved.twitch?.refreshToken).toBe('rt')
+    expect(
+      JSON.parse(calls.find((call) => call.url.endsWith('/twitch/token'))?.body ?? '{}')
+    ).toEqual({
+      code: 'abcdefghij'
+    })
   })
 
-  test('reports a declined sign-in', async () => {
-    const { service } = build((call) => {
-      if (call.url.endsWith('/oauth2/device')) {
-        return json({
-          device_code: 'dc',
-          user_code: 'ABCD',
-          verification_uri: 'https://www.twitch.tv/activate',
-          expires_in: 600,
-          interval: 1
-        })
-      }
-      return json({ message: 'access_denied' }, 400)
-    }, new MemoryVault())
+  test('reports a declined sign-in and ignores an answer with the wrong state', async () => {
+    const declined = build(
+      () => json({}),
+      new MemoryVault(),
+      () => 1_000_000,
+      redirectWith(() => 'error=access_denied')
+    )
+    await declined.service.link('twitch')
+    await settle()
+    const status = declined.service.status().find((item) => item.provider === 'twitch')
+    expect(status?.linked).toBe(false)
+    expect(status?.error).toContain('declined')
+    const forged = build(
+      () => json({ access_token: 'at', refresh_token: 'rt', expires_in: 3600 }),
+      new MemoryVault(),
+      () => 1_000_000,
+      redirectWith(() => 'code=abcdefghij&state=forged')
+    )
+    await forged.service.link('twitch')
+    await settle()
+    expect(forged.service.status().find((item) => item.provider === 'twitch')?.linked).toBe(false)
+    expect(forged.calls.some((call) => call.url.endsWith('/twitch/token'))).toBe(false)
+  })
+
+  test('closing the sign-in window leaves nothing pending and no error', async () => {
+    const { service } = build(
+      () => json({}),
+      new MemoryVault(),
+      () => 1_000_000,
+      () => Promise.resolve(null)
+    )
     await service.link('twitch')
     await settle()
     const status = service.status().find((item) => item.provider === 'twitch')
-    expect(status?.linked).toBe(false)
-    expect(status?.error).toContain('declined')
+    expect(status?.pending).toBeNull()
+    expect(status?.error).toBe('')
   })
 
   test('prepare refreshes an expired token and pushes the title and category', async () => {
@@ -179,7 +214,7 @@ describe('AccountService', () => {
       }
     })
     const { service, calls } = build((call) => {
-      if (call.body.includes('grant_type=refresh_token')) {
+      if (call.url.endsWith('/twitch/refresh')) {
         return json({ access_token: 'new', refresh_token: 'rt2', expires_in: 3600 })
       }
       if (call.url.includes('/streams/key')) {
@@ -231,7 +266,7 @@ describe('AccountService', () => {
       const vault = new MemoryVault({ twitch: account })
       const { service } = build((call) => {
         const result = failing()
-        return call.url.includes('oauth2/token') ? (result as Response) : json({}, 204)
+        return call.url.includes('/twitch/refresh') ? (result as Response) : json({}, 204)
       }, vault)
       await service.load()
       const failure = await service.liveStatus('twitch').then(
