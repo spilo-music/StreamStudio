@@ -11,6 +11,20 @@ const WithoutPasskeys = `(() => {
       navigator.credentials.create = refuse
     }
   } catch {}
+  const started = Date.now()
+  const timer = setInterval(() => {
+    if (Date.now() - started > 20000) {
+      clearInterval(timer)
+      return
+    }
+    const buttons = Array.from(document.querySelectorAll('button'))
+    const manage = document.querySelector('[data-a-target="consent-banner-manage-preferences"]')
+    const reject = manage ? buttons[buttons.indexOf(manage) + 1] : undefined
+    if (reject instanceof HTMLButtonElement) {
+      clearInterval(timer)
+      reject.click()
+    }
+  }, 250)
 })()`
 
 void webFrame.executeJavaScript(WithoutPasskeys)
