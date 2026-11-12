@@ -1,4 +1,6 @@
 import type { ProcessPriority } from '@Common/AppPreferences'
+import { DefaultLanguage } from '@Common/I18n'
+import type { LanguageCode } from '@Common/I18n'
 import type { StreamProtocol } from '@Protocol/ProtocolTypes'
 
 export type PreviewScaling = 'Fit' | 'Fill'
@@ -15,6 +17,7 @@ export type HotkeyAction =
   | 'PreviousScene'
 
 export interface GeneralSettings {
+  language: LanguageCode
   confirmStopStreaming: boolean
   confirmExit: boolean
   showTrayIcon: boolean
@@ -104,7 +107,8 @@ export function createDefaultSettings(): AppSettings {
       autoUpdates: true,
       globalHotkeys: false,
       animations: true,
-      captureProtection: 'Auto'
+      captureProtection: 'Auto',
+      language: DefaultLanguage
     },
     stream: { bitrateKbps: 6000, destinations: [] },
     output: {

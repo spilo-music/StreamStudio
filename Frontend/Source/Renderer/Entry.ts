@@ -1,9 +1,10 @@
 import '@fontsource-variable/inter'
 import { createPinia } from 'pinia'
 import PrimeVue from 'primevue/config'
-import { createApp, markRaw } from 'vue'
+import { createApp, markRaw, watch } from 'vue'
 import App from './App.vue'
 import { MotionService } from './Services/MotionService'
+import { setLocale, t } from './Services/I18n'
 import { ServiceContainer } from './Services/ServiceContainer'
 import { MotionKey } from './Services/UseMotion'
 import { useSettingsStore } from './Stores/SettingsStore'
@@ -19,8 +20,21 @@ const motion = new MotionService(
   document.documentElement
 )
 
-createApp(App)
+const app = createApp(App)
   .use(pinia)
   .use(PrimeVue, { theme: { preset: StudioPreset, options: { darkModeSelector: '.dark' } } })
   .provide(MotionKey, motion)
-  .mount('#app')
+
+watch(
+  () => useSettingsStore(pinia).current.general.language,
+  (language) => {
+    setLocale(language)
+    const locale = app.config.globalProperties.$primevue.config.locale
+    if (locale !== undefined) {
+      locale.aria = { ...locale.aria, close: t('Close') }
+    }
+  },
+  { immediate: true }
+)
+
+app.mount('#app')

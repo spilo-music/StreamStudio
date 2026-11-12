@@ -8,6 +8,7 @@ import type {
 import type { DestinationKind } from '@Renderer/Models/SettingsModel'
 import type { Unsubscribe } from '@Renderer/Services/IIpcClient'
 import { useUiStore } from './UiStore'
+import { t } from '@Renderer/Services/I18n'
 
 interface AccountsStoreState {
   accounts: AccountStatus[]
@@ -57,7 +58,7 @@ export const useAccountsStore = defineStore('accounts', {
       try {
         await this.services.desktop.linkAccount(provider)
       } catch (error) {
-        useUiStore().notify(error instanceof Error ? error.message : 'Sign-in failed', 'error')
+        useUiStore().notify(error instanceof Error ? error.message : t('Sign-in failed'), 'error')
       } finally {
         this.busy = false
       }

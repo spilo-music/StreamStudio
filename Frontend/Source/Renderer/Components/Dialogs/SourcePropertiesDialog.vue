@@ -14,6 +14,7 @@ import { useMotion } from '@Renderer/Services/UseMotion'
 import { useSceneStore } from '@Renderer/Stores/SceneStore'
 import { useSourceStore } from '@Renderer/Stores/SourceStore'
 import { useUiStore } from '@Renderer/Stores/UiStore'
+import { t } from '@Renderer/Services/I18n'
 
 const GroupIcons: Record<string, Component> = {
   Source: SlidersHorizontal,
@@ -150,7 +151,7 @@ onMounted(() => {
   <Dialog
     visible
     modal
-    :header="`Properties for '${sourceName}'`"
+    :header="t('Properties for “{name}”', { name: sourceName })"
     :draggable="false"
     :style="{ width: '60rem' }"
     :pt="{ content: { class: '!p-0' } }"
@@ -170,7 +171,9 @@ onMounted(() => {
         </button>
       </nav>
       <div class="min-w-0 flex-1 overflow-y-auto px-4 py-2">
-        <p v-if="loading" class="p-6 text-center text-content-muted">Loading properties...</p>
+        <p v-if="loading" class="p-6 text-center text-content-muted">
+          {{ t('Loading properties...') }}
+        </p>
         <Transition
           v-else
           :css="false"
@@ -205,11 +208,11 @@ onMounted(() => {
       <Button
         text
         severity="secondary"
-        label="Defaults"
+        :label="t('Defaults')"
         :disabled="loading"
         @click="resetToDefaults"
       />
-      <Button text severity="secondary" label="Cancel" @click="ui.closeDialog()" />
+      <Button text severity="secondary" :label="t('Cancel')" @click="ui.closeDialog()" />
       <Button label="OK" :disabled="loading" @click="accept" />
     </template>
   </Dialog>

@@ -8,6 +8,7 @@ import Textarea from 'primevue/textarea'
 import ToggleSwitch from 'primevue/toggleswitch'
 import { computed } from 'vue'
 import type { JsonValue, PropertyDefinition, PropertyOption } from '@Protocol/ProtocolTypes'
+import { t } from '@Renderer/Services/I18n'
 
 const props = defineProps<{
   definition: PropertyDefinition
@@ -101,7 +102,7 @@ async function browse(): Promise<void> {
   />
   <div v-else-if="definition.type === 'Path'" class="flex w-full gap-2">
     <InputText v-model="textValue" class="flex-1" autocomplete="off" />
-    <Button severity="secondary" aria-label="Browse" @click="browse">
+    <Button severity="secondary" :aria-label="t('Browse')" @click="browse">
       <FolderOpen :size="15" />
     </Button>
   </div>

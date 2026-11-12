@@ -1,4 +1,5 @@
 import type { StatsSnapshot } from '@Protocol/ProtocolTypes'
+import { t } from './I18n'
 
 export type HealthLevel = 'waiting' | 'excellent' | 'good' | 'poor' | 'bad'
 
@@ -65,7 +66,13 @@ export function assessHealth(
   const first = recent[0]
   const last = recent[recent.length - 1]
   if (first === undefined || last === undefined || recent.length < MinimumWindow) {
-    return { level: 'waiting', label: 'Measuring', networkDropPercent: 0, lagPercent: 0, tips: [] }
+    return {
+      level: 'waiting',
+      label: t('Measuring'),
+      networkDropPercent: 0,
+      lagPercent: 0,
+      tips: []
+    }
   }
   const frames = last.totalFrames - first.totalFrames
   const networkDropPercent = share(last.networkDroppedFrames - first.networkDroppedFrames, frames)
@@ -92,7 +99,9 @@ export function assessHealth(
   }
   if (networkDropPercent >= 1 || congestion >= 0.2) {
     tips.push(
-      'The connection to the platform is struggling. Lower the stream bitrate or use a cable instead of Wi-Fi.'
+      t(
+        'The connection to the platform is struggling. Lower the stream bitrate or use a cable instead of Wi-Fi.'
+      )
     )
   }
 
@@ -105,17 +114,19 @@ export function assessHealth(
   }
   if (lagPercent >= 1 || fpsRatio < 0.9) {
     tips.push(
-      'The computer cannot keep up. Lower the resolution or frame rate, close other programs or pick a hardware encoder.'
+      t(
+        'The computer cannot keep up. Lower the resolution or frame rate, close other programs or pick a hardware encoder.'
+      )
     )
   }
 
   if (bitrateRatio < 0.6 && networkDropPercent < 1) {
     raise('poor')
-    tips.push('The sent bitrate is well below the target, so the line may be too slow.')
+    tips.push(t('The sent bitrate is well below the target, so the line may be too slow.'))
   }
   if (last.cpu >= 95) {
     raise('poor')
-    tips.push('The processor is almost fully used.')
+    tips.push(t('The processor is almost fully used.'))
   }
 
   const labels: Record<HealthLevel, string> = {
@@ -125,7 +136,7 @@ export function assessHealth(
     poor: 'Unstable',
     bad: 'Bad'
   }
-  return { level, label: labels[level], networkDropPercent, lagPercent, tips }
+  return { level, label: t(labels[level]), networkDropPercent, lagPercent, tips }
 }
 
 export function sparklinePoints(values: readonly number[], width: number, height: number): string {

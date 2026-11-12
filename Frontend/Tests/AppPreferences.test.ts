@@ -5,10 +5,16 @@ import { priorityLevel } from '../Source/Main/ProcessPriority'
 
 describe('app preferences', () => {
   test('accepts a complete, valid set and rejects anything else', () => {
-    const valid = { confirmExit: true, showTrayIcon: false, processPriority: 'High' }
+    const valid = {
+      language: 'hu',
+      confirmExit: true,
+      showTrayIcon: false,
+      processPriority: 'High'
+    }
     expect(isAppPreferences(valid)).toBe(true)
     expect(isAppPreferences({ ...valid, processPriority: 'Realtime' })).toBe(false)
     expect(isAppPreferences({ ...valid, confirmExit: 'yes' })).toBe(false)
+    expect(isAppPreferences({ ...valid, language: 'xx' })).toBe(false)
     expect(isAppPreferences({ confirmExit: true })).toBe(false)
     expect(isAppPreferences(null)).toBe(false)
   })

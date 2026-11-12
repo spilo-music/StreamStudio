@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import type { UpdateStatus, WhatsNew } from '@Common/UpdateContract'
 import type { Unsubscribe } from '@Renderer/Services/IIpcClient'
 import { useUiStore } from './UiStore'
+import { t } from '@Renderer/Services/I18n'
 
 interface UpdatesStoreState {
   status: UpdateStatus | null
@@ -62,7 +63,9 @@ export const useUpdatesStore = defineStore('updates', {
       if (status.phase === 'ready' && this.announced !== status.availableVersion) {
         this.announced = status.availableVersion
         useUiStore().notify(
-          `Version ${status.availableVersion} is ready. Install it from Settings, General.`,
+          t('Version {version} is ready. Install it from Settings, General.', {
+            version: status.availableVersion
+          }),
           'info'
         )
       }

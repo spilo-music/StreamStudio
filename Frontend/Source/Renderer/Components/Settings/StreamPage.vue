@@ -18,6 +18,7 @@ import {
   DestinationKinds,
   DestinationPresets
 } from '@Renderer/Services/Destinations'
+import { t } from '@Renderer/Services/I18n'
 
 const model = defineModel<StreamSettings>({ required: true })
 const accounts = useAccountsStore()
@@ -32,8 +33,8 @@ async function confirmDisconnect(): Promise<void> {
 }
 
 const protocols = [
-  { label: 'RTMP / RTMPS', value: 'Rtmp' },
-  { label: 'SRT', value: 'Srt' }
+  { label: t('RTMP / RTMPS'), value: 'Rtmp' },
+  { label: t('SRT'), value: 'Srt' }
 ]
 
 function add(kind: (typeof DestinationKinds)[number]): void {
@@ -46,10 +47,13 @@ function remove(index: number): void {
 </script>
 
 <template>
-  <SettingsSection title="Destinations">
+  <SettingsSection :title="t('Destinations')">
     <p class="mb-3 text-2xs text-content-muted">
-      Go Live streams to every enabled destination at once, with one shared encode. Stream keys are
-      kept in memory only.
+      {{
+        t(
+          'Go Live streams to every enabled destination at once, with one shared encode. Stream keys are kept in memory only.'
+        )
+      }}
     </p>
     <div
       v-for="(destination, index) in model.destinations"
@@ -70,28 +74,32 @@ function remove(index: number): void {
           <Trash2 :size="14" />
         </Button>
       </div>
-      <SettingsRow v-if="providerOf(destination.kind) !== null" label="Account" tag="div">
+      <SettingsRow v-if="providerOf(destination.kind) !== null" :label="t('Account')" tag="div">
         <div
           v-if="accounts.statusOf(destination.kind)?.configured !== true"
           class="flex items-center gap-2 text-content-muted"
         >
-          <span class="flex-1">Not configured. Add your client IDs to oauth.local.json.</span>
+          <span class="flex-1">{{
+            t('Not configured. Add your client IDs to oauth.local.json.')
+          }}</span>
           <Button
             size="small"
             severity="secondary"
-            label="Open config file"
+            :label="t('Open config file')"
             @click="accounts.openConfig()"
           />
         </div>
         <div v-else-if="accounts.isLinked(destination.kind)" class="flex items-center gap-2">
-          <span class="flex-1 truncate"
-            >Connected as {{ accounts.statusOf(destination.kind)?.displayName }}</span
-          >
+          <span class="flex-1 truncate">{{
+            t('Connected as {name}', {
+              name: accounts.statusOf(destination.kind)?.displayName ?? ''
+            })
+          }}</span>
           <Button
             size="small"
             severity="danger"
             outlined
-            label="Disconnect"
+            :label="t('Disconnect')"
             @click="disconnecting = destination"
           />
         </div>
@@ -101,29 +109,29 @@ function remove(index: number): void {
         >
           <span class="flex-1">
             <template v-if="accounts.statusOf(destination.kind)?.pending?.userCode">
-              Enter code
+              {{ t('Enter code') }}
               <strong class="tracking-widest">{{
                 accounts.statusOf(destination.kind)?.pending?.userCode
               }}</strong>
-              in the browser window that opened
+              {{ t('in the browser window that opened') }}
             </template>
-            <template v-else>Finish signing in in the window that opened</template>
+            <template v-else>{{ t('Finish signing in in the window that opened') }}</template>
           </span>
           <Button
             size="small"
             severity="secondary"
-            label="Cancel"
+            :label="t('Cancel')"
             @click="accounts.cancel(destination.kind)"
           />
         </div>
         <div v-else class="flex items-center gap-2">
-          <Button size="small" label="Connect" @click="accounts.link(destination.kind)" />
+          <Button size="small" :label="t('Connect')" @click="accounts.link(destination.kind)" />
           <span class="text-2xs text-status-live">{{
             accounts.statusOf(destination.kind)?.error
           }}</span>
         </div>
       </SettingsRow>
-      <SettingsRow v-if="destination.kind === 'custom'" label="Protocol">
+      <SettingsRow v-if="destination.kind === 'custom'" :label="t('Protocol')">
         <Select
           v-model="destination.protocol"
           :options="protocols"
@@ -132,13 +140,13 @@ function remove(index: number): void {
           fluid
         />
       </SettingsRow>
-      <SettingsRow v-if="!accounts.isLinked(destination.kind)" label="Server">
+      <SettingsRow v-if="!accounts.isLinked(destination.kind)" :label="t('Server')">
         <InputText v-model="destination.url" fluid autocomplete="off" />
       </SettingsRow>
       <SettingsRow
         v-if="!accounts.isLinked(destination.kind)"
-        label="Stream key"
-        hint="Kept in memory only"
+        :label="t('Stream key')"
+        :hint="t('Kept in memory only')"
       >
         <Password
           v-model="destination.key"
@@ -152,7 +160,7 @@ function remove(index: number): void {
       </SettingsRow>
     </div>
     <p v-if="model.destinations.length === 0" class="mb-2 text-content-muted">
-      No destinations yet. Add one below.
+      {{ t('No destinations yet. Add one below.') }}
     </p>
     <div class="flex flex-wrap gap-2">
       <Button
@@ -163,12 +171,12 @@ function remove(index: number): void {
         @click="add(kind)"
       >
         <DestinationBadge :kind="kind" :size="18" />
-        <span class="ml-1">{{ DestinationPresets[kind].label }}</span>
+        <span class="ml-1">{{ t(DestinationPresets[kind].label) }}</span>
       </Button>
     </div>
   </SettingsSection>
-  <SettingsSection title="Encoding">
-    <SettingsRow label="Video bitrate" hint="Kbps, shared by all destinations">
+  <SettingsSection :title="t('Encoding')">
+    <SettingsRow :label="t('Video bitrate')" :hint="t('Kbps, shared by all destinations')">
       <InputNumber
         v-model="model.bitrateKbps"
         fluid
@@ -182,18 +190,22 @@ function remove(index: number): void {
   <Dialog
     :visible="disconnecting !== null"
     modal
-    header="Disconnect account?"
+    :header="t('Disconnect account?')"
     :draggable="false"
     :style="{ width: '26rem', maxWidth: '94vw' }"
     @update:visible="disconnecting = null"
   >
     <p class="mb-5 text-content-secondary">
-      Disconnect {{ disconnecting?.name }}? The saved sign-in is removed, and you will need to
-      connect again before you can stream there without a stream key.
+      {{
+        t(
+          'Disconnect {name}? The saved sign-in is removed, and you will need to connect again before you can stream there without a stream key.',
+          { name: disconnecting?.name ?? '' }
+        )
+      }}
     </p>
     <div class="flex justify-end gap-2">
-      <Button text severity="secondary" label="Cancel" @click="disconnecting = null" />
-      <Button severity="danger" label="Disconnect" @click="confirmDisconnect" />
+      <Button text severity="secondary" :label="t('Cancel')" @click="disconnecting = null" />
+      <Button severity="danger" :label="t('Disconnect')" @click="confirmDisconnect" />
     </div>
   </Dialog>
 </template>

@@ -6,16 +6,18 @@ import ToggleSwitch from 'primevue/toggleswitch'
 import { computed, ref } from 'vue'
 import SettingsRow from '@Renderer/Components/Settings/SettingsRow.vue'
 import SettingsSection from '@Renderer/Components/Settings/SettingsSection.vue'
+import { Languages } from '@Common/I18n'
 import type { GeneralSettings } from '@Renderer/Models/SettingsModel'
 import { useOutputStore } from '@Renderer/Stores/OutputStore'
 import { useUpdatesStore } from '@Renderer/Stores/UpdatesStore'
+import { t } from '@Renderer/Services/I18n'
 
 const model = defineModel<GeneralSettings>({ required: true })
 const emit = defineEmits<{ autoSettings: [] }>()
 const captureOptions = [
-  { label: 'Automatic', value: 'Auto' },
-  { label: 'Always', value: 'Always' },
-  { label: 'Never', value: 'Never' }
+  { label: t('Automatic'), value: 'Auto' },
+  { label: t('Always'), value: 'Always' },
+  { label: t('Never'), value: 'Never' }
 ]
 const updates = useUpdatesStore()
 const output = useOutputStore()
@@ -24,24 +26,33 @@ const confirmInstall = ref(false)
 const updateText = computed(() => {
   const status = updates.status
   if (status === null) {
-    return 'Loading...'
+    return t('Loading...')
   }
   if (!status.supported) {
-    return `Version ${status.currentVersion}. Updates work only in the installed app.`
+    return t('Version {version}. Updates work only in the installed app.', {
+      version: status.currentVersion
+    })
   }
   switch (status.phase) {
     case 'checking':
-      return `Version ${status.currentVersion}. Checking...`
+      return t('Version {version}. Checking...', { version: status.currentVersion })
     case 'downloading':
-      return `Downloading version ${status.availableVersion}, ${String(Math.round(status.progress * 100))}%`
+      return t('Downloading version {version}, {percent}%', {
+        version: status.availableVersion,
+        percent: Math.round(status.progress * 100)
+      })
     case 'ready':
-      return `Version ${status.availableVersion} is ready to install.`
+      return t('Version {version} is ready to install.', { version: status.availableVersion })
     case 'reinstall':
-      return `Version ${status.availableVersion} needs a fresh download of the installer.`
+      return t('Version {version} needs a fresh download of the installer.', {
+        version: status.availableVersion
+      })
     case 'error':
       return status.error
     default:
-      return `Version ${status.currentVersion}. You have the latest version.`
+      return t('Version {version}. You have the latest version.', {
+        version: status.currentVersion
+      })
   }
 })
 
@@ -60,29 +71,44 @@ function installNow(): void {
 </script>
 
 <template>
-  <SettingsSection title="Automatic settings">
-    <SettingsRow
-      label="Best settings for this computer"
-      hint="Tests your internet and hardware, then picks bitrate, resolution, frame rate and encoder"
-      tag="div"
-    >
-      <Button label="Run Auto Settings" size="small" @click="emit('autoSettings')" />
+  <SettingsSection :title="t('Language')">
+    <SettingsRow :label="t('Language')" :hint="t('Applies as soon as you press OK')">
+      <Select
+        v-model="model.language"
+        :options="[...Languages]"
+        option-label="label"
+        option-value="code"
+        fluid
+      />
     </SettingsRow>
   </SettingsSection>
-  <SettingsSection title="Updates">
-    <SettingsRow label="StreamStudio" :hint="updates.status?.notes ?? ''" tag="div">
+  <SettingsSection :title="t('Automatic settings')">
+    <SettingsRow
+      :label="t('Best settings for this computer')"
+      :hint="
+        t(
+          'Tests your internet and hardware, then picks bitrate, resolution, frame rate and encoder'
+        )
+      "
+      tag="div"
+    >
+      <Button :label="t('Run Auto Settings')" size="small" @click="emit('autoSettings')" />
+    </SettingsRow>
+  </SettingsSection>
+  <SettingsSection :title="t('Updates')">
+    <SettingsRow :label="t('StreamStudio')" :hint="updates.status?.notes ?? ''" tag="div">
       <div class="flex items-center gap-2">
         <span class="flex-1 text-content-secondary">{{ updateText }}</span>
         <Button
           v-if="updates.status?.phase === 'ready'"
           size="small"
-          label="Restart and update"
+          :label="t('Restart and update')"
           @click="startInstall"
         />
         <Button
           v-else-if="updates.status?.phase === 'reinstall' && updates.status.installerUrl !== ''"
           size="small"
-          label="Open download page"
+          :label="t('Open download page')"
           as="a"
           :href="updates.status.installerUrl"
           target="_blank"
@@ -92,7 +118,7 @@ function installNow(): void {
           v-else
           size="small"
           severity="secondary"
-          label="Check now"
+          :label="t('Check now')"
           :disabled="
             updates.status === null ||
             !updates.status.supported ||
@@ -107,23 +133,27 @@ function installNow(): void {
       {{ updates.status.lastResult }}
     </p>
   </SettingsSection>
-  <SettingsSection title="Output">
-    <SettingsRow label="Confirm stop streaming">
+  <SettingsSection :title="t('Output')">
+    <SettingsRow :label="t('Confirm stop streaming')">
       <ToggleSwitch v-model="model.confirmStopStreaming" />
     </SettingsRow>
-    <SettingsRow label="Confirm on exit">
+    <SettingsRow :label="t('Confirm on exit')">
       <ToggleSwitch v-model="model.confirmExit" />
     </SettingsRow>
   </SettingsSection>
-  <SettingsSection title="Interface">
-    <SettingsRow label="Animations" hint="Turn off on slower computers">
+  <SettingsSection :title="t('Interface')">
+    <SettingsRow :label="t('Animations')" :hint="t('Turn off on slower computers')">
       <ToggleSwitch v-model="model.animations" />
     </SettingsRow>
   </SettingsSection>
-  <SettingsSection title="System">
+  <SettingsSection :title="t('System')">
     <SettingsRow
-      label="Hide from screen capture"
-      hint="Automatic hides the window only while a Display Capture is visible. Screenshots of the window are blocked while hidden"
+      :label="t('Hide from screen capture')"
+      :hint="
+        t(
+          'Automatic hides the window only while a Display Capture is visible. Screenshots of the window are blocked while hidden'
+        )
+      "
     >
       <Select
         v-model="model.captureProtection"
@@ -134,15 +164,19 @@ function installNow(): void {
       />
     </SettingsRow>
     <SettingsRow
-      label="Hotkeys in the background"
-      hint="Lets the hotkeys work while a game or another program is in front. Another program that uses the same keys can block them"
+      :label="t('Hotkeys in the background')"
+      :hint="
+        t(
+          'Lets the hotkeys work while a game or another program is in front. Another program that uses the same keys can block them'
+        )
+      "
     >
       <ToggleSwitch v-model="model.globalHotkeys" />
     </SettingsRow>
-    <SettingsRow label="Show tray icon">
+    <SettingsRow :label="t('Show tray icon')">
       <ToggleSwitch v-model="model.showTrayIcon" />
     </SettingsRow>
-    <SettingsRow label="Check for updates automatically">
+    <SettingsRow :label="t('Check for updates automatically')">
       <ToggleSwitch v-model="model.autoUpdates" />
     </SettingsRow>
   </SettingsSection>
@@ -150,18 +184,21 @@ function installNow(): void {
   <Dialog
     :visible="confirmInstall"
     modal
-    header="You are live"
+    :header="t('You are live')"
     :draggable="false"
     :style="{ width: '26rem', maxWidth: '94vw' }"
     @update:visible="confirmInstall = false"
   >
     <p class="mb-5 text-content-secondary">
-      Installing the update closes the app and stops your stream. Wait until the stream has ended if
-      you can.
+      {{
+        t(
+          'Installing the update closes the app and stops your stream. Wait until the stream has ended if you can.'
+        )
+      }}
     </p>
     <div class="flex justify-end gap-2">
-      <Button text severity="secondary" label="Not now" @click="confirmInstall = false" />
-      <Button severity="danger" label="Stop and update" @click="installNow" />
+      <Button text severity="secondary" :label="t('Not now')" @click="confirmInstall = false" />
+      <Button severity="danger" :label="t('Stop and update')" @click="installNow" />
     </div>
   </Dialog>
 </template>

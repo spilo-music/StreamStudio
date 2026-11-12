@@ -10,6 +10,7 @@ import { XboxApi } from './XboxApi'
 import { XboxAuth } from './XboxAuth'
 import type { XboxTokenVault } from './XboxAuth'
 import { XboxService } from './XboxService'
+import { mt } from '../MainI18n'
 
 class EncryptedTokenVault implements XboxTokenVault {
   public constructor(private readonly path: string) {}
@@ -90,7 +91,7 @@ export class XboxBridge {
         this.windows.show({
           key: 'xbox',
           url,
-          title: 'Connect Xbox',
+          title: mt('Connect Xbox'),
           dismissed: () => {
             service.cancelLink()
           }

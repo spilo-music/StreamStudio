@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import type { XboxStatus } from '@Common/XboxContract'
 import type { Unsubscribe } from '@Renderer/Services/IIpcClient'
 import { useUiStore } from './UiStore'
+import { t } from '@Renderer/Services/I18n'
 
 interface XboxStoreState {
   status: XboxStatus | null
@@ -38,7 +39,7 @@ export const useXboxStore = defineStore('xbox', {
       try {
         await this.services.desktop.linkXbox()
       } catch (error) {
-        useUiStore().notify(error instanceof Error ? error.message : 'Sign-in failed', 'error')
+        useUiStore().notify(error instanceof Error ? error.message : t('Sign-in failed'), 'error')
       } finally {
         this.busy = false
       }

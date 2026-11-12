@@ -7,14 +7,15 @@ import { computed, onMounted } from 'vue'
 import { FilterDescriptions, filterByKind, numericValue } from '@Renderer/Services/AudioFilters'
 import type { FilterDescription, FilterKind } from '@Renderer/Services/AudioFilters'
 import { useAudioStore } from '@Renderer/Stores/AudioStore'
+import { t } from '@Renderer/Services/I18n'
 
 const props = defineProps<{ channel: string }>()
 
 const audio = useAudioStore()
 const filters = computed(() => audio.filters[props.channel] ?? [])
 const methods = [
-  { label: 'RNNoise (best quality)', value: 'rnnoise' },
-  { label: 'Speex (lighter on the processor)', value: 'speex' }
+  { label: t('RNNoise (best quality)'), value: 'rnnoise' },
+  { label: t('Speex (lighter on the processor)'), value: 'speex' }
 ]
 
 onMounted(() => {
@@ -56,15 +57,22 @@ function changeMethod(value: string): void {
   <div class="flex flex-col gap-3">
     <div class="flex items-center justify-between gap-3">
       <p class="text-2xs text-content-muted">
-        Filters work on this sound before it is mixed into the stream. Turn them on while you talk
-        and listen with the headphone button.
+        {{
+          t(
+            'Filters work on this sound before it is mixed into the stream. Turn them on while you talk and listen with the headphone button.'
+          )
+        }}
       </p>
       <div class="flex shrink-0 gap-2">
-        <Button size="small" label="Recommended voice" @click="audio.applyVoicePreset(channel)" />
+        <Button
+          size="small"
+          :label="t('Recommended voice')"
+          @click="audio.applyVoicePreset(channel)"
+        />
         <Button
           size="small"
           severity="secondary"
-          label="All off"
+          :label="t('All off')"
           @click="audio.disableFilters(channel)"
         />
       </div>
@@ -76,8 +84,8 @@ function changeMethod(value: string): void {
     >
       <label class="flex cursor-pointer items-center justify-between gap-3">
         <span>
-          <span class="block font-medium">{{ description.title }}</span>
-          <span class="block text-2xs text-content-muted">{{ description.hint }}</span>
+          <span class="block font-medium">{{ t(description.title) }}</span>
+          <span class="block text-2xs text-content-muted">{{ t(description.hint) }}</span>
         </span>
         <ToggleSwitch
           :model-value="enabled(description.kind)"
@@ -94,7 +102,7 @@ function changeMethod(value: string): void {
           option-value="value"
           :options="methods"
           :model-value="method()"
-          aria-label="Noise suppression method"
+          :aria-label="t('Noise suppression method')"
           @update:model-value="changeMethod"
         />
         <div
@@ -102,7 +110,7 @@ function changeMethod(value: string): void {
           :key="slider.key"
           class="flex items-center gap-3"
         >
-          <span class="w-28 shrink-0 text-2xs text-content-secondary">{{ slider.label }}</span>
+          <span class="w-28 shrink-0 text-2xs text-content-secondary">{{ t(slider.label) }}</span>
           <Slider
             class="flex-1"
             :model-value="sliderValue(description.kind, slider.key)"

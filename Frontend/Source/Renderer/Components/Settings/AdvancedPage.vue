@@ -6,6 +6,7 @@ import SettingsSection from '@Renderer/Components/Settings/SettingsSection.vue'
 import { ProcessPriorities } from '@Common/AppPreferences'
 import type { AdvancedSettings } from '@Renderer/Models/SettingsModel'
 import { useUiStore } from '@Renderer/Stores/UiStore'
+import { t } from '@Renderer/Services/I18n'
 
 const model = defineModel<AdvancedSettings>({ required: true })
 const ui = useUiStore()
@@ -13,28 +14,38 @@ const ui = useUiStore()
 async function copyReport(): Promise<void> {
   try {
     await window.desktop.copyDiagnostics()
-    ui.notify('The report is copied. Paste it where you report the problem.', 'info')
+    ui.notify(t('The report is copied. Paste it where you report the problem.'), 'info')
   } catch (error) {
     ui.reportError(error)
   }
 }
 
-const priorities = [...ProcessPriorities]
+const priorities = ProcessPriorities.map((value) => ({ label: t(value), value }))
 </script>
 
 <template>
-  <SettingsSection title="General">
-    <SettingsRow label="Process priority">
-      <Select v-model="model.processPriority" :options="priorities" fluid />
+  <SettingsSection :title="t('General')">
+    <SettingsRow :label="t('Process priority')">
+      <Select
+        v-model="model.processPriority"
+        :options="priorities"
+        option-label="label"
+        option-value="value"
+        fluid
+      />
     </SettingsRow>
   </SettingsSection>
-  <SettingsSection title="Diagnostics">
+  <SettingsSection :title="t('Diagnostics')">
     <SettingsRow
-      label="Problem report"
-      hint="Copies the app and computer details and the latest backend log. Passwords, tokens and stream keys are left out, and nothing is sent anywhere"
+      :label="t('Problem report')"
+      :hint="
+        t(
+          'Copies the app and computer details and the latest backend log. Passwords, tokens and stream keys are left out, and nothing is sent anywhere'
+        )
+      "
       tag="div"
     >
-      <Button label="Copy report" size="small" severity="secondary" @click="copyReport" />
+      <Button :label="t('Copy report')" size="small" severity="secondary" @click="copyReport" />
     </SettingsRow>
   </SettingsSection>
 </template>

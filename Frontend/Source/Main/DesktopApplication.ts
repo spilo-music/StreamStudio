@@ -6,6 +6,7 @@ import { BackendSupervisor } from './BackendSupervisor'
 import { BridgeRegistrar } from './BridgeRegistrar'
 import { ChildProcessLauncher } from './ChildProcessLauncher'
 import { ExponentialBackoffPolicy } from './ExponentialBackoffPolicy'
+import { loadMainLanguage } from './MainI18n'
 import { MainWindow } from './MainWindow'
 import { UpdateBridge } from './Updates/UpdateBridge'
 import { WebSocketBackendClient } from './WebSocketBackendClient'
@@ -31,6 +32,7 @@ export class DesktopApplication {
       this.handleBeforeQuit(event)
     })
 
+    loadMainLanguage(join(app.getPath('userData'), 'language.json'))
     await app.whenReady()
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, decide) => {
       decide(false)

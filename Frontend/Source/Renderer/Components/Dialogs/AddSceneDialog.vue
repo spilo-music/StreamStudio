@@ -5,6 +5,7 @@ import InputText from 'primevue/inputtext'
 import { ref } from 'vue'
 import { useSceneStore } from '@Renderer/Stores/SceneStore'
 import { useUiStore } from '@Renderer/Stores/UiStore'
+import { t } from '@Renderer/Services/I18n'
 
 const sceneStore = useSceneStore()
 const ui = useUiStore()
@@ -29,16 +30,16 @@ async function submit(): Promise<void> {
   <Dialog
     visible
     modal
-    header="Add Scene"
+    :header="t('Add Scene')"
     :draggable="false"
     :style="{ width: '24rem' }"
     @update:visible="ui.closeDialog()"
   >
     <form class="flex flex-col gap-4" @submit.prevent="submit">
-      <InputText v-model="name" fluid autofocus autocomplete="off" aria-label="Scene name" />
+      <InputText v-model="name" fluid autofocus autocomplete="off" :aria-label="t('Scene name')" />
       <div class="flex justify-end gap-2">
-        <Button text severity="secondary" label="Cancel" @click="ui.closeDialog()" />
-        <Button type="submit" label="Add" :disabled="name.trim() === '' || submitting" />
+        <Button text severity="secondary" :label="t('Cancel')" @click="ui.closeDialog()" />
+        <Button type="submit" :label="t('Add')" :disabled="name.trim() === '' || submitting" />
       </div>
     </form>
   </Dialog>

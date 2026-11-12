@@ -5,6 +5,7 @@ import Slider from 'primevue/slider'
 import { computed } from 'vue'
 import type { AudioChannelInfo, AudioLevel } from '@Protocol/ProtocolTypes'
 import AudioLevelMeter from '@Renderer/Components/Panels/AudioLevelMeter.vue'
+import { t } from '@Renderer/Services/I18n'
 
 const props = defineProps<{
   channel: AudioChannelInfo
@@ -73,7 +74,7 @@ function handleChange(value: number | number[]): void {
         size="small"
         severity="secondary"
         :class="props.channel.muted ? '!text-status-live' : ''"
-        :aria-label="props.channel.muted ? 'Unmute' : 'Mute'"
+        :aria-label="props.channel.muted ? t('Unmute') : t('Mute')"
         @click="emit('toggleMute')"
       >
         <VolumeX v-if="props.channel.muted" :size="14" />
@@ -85,7 +86,7 @@ function handleChange(value: number | number[]): void {
         size="small"
         severity="secondary"
         :class="props.channel.monitoring ? '!text-primary' : ''"
-        :aria-label="props.channel.monitoring ? 'Stop listening' : 'Listen to this source'"
+        :aria-label="props.channel.monitoring ? t('Stop listening') : t('Listen to this source')"
         :aria-pressed="props.channel.monitoring"
         @click="emit('toggleMonitoring')"
       >
@@ -97,8 +98,8 @@ function handleChange(value: number | number[]): void {
         size="small"
         severity="secondary"
         :class="props.tuned ? '!text-primary' : ''"
-        :aria-label="`Settings for ${props.channel.name}`"
-        :title="props.tuned ? 'Audio settings (filters or delay are on)' : 'Audio settings'"
+        :aria-label="t('Settings for {name}', { name: props.channel.name })"
+        :title="props.tuned ? t('Audio settings (filters or delay are on)') : t('Audio settings')"
         @click="emit('openSettings')"
       >
         <Settings :size="14" />
@@ -108,7 +109,7 @@ function handleChange(value: number | number[]): void {
         :model-value="percent"
         :min="0"
         :max="100"
-        :aria-label="`${props.channel.name} volume`"
+        :aria-label="t('{name} volume', { name: props.channel.name })"
         @update:model-value="handleChange"
       />
       <span class="w-12 text-right font-mono text-[10px] tabular-nums text-content-muted">{{

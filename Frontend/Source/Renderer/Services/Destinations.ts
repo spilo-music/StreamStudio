@@ -6,6 +6,7 @@ import type {
   DestinationInfo,
   DestinationKind
 } from '@Renderer/Models/SettingsModel'
+import { t } from './I18n'
 
 export type InfoField = 'title' | 'category' | 'description' | 'privacy'
 
@@ -92,11 +93,11 @@ export function infoFields(kind: DestinationKind): readonly InfoField[] {
 export function validateUrl(destination: DestinationConfig): string | null {
   const url = destination.url.trim()
   if (url === '') {
-    return 'The server address is missing'
+    return t('The server address is missing')
   }
   const schemes = destination.protocol === 'Srt' ? ['srt://'] : ['rtmp://', 'rtmps://']
   if (!schemes.some((scheme) => url.toLowerCase().startsWith(scheme))) {
-    return `The server address must start with ${schemes.join(' or ')}`
+    return t('The server address must start with {schemes}', { schemes: schemes.join(' / ') })
   }
   return null
 }
@@ -110,7 +111,7 @@ export function validateDestination(destination: DestinationConfig, linked = fal
     return urlProblem
   }
   if (DestinationPresets[destination.kind].keyRequired && destination.key.trim() === '') {
-    return 'The stream key is missing'
+    return t('The stream key is missing')
   }
   return null
 }

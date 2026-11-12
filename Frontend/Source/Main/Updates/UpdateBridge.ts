@@ -9,6 +9,7 @@ import { compareVersions, parseInstalledState } from './UpdateManifest'
 import { UpdateProgressWindow } from './UpdateProgressWindow'
 import { UpdatePublicKey } from './UpdatePublicKey'
 import { UpdateService } from './UpdateService'
+import { mt } from '../MainI18n'
 
 interface ApplyResult {
   ok: boolean
@@ -33,9 +34,16 @@ function describeResult(source: string | null): string {
       source.replace(new RegExp('^' + String.fromCharCode(0xfeff)), '')
     ) as Partial<ApplyResult>
     if (result.ok === true) {
-      return `Updated to version ${result.version ?? ''}`.trim()
+      return mt('Updated to version {version}', { version: result.version ?? '' }).trim()
     }
-    return `The last update could not be installed${result.message ? `: ${result.message}` : ''}. The previous version was restored.`
+    return result.message
+      ? mt(
+          'The last update could not be installed: {message}. The previous version was restored.',
+          {
+            message: result.message
+          }
+        )
+      : mt('The last update could not be installed. The previous version was restored.')
   } catch {
     return ''
   }
@@ -170,10 +178,10 @@ export class UpdateBridge {
     }
     const answer = await dialog.showMessageBox({
       type: 'info',
-      title: 'StreamStudio update',
-      message: `Version ${found.version} is available`,
-      detail: `${notes === '' ? '' : `${notes}\n\n`}Do you want to update to the new version now?`,
-      buttons: [canDownloadInstaller ? 'Download' : 'Update', 'Later'],
+      title: mt('StreamStudio update'),
+      message: mt('Version {version} is available', { version: found.version }),
+      detail: `${notes === '' ? '' : `${notes}\n\n`}${mt('Do you want to update to the new version now?')}`,
+      buttons: [canDownloadInstaller ? mt('Download') : mt('Update'), mt('Later')],
       defaultId: 0,
       cancelId: 1,
       noLink: true
@@ -192,7 +200,7 @@ export class UpdateBridge {
     await this.service.check()
     const status = this.service.status()
     if (status.phase === 'ready') {
-      progress.message('Installing the update', 'StreamStudio restarts in a moment.')
+      progress.message(mt('Installing the update'), mt('StreamStudio restarts in a moment.'))
       progress.progress(1)
       if (this.applyPrepared()) {
         return true
@@ -202,10 +210,10 @@ export class UpdateBridge {
     this.progress = null
     await dialog.showMessageBox({
       type: 'warning',
-      title: 'StreamStudio update',
-      message: 'The update could not be downloaded',
-      detail: `${status.error === '' ? 'Try again later from Settings, General.' : status.error}\n\nStreamStudio starts with the current version.`,
-      buttons: ['OK']
+      title: mt('StreamStudio update'),
+      message: mt('The update could not be downloaded'),
+      detail: `${status.error === '' ? mt('Try again later from Settings, General.') : status.error}\n\n${mt('StreamStudio starts with the current version.')}`,
+      buttons: [mt('OK')]
     })
     return false
   }

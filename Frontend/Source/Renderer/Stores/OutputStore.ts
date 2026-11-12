@@ -21,6 +21,7 @@ import { useConnectionStore } from './ConnectionStore'
 import { useSourceStore } from './SourceStore'
 import { useSettingsStore } from './SettingsStore'
 import { useUiStore } from './UiStore'
+import { t } from '@Renderer/Services/I18n'
 
 interface OutputStoreState {
   streamState: StreamState
@@ -140,7 +141,7 @@ export const useOutputStore = defineStore('output', {
       const settings = useSettingsStore().current
       const active = enabledDestinations(settings)
       if (active.length === 0) {
-        useUiStore().notify('Enable at least one destination in Settings, Streaming.', 'error')
+        useUiStore().notify(t('Enable at least one destination in Settings, Streaming.'), 'error')
         return
       }
       const accounts = useAccountsStore()

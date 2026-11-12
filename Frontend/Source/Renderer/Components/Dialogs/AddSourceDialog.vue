@@ -14,6 +14,7 @@ import { useSceneStore } from '@Renderer/Stores/SceneStore'
 import { useSourceStore } from '@Renderer/Stores/SourceStore'
 import { useUiStore } from '@Renderer/Stores/UiStore'
 import { useXboxStore } from '@Renderer/Stores/XboxStore'
+import { t } from '@Renderer/Services/I18n'
 
 const sourceStore = useSourceStore()
 const ui = useUiStore()
@@ -24,9 +25,9 @@ const xboxConsole = ref('')
 const xboxQuality = ref<720 | 1080>(1080)
 const xboxEnhance = ref('light')
 const enhanceOptions = [
-  { label: 'Sharper picture: light (recommended)', value: 'light' },
-  { label: 'Sharper picture: strong', value: 'strong' },
-  { label: 'Sharper picture: off', value: 'off' }
+  { label: t('Sharper picture: light (recommended)'), value: 'light' },
+  { label: t('Sharper picture: strong'), value: 'strong' },
+  { label: t('Sharper picture: off'), value: 'off' }
 ]
 const qualityOptions = [
   { label: '1080p (best picture)', value: 1080 },
@@ -144,13 +145,13 @@ async function submit(): Promise<void> {
   <Dialog
     visible
     modal
-    header="Add Source"
+    :header="t('Add Source')"
     :draggable="false"
     :style="{ width: '32rem' }"
     @update:visible="ui.closeDialog()"
   >
     <form class="flex flex-col gap-4" @submit.prevent="submit">
-      <div class="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Source type">
+      <div class="grid grid-cols-2 gap-1.5" role="radiogroup" :aria-label="t('Source type')">
         <button
           v-for="entry in SourceCatalog"
           :key="entry.kind"
@@ -162,17 +163,20 @@ async function submit(): Promise<void> {
           @click="kind = entry.kind"
         >
           <component :is="entry.icon" :size="15" class="shrink-0" />
-          <span class="truncate">{{ entry.label }}</span>
+          <span class="truncate">{{ t(entry.label) }}</span>
         </button>
       </div>
       <div v-if="isScene" class="flex flex-col gap-2.5">
         <p v-if="sceneOptions.length === 0" class="text-content-muted">
-          There is no other scene to add. Create another scene first, or the other scenes are
-          already in this one.
+          {{
+            t(
+              'There is no other scene to add. Create another scene first, or the other scenes are already in this one.'
+            )
+          }}
         </p>
         <template v-else>
           <p class="text-content-muted">
-            The chosen scene is shown inside this one, with all its sources and sound.
+            {{ t('The chosen scene is shown inside this one, with all its sources and sound.') }}
           </p>
           <Select
             v-model="nestedScene"
@@ -180,7 +184,7 @@ async function submit(): Promise<void> {
             option-label="label"
             option-value="value"
             fluid
-            aria-label="Scene"
+            :aria-label="t('Scene')"
           />
         </template>
       </div>
@@ -190,14 +194,14 @@ async function submit(): Promise<void> {
         fluid
         autofocus
         autocomplete="off"
-        aria-label="Source name"
+        :aria-label="t('Source name')"
       />
       <div v-if="isXbox" class="flex flex-col gap-2.5">
         <p v-if="!xbox.linked" class="text-content-muted">
-          Sign in with your Microsoft account first: Settings, Xbox.
+          {{ t('Sign in with your Microsoft account first: Settings, Xbox.') }}
         </p>
         <p v-else-if="consoleOptions.length === 0" class="text-content-muted">
-          No consoles were found on your account. Check Settings, Xbox.
+          {{ t('No consoles were found on your account. Check Settings, Xbox.') }}
         </p>
         <template v-else>
           <Select
@@ -206,7 +210,7 @@ async function submit(): Promise<void> {
             option-label="label"
             option-value="value"
             fluid
-            aria-label="Console"
+            :aria-label="t('Console')"
           />
           <Select
             v-model="xboxQuality"
@@ -214,7 +218,7 @@ async function submit(): Promise<void> {
             option-label="label"
             option-value="value"
             fluid
-            aria-label="Quality"
+            :aria-label="t('Quality')"
           />
           <Select
             v-model="xboxEnhance"
@@ -222,13 +226,13 @@ async function submit(): Promise<void> {
             option-label="label"
             option-value="value"
             fluid
-            aria-label="Sharpening"
+            :aria-label="t('Sharpening')"
           />
         </template>
       </div>
       <div class="flex justify-end gap-2">
-        <Button text severity="secondary" label="Cancel" @click="ui.closeDialog()" />
-        <Button type="submit" label="Add" :disabled="!canSubmit" />
+        <Button text severity="secondary" :label="t('Cancel')" @click="ui.closeDialog()" />
+        <Button type="submit" :label="t('Add')" :disabled="!canSubmit" />
       </div>
     </form>
   </Dialog>

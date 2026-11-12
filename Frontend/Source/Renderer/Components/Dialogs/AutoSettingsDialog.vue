@@ -9,6 +9,7 @@ import type { AppSettings } from '@Renderer/Models/SettingsModel'
 import { describeChanges, recommend } from '@Renderer/Services/AutoSettings'
 import type { Recommendation } from '@Renderer/Services/AutoSettings'
 import { useSystemStore } from '@Renderer/Stores/SystemStore'
+import { t } from '@Renderer/Services/I18n'
 
 const props = defineProps<{ settings: AppSettings }>()
 const emit = defineEmits<{ apply: [recommendation: Recommendation]; close: [] }>()
@@ -42,12 +43,12 @@ const steps = computed(() => {
   const order = ['hardware', 'network', 'done']
   const index = order.indexOf(phase.value)
   return [
-    { label: 'Checking your computer', state: index > 0 ? 'done' : 'active' },
+    { label: t('Checking your computer'), state: index > 0 ? 'done' : 'active' },
     {
-      label: 'Measuring your internet upload speed',
+      label: t('Measuring your internet upload speed'),
       state: index > 1 ? 'done' : index === 1 ? 'active' : 'waiting'
     },
-    { label: 'Choosing the most stable settings', state: index > 1 ? 'done' : 'waiting' }
+    { label: t('Choosing the most stable settings'), state: index > 1 ? 'done' : 'waiting' }
   ]
 })
 
@@ -77,27 +78,29 @@ onBeforeUnmount(() => {
   <Dialog
     visible
     modal
-    header="Automatic settings"
+    :header="t('Automatic settings')"
     :draggable="false"
     :style="{ width: '34rem', maxWidth: '94vw' }"
     @update:visible="close"
   >
     <div v-if="phase === 'idle'" class="flex flex-col gap-3">
       <p class="text-content-secondary">
-        StreamStudio checks your processor, graphics card and memory, then measures your internet
-        upload speed. From that it picks the video bitrate, resolution, frame rate and encoder that
-        stay stable for the platforms you have turned on.
+        {{
+          t(
+            'StreamStudio checks your processor, graphics card and memory, then measures your internet upload speed. From that it picks the video bitrate, resolution, frame rate and encoder that stay stable for the platforms you have turned on.'
+          )
+        }}
       </p>
       <p class="text-2xs text-content-muted">
-        The speed test uploads about 8 seconds of dummy data to the nearest Measurement Lab (M-Lab)
-        server, an open research platform that measures the real internet. The server counts what
-        actually arrives, so your own computer cannot skew the result. M-Lab publishes test results,
-        including your IP address, as open data. Nothing else from your computer is sent. You see
-        the result before anything changes.
+        {{
+          t(
+            'The speed test uploads about 8 seconds of dummy data to the nearest Measurement Lab (M-Lab) server, an open research platform that measures the real internet. The server counts what actually arrives, so your own computer cannot skew the result. M-Lab publishes test results, including your IP address, as open data. Nothing else from your computer is sent. You see the result before anything changes.'
+          )
+        }}
       </p>
       <div class="mt-2 flex justify-end gap-2">
-        <Button text severity="secondary" label="Cancel" @click="close" />
-        <Button label="Start test" @click="start" />
+        <Button text severity="secondary" :label="t('Cancel')" @click="close" />
+        <Button :label="t('Start test')" @click="start" />
       </div>
     </div>
 
@@ -115,14 +118,16 @@ onBeforeUnmount(() => {
       <div v-if="phase === 'network'" class="flex flex-col gap-1.5">
         <ProgressBar :value="percent" :show-value="false" class="!h-1.5" />
         <div class="flex justify-between text-2xs text-content-muted">
-          <span>{{ progress?.stage === 'latency' ? 'Testing latency' : 'Testing upload' }}</span>
+          <span>{{
+            progress?.stage === 'latency' ? t('Testing latency') : t('Testing upload')
+          }}</span>
           <span v-if="progress && progress.stage === 'upload'" class="tabular-nums">
             {{ progress.mbps.toFixed(1) }} Mbps
           </span>
         </div>
       </div>
       <div class="flex justify-end">
-        <Button text severity="secondary" label="Cancel" @click="close" />
+        <Button text severity="secondary" :label="t('Cancel')" @click="close" />
       </div>
     </div>
 
@@ -132,11 +137,11 @@ onBeforeUnmount(() => {
         <span>{{ error }}</span>
       </p>
       <p class="text-2xs text-content-muted">
-        Check your internet connection and try again. Nothing was changed.
+        {{ t('Check your internet connection and try again. Nothing was changed.') }}
       </p>
       <div class="flex justify-end gap-2">
-        <Button text severity="secondary" label="Close" @click="close" />
-        <Button label="Try again" @click="start" />
+        <Button text severity="secondary" :label="t('Close')" @click="close" />
+        <Button :label="t('Try again')" @click="start" />
       </div>
     </div>
 
@@ -146,22 +151,31 @@ onBeforeUnmount(() => {
     >
       <div class="grid grid-cols-2 gap-2 text-2xs">
         <div class="rounded-md bg-surface-raised p-2.5">
-          <div class="mb-0.5 text-content-muted">Internet</div>
+          <div class="mb-0.5 text-content-muted">{{ t('Internet') }}</div>
           <div class="text-[13px] font-semibold tabular-nums">
-            {{ network.uploadMbps.toFixed(1) }} Mbps upload
+            {{ t('{mbps} Mbps upload', { mbps: network.uploadMbps.toFixed(1) }) }}
           </div>
           <div class="text-content-muted tabular-nums">
-            {{ Math.round(network.latencyMs) }} ms ping, {{ Math.round(network.jitterMs) }} ms
-            jitter
+            {{
+              t('{ping} ms ping, {jitter} ms jitter', {
+                ping: Math.round(network.latencyMs),
+                jitter: Math.round(network.jitterMs)
+              })
+            }}
           </div>
           <div v-if="network.server !== ''" class="text-content-muted">
-            Measured against {{ network.server }}
+            {{ t('Measured against {server}', { server: network.server }) }}
           </div>
         </div>
         <div class="rounded-md bg-surface-raised p-2.5">
-          <div class="mb-0.5 text-content-muted">Computer</div>
+          <div class="mb-0.5 text-content-muted">{{ t('Computer') }}</div>
           <div class="truncate text-[13px] font-semibold" :title="hardware.cpuModel">
-            {{ hardware.cpuThreads }} threads, {{ hardware.ramGb }} GB
+            {{
+              t('{threads} threads, {ram} GB', {
+                threads: hardware.cpuThreads,
+                ram: hardware.ramGb
+              })
+            }}
           </div>
           <div class="truncate text-content-muted">{{ recommendation.encoderLabel }}</div>
         </div>
@@ -170,9 +184,9 @@ onBeforeUnmount(() => {
       <table class="w-full text-left">
         <thead>
           <tr class="text-2xs text-content-muted">
-            <th class="py-1 font-normal">Setting</th>
-            <th class="py-1 font-normal">Now</th>
-            <th class="py-1 font-normal">Recommended</th>
+            <th class="py-1 font-normal">{{ t('Setting') }}</th>
+            <th class="py-1 font-normal">{{ t('Now') }}</th>
+            <th class="py-1 font-normal">{{ t('Recommended') }}</th>
           </tr>
         </thead>
         <tbody>
@@ -204,8 +218,8 @@ onBeforeUnmount(() => {
       </ul>
 
       <div class="flex justify-end gap-2">
-        <Button text severity="secondary" label="Cancel" @click="close" />
-        <Button label="Apply these settings" @click="apply" />
+        <Button text severity="secondary" :label="t('Cancel')" @click="close" />
+        <Button :label="t('Apply these settings')" @click="apply" />
       </div>
     </div>
   </Dialog>

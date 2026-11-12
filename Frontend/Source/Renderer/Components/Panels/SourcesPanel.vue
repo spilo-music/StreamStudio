@@ -25,6 +25,7 @@ import { useMotion } from '@Renderer/Services/UseMotion'
 import { useSceneStore } from '@Renderer/Stores/SceneStore'
 import { useSourceStore } from '@Renderer/Stores/SourceStore'
 import { useUiStore } from '@Renderer/Stores/UiStore'
+import { t } from '@Renderer/Services/I18n'
 
 const sourceStore = useSourceStore()
 const ui = useUiStore()
@@ -81,7 +82,7 @@ const menuEntries = computed<ContextMenuEntry[]>(() => {
   const target = selected.value
   return [
     {
-      label: 'Properties',
+      label: t('Properties'),
       icon: Settings2,
       disabled: target === undefined,
       command: () => {
@@ -91,7 +92,7 @@ const menuEntries = computed<ContextMenuEntry[]>(() => {
       }
     },
     {
-      label: target?.visible === false ? 'Show' : 'Hide',
+      label: target?.visible === false ? t('Show') : t('Hide'),
       icon: target?.visible === false ? Eye : EyeOff,
       disabled: target === undefined,
       command: () => {
@@ -101,7 +102,7 @@ const menuEntries = computed<ContextMenuEntry[]>(() => {
       }
     },
     {
-      label: target?.locked === true ? 'Unlock' : 'Lock',
+      label: target?.locked === true ? t('Unlock') : t('Lock'),
       icon: target?.locked === true ? LockOpen : Lock,
       disabled: target === undefined,
       command: () => {
@@ -112,7 +113,7 @@ const menuEntries = computed<ContextMenuEntry[]>(() => {
     },
     { separator: true },
     {
-      label: 'Move Up',
+      label: t('Move Up'),
       icon: ArrowUp,
       disabled: target === undefined || entries.value[0]?.name === target.name,
       command: () => {
@@ -122,7 +123,7 @@ const menuEntries = computed<ContextMenuEntry[]>(() => {
       }
     },
     {
-      label: 'Move Down',
+      label: t('Move Down'),
       icon: ArrowDown,
       disabled:
         target === undefined || entries.value[entries.value.length - 1]?.name === target.name,
@@ -133,7 +134,7 @@ const menuEntries = computed<ContextMenuEntry[]>(() => {
       }
     },
     {
-      label: 'Move to Top',
+      label: t('Move to Top'),
       icon: ArrowUpToLine,
       disabled: target === undefined || entries.value[0]?.name === target.name,
       command: () => {
@@ -143,7 +144,7 @@ const menuEntries = computed<ContextMenuEntry[]>(() => {
       }
     },
     {
-      label: 'Move to Bottom',
+      label: t('Move to Bottom'),
       icon: ArrowDownToLine,
       disabled:
         target === undefined || entries.value[entries.value.length - 1]?.name === target.name,
@@ -155,14 +156,14 @@ const menuEntries = computed<ContextMenuEntry[]>(() => {
     },
     { separator: true },
     {
-      label: 'Add Source',
+      label: t('Add Source'),
       icon: Plus,
       command: () => {
         ui.openDialog('AddSource')
       }
     },
     {
-      label: 'Delete',
+      label: t('Delete'),
       icon: Trash2,
       danger: true,
       disabled: target === undefined,
@@ -180,13 +181,13 @@ function openMenu(event: MouseEvent, name: string): void {
 </script>
 
 <template>
-  <WidgetCard title="Sources" :icon="Layers">
+  <WidgetCard :title="t('Sources')" :icon="Layers">
     <template #actions>
       <Button
         text
         size="small"
         severity="secondary"
-        aria-label="Source Properties"
+        :aria-label="t('Source Properties')"
         :disabled="selectedName === null"
         @click="ui.openSourceProperties(selectedName ?? '')"
       >
@@ -196,7 +197,7 @@ function openMenu(event: MouseEvent, name: string): void {
         text
         size="small"
         severity="secondary"
-        aria-label="Remove Source"
+        :aria-label="t('Remove Source')"
         :disabled="selectedName === null"
         @click="sourceStore.removeSelected()"
       >
@@ -206,7 +207,7 @@ function openMenu(event: MouseEvent, name: string): void {
         text
         size="small"
         severity="secondary"
-        aria-label="Add Source"
+        :aria-label="t('Add Source')"
         :disabled="activeSceneName === null"
         @click="ui.openDialog('AddSource')"
       >
@@ -259,7 +260,7 @@ function openMenu(event: MouseEvent, name: string): void {
             text
             size="small"
             severity="secondary"
-            :aria-label="entry.visible ? 'Hide' : 'Show'"
+            :aria-label="entry.visible ? t('Hide') : t('Show')"
             @click.stop="sourceStore.toggleVisible(entry.name)"
           >
             <Eye v-if="entry.visible" :size="14" />
@@ -269,7 +270,7 @@ function openMenu(event: MouseEvent, name: string): void {
             text
             size="small"
             severity="secondary"
-            :aria-label="entry.locked ? 'Unlock' : 'Lock'"
+            :aria-label="entry.locked ? t('Unlock') : t('Lock')"
             @click.stop="sourceStore.toggleLocked(entry.name)"
           >
             <Lock v-if="entry.locked" :size="14" />
@@ -279,7 +280,7 @@ function openMenu(event: MouseEvent, name: string): void {
       </li>
     </TransitionGroup>
     <div v-else class="flex flex-1 items-center justify-center p-4 text-center text-content-muted">
-      {{ activeSceneName === null ? 'Create a scene first' : 'No sources yet' }}
+      {{ activeSceneName === null ? t('Create a scene first') : t('No sources yet') }}
     </div>
     <ItemContextMenu ref="menu" :entries="menuEntries" />
   </WidgetCard>

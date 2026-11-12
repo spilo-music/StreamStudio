@@ -1,3 +1,4 @@
+import { isLanguageCode } from '@Common/I18n'
 import { defineStore } from 'pinia'
 import { emptyInfo, migrateLegacyStream } from '@Renderer/Services/Destinations'
 import { toVideoEncoder } from '@Renderer/Services/OutputPayloads'
@@ -39,8 +40,12 @@ function loadPersisted(defaults: AppSettings): AppSettings {
     if (output.recordingQuality === 'Same as stream') {
       output.recordingQuality = 'High Quality'
     }
+    const general = { ...defaults.general, ...stored.general }
+    if (!isLanguageCode(general.language)) {
+      general.language = defaults.general.language
+    }
     return {
-      general: { ...defaults.general, ...stored.general },
+      general,
       stream: {
         bitrateKbps: storedStream?.bitrateKbps ?? defaults.stream.bitrateKbps,
         destinations

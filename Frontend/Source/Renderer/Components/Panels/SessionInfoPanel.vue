@@ -7,6 +7,7 @@ import { useMotion } from '@Renderer/Services/UseMotion'
 import { useConnectionStore } from '@Renderer/Stores/ConnectionStore'
 import { useOutputStore } from '@Renderer/Stores/OutputStore'
 import { useSettingsStore } from '@Renderer/Stores/SettingsStore'
+import { t } from '@Renderer/Services/I18n'
 
 const { stats } = storeToRefs(useConnectionStore())
 const { streamState, destinations } = storeToRefs(useOutputStore())
@@ -44,15 +45,15 @@ watch(streamState, () => {
 const badge = computed(() => {
   switch (streamState.value) {
     case 'Live':
-      return { label: 'LIVE', classes: 'bg-status-live text-white' }
+      return { label: t('LIVE'), classes: 'bg-status-live text-white' }
     case 'Starting':
     case 'Reconnecting':
     case 'Stopping':
       return { label: streamState.value.toUpperCase(), classes: 'bg-status-warning text-black' }
     case 'Failed':
-      return { label: 'FAILED', classes: 'bg-status-danger text-white' }
+      return { label: t('FAILED'), classes: 'bg-status-danger text-white' }
     default:
-      return { label: 'OFFLINE', classes: 'bg-content-primary text-black' }
+      return { label: t('OFFLINE'), classes: 'bg-content-primary text-black' }
   }
 })
 
@@ -66,11 +67,11 @@ function formatDuration(totalSeconds: number): string {
 const cells = computed(() => {
   const snapshot = stats.value
   return [
-    { label: 'Uptime', value: snapshot ? formatDuration(snapshot.uptimeSeconds) : '-' },
-    { label: 'FPS', value: snapshot ? snapshot.fps.toFixed(1) : '-' },
-    { label: 'Bitrate', value: snapshot ? `${snapshot.bitrateKbps.toFixed(0)} kb/s` : '-' },
-    { label: 'Dropped', value: snapshot ? String(snapshot.droppedFrames) : '-' },
-    { label: 'CPU', value: snapshot ? `${snapshot.cpuUsagePercent.toFixed(0)} %` : '-' }
+    { label: t('Uptime'), value: snapshot ? formatDuration(snapshot.uptimeSeconds) : '-' },
+    { label: t('FPS'), value: snapshot ? snapshot.fps.toFixed(1) : '-' },
+    { label: t('Bitrate'), value: snapshot ? `${snapshot.bitrateKbps.toFixed(0)} kb/s` : '-' },
+    { label: t('Dropped'), value: snapshot ? String(snapshot.droppedFrames) : '-' },
+    { label: t('CPU'), value: snapshot ? `${snapshot.cpuUsagePercent.toFixed(0)} %` : '-' }
   ]
 })
 </script>

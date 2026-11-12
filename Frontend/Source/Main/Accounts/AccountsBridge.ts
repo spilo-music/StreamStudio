@@ -10,6 +10,7 @@ import { TwitchRedirectUri } from './ProviderClients'
 import { DefaultEndpoints } from './AccountTypes'
 import type { AccountProvider, SecretVault, StoredAccounts, StreamInfoInput } from './AccountTypes'
 import { loadOAuthConfig } from './OAuthConfig'
+import { mt } from '../MainI18n'
 
 const VaultFile = 'accounts.bin'
 
@@ -120,7 +121,7 @@ export class AccountsBridge {
           this.windows.show({
             key: provider,
             url,
-            title: 'Connect Twitch',
+            title: mt('Connect Twitch'),
             dismissed: () => {
               resolve(null)
               this.service.cancel(provider)

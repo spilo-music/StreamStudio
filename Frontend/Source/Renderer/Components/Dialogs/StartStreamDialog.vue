@@ -19,6 +19,7 @@ import { useAccountsStore } from '@Renderer/Stores/AccountsStore'
 import { useOutputStore } from '@Renderer/Stores/OutputStore'
 import { useSettingsStore } from '@Renderer/Stores/SettingsStore'
 import { useUiStore } from '@Renderer/Stores/UiStore'
+import { t } from '@Renderer/Services/I18n'
 
 const settings = useSettingsStore()
 const output = useOutputStore()
@@ -31,9 +32,9 @@ const stage = ref<'form' | 'checking' | 'review'>('form')
 const issues = ref<PreflightIssue[]>([])
 
 const privacyOptions = [
-  { label: 'Public', value: 'public' },
-  { label: 'Unlisted', value: 'unlisted' },
-  { label: 'Private', value: 'private' }
+  { label: t('Public'), value: 'public' },
+  { label: t('Unlisted'), value: 'unlisted' },
+  { label: t('Private'), value: 'private' }
 ]
 
 const destinations = computed(() => draft.value.stream.destinations)
@@ -104,7 +105,7 @@ async function goLive(): Promise<void> {
   <Dialog
     visible
     modal
-    header="Start streaming"
+    :header="t('Start streaming')"
     :draggable="false"
     :style="{ width: '36rem', maxWidth: '94vw' }"
     @update:visible="ui.closeDialog()"
@@ -113,8 +114,8 @@ async function goLive(): Promise<void> {
       <p class="text-content-secondary">
         {{
           hasErrors
-            ? 'Fix these before going live:'
-            : 'Check these first. You can still go live if you are sure:'
+            ? t('Fix these before going live:')
+            : t('Check these first. You can still go live if you are sure:')
         }}
       </p>
       <ul class="flex max-h-[50vh] flex-col gap-2 overflow-y-auto pr-1">
@@ -136,12 +137,12 @@ async function goLive(): Promise<void> {
         </li>
       </ul>
       <div class="mt-1 flex justify-end gap-2">
-        <Button text severity="secondary" label="Back" @click="stage = 'form'" />
-        <Button v-if="!hasErrors" severity="danger" label="Go Live anyway" @click="goLive" />
+        <Button text severity="secondary" :label="t('Back')" @click="stage = 'form'" />
+        <Button v-if="!hasErrors" severity="danger" :label="t('Go Live anyway')" @click="goLive" />
       </div>
     </div>
     <div v-else-if="destinations.length === 0" class="py-4 text-center text-content-muted">
-      No destinations yet. Add Twitch, YouTube or a custom server in Settings, Streaming.
+      {{ t('No destinations yet. Add Twitch, YouTube or a custom server in Settings, Streaming.') }}
     </div>
     <div v-else class="flex max-h-[60vh] flex-col gap-2 overflow-y-auto pr-1">
       <section
@@ -160,11 +161,11 @@ async function goLive(): Promise<void> {
         </div>
         <div v-if="destination.enabled" class="mt-3 flex flex-col gap-2.5">
           <label v-if="has(destination, 'title')" class="flex flex-col gap-1">
-            <span class="text-2xs text-content-muted">Stream title</span>
+            <span class="text-2xs text-content-muted">{{ t('Stream title') }}</span>
             <InputText v-model="destination.info.title" size="small" maxlength="140" fluid />
           </label>
           <label v-if="has(destination, 'category')" class="flex flex-col gap-1">
-            <span class="text-2xs text-content-muted">Category</span>
+            <span class="text-2xs text-content-muted">{{ t('Category') }}</span>
             <AutoComplete
               v-if="destination.kind === 'twitch' && accounts.isLinked('twitch')"
               :model-value="destination.info.category"
@@ -173,7 +174,7 @@ async function goLive(): Promise<void> {
               size="small"
               fluid
               :min-length="2"
-              placeholder="Search Twitch categories"
+              :placeholder="t('Search Twitch categories')"
               :delay="250"
               :pt="{ pcOverlay: { class: 'max-h-80' } }"
               @complete="search($event.query)"
@@ -206,7 +207,7 @@ async function goLive(): Promise<void> {
             />
           </label>
           <label v-if="has(destination, 'description')" class="flex flex-col gap-1">
-            <span class="text-2xs text-content-muted">Description</span>
+            <span class="text-2xs text-content-muted">{{ t('Description') }}</span>
             <Textarea
               v-model="destination.info.description"
               rows="2"
@@ -216,7 +217,7 @@ async function goLive(): Promise<void> {
             />
           </label>
           <label v-if="has(destination, 'privacy')" class="flex flex-col gap-1">
-            <span class="text-2xs text-content-muted">Visibility</span>
+            <span class="text-2xs text-content-muted">{{ t('Visibility') }}</span>
             <Select
               v-model="destination.info.privacy"
               :options="privacyOptions"
@@ -230,7 +231,9 @@ async function goLive(): Promise<void> {
             v-if="destination.key.trim() === '' && !accounts.isLinked(destination.kind)"
             class="flex flex-col gap-1"
           >
-            <span class="text-2xs text-content-muted">Stream key (kept in memory only)</span>
+            <span class="text-2xs text-content-muted">{{
+              t('Stream key (kept in memory only)')
+            }}</span>
             <Password
               v-model="destination.key"
               input-class="w-full"
@@ -252,13 +255,20 @@ async function goLive(): Promise<void> {
       v-if="stage !== 'review' && destinations.length > 0"
       class="mt-3 text-2xs text-content-muted"
     >
-      Titles and categories are remembered for next time. Connected accounts get the title and
-      category pushed automatically and need no stream key.
+      {{
+        t(
+          'Titles and categories are remembered for next time. Connected accounts get the title and category pushed automatically and need no stream key.'
+        )
+      }}
     </p>
     <div v-if="stage !== 'review'" class="mt-4 flex justify-end gap-2">
-      <Button text severity="secondary" label="Cancel" @click="ui.closeDialog()" />
+      <Button text severity="secondary" :label="t('Cancel')" @click="ui.closeDialog()" />
       <Button
-        :label="stage === 'checking' ? 'Checking...' : `Go Live (${String(enabled.length)})`"
+        :label="
+          stage === 'checking'
+            ? t('Checking...')
+            : t('Go Live ({count})', { count: enabled.length })
+        "
         :disabled="!canStart || stage === 'checking'"
         @click="start"
       />

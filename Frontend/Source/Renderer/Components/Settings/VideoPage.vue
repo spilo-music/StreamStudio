@@ -3,6 +3,7 @@ import Select from 'primevue/select'
 import SettingsRow from '@Renderer/Components/Settings/SettingsRow.vue'
 import SettingsSection from '@Renderer/Components/Settings/SettingsSection.vue'
 import type { VideoSettings } from '@Renderer/Models/SettingsModel'
+import { t } from '@Renderer/Services/I18n'
 
 const model = defineModel<VideoSettings>({ required: true })
 
@@ -19,25 +20,28 @@ const resolutions = [
 const filters = ['Bilinear', 'Bicubic', 'Lanczos', 'Area']
 const frameRates = [24, 25, 30, 48, 50, 60, 120]
 const previewScalings = [
-  { label: 'Fill (cover the preview)', value: 'Fill' },
-  { label: 'Fit (show the whole canvas)', value: 'Fit' }
+  { label: t('Fill (cover the preview)'), value: 'Fill' },
+  { label: t('Fit (show the whole canvas)'), value: 'Fit' }
 ]
 </script>
 
 <template>
-  <SettingsSection title="Canvas">
-    <SettingsRow label="Base resolution">
+  <SettingsSection :title="t('Canvas')">
+    <SettingsRow :label="t('Base resolution')">
       <Select v-model="model.baseResolution" :options="resolutions" fluid />
     </SettingsRow>
-    <SettingsRow label="Output resolution">
+    <SettingsRow :label="t('Output resolution')">
       <Select v-model="model.outputResolution" :options="resolutions" fluid />
     </SettingsRow>
-    <SettingsRow label="Downscale filter">
+    <SettingsRow :label="t('Downscale filter')">
       <Select v-model="model.downscaleFilter" :options="filters" fluid />
     </SettingsRow>
   </SettingsSection>
-  <SettingsSection title="Preview">
-    <SettingsRow label="Preview scaling" hint="Fill crops the edges to cover the whole preview">
+  <SettingsSection :title="t('Preview')">
+    <SettingsRow
+      :label="t('Preview scaling')"
+      :hint="t('Fill crops the edges to cover the whole preview')"
+    >
       <Select
         v-model="model.previewScaling"
         :options="previewScalings"
@@ -47,8 +51,8 @@ const previewScalings = [
       />
     </SettingsRow>
   </SettingsSection>
-  <SettingsSection title="Frame rate">
-    <SettingsRow label="FPS">
+  <SettingsSection :title="t('Frame rate')">
+    <SettingsRow :label="t('FPS')">
       <Select v-model="model.fps" :options="frameRates" fluid />
     </SettingsRow>
   </SettingsSection>

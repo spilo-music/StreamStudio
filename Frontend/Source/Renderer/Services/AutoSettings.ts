@@ -1,5 +1,6 @@
 import type { HardwareInfo, NetworkResult } from '@Common/SystemContract'
 import type { AppSettings, DestinationKind } from '@Renderer/Models/SettingsModel'
+import { t } from './I18n'
 
 export interface Recommendation {
   encoder: string
@@ -105,9 +106,9 @@ function hardwareTier(hardware: HardwareInfo): number {
 function encoderLabel(hardware: HardwareInfo): string {
   if (hasHardwareEncoder(hardware)) {
     const vendor = hardware.gpus.find((gpu) => gpu.vendor === 'nvidia') ? 'NVIDIA NVENC' : 'AMD AMF'
-    return `${vendor} (hardware, falls back to software automatically)`
+    return t('{vendor} (hardware, falls back to software automatically)', { vendor })
   }
-  return 'Software x264 (no supported hardware encoder found)'
+  return t('Software x264 (no supported hardware encoder found)')
 }
 
 export function recommend(
@@ -128,24 +129,41 @@ export function recommend(
   const chosen = Tiers[tier] ?? Tiers[LastTier] ?? { resolution: '1280x720', fps: 30 }
   const powerful = hasHardwareEncoder(hardware) || hardware.cpuThreads >= 8
   const notes = [
-    `Upload ${network.uploadMbps.toFixed(1)} Mbps, keeping ${String(Math.round(share * 100))}% as headroom, shared by ${String(count)} destination${count === 1 ? '' : 's'}.`,
-    `The platform limit for your destinations is ${String(cap)} kbps.`,
-    `${hardware.cpuModel}, ${String(hardware.cpuThreads)} threads, ${String(hardware.ramGb)} GB RAM.`
+    t(
+      count === 1
+        ? 'Upload {mbps} Mbps, keeping {headroom}% as headroom, used by 1 destination.'
+        : 'Upload {mbps} Mbps, keeping {headroom}% as headroom, shared by {count} destinations.',
+      {
+        mbps: network.uploadMbps.toFixed(1),
+        headroom: Math.round(share * 100),
+        count
+      }
+    ),
+    t('The platform limit for your destinations is {cap} kbps.', { cap }),
+    t('{cpu}, {threads} threads, {ram} GB RAM.', {
+      cpu: hardware.cpuModel,
+      threads: hardware.cpuThreads,
+      ram: hardware.ramGb
+    })
   ]
   const warnings: string[] = []
   if (perDestination < MinimumBitrate) {
     warnings.push(
-      'Your upload is too slow for this many destinations. Turn one off or expect dropped frames.'
+      t(
+        'Your upload is too slow for this many destinations. Turn one off or expect dropped frames.'
+      )
     )
   }
   if (count > 1 && perDestination < cap) {
-    warnings.push('Streaming to several platforms splits your upload, so the bitrate is lowered.')
+    warnings.push(
+      t('Streaming to several platforms splits your upload, so the bitrate is lowered.')
+    )
   }
   if (network.jitterMs > 20 || network.latencyMs > 120) {
-    warnings.push('Your connection is unsteady, so extra headroom was kept for stability.')
+    warnings.push(t('Your connection is unsteady, so extra headroom was kept for stability.'))
   }
   if (hardware.ramGb < 7) {
-    warnings.push('Less than 8 GB of usable memory, so the quality was lowered.')
+    warnings.push(t('Less than 8 GB of usable memory, so the quality was lowered.'))
   }
   return {
     encoder: 'Auto',
@@ -178,24 +196,24 @@ export function describeChanges(
 ): ChangeRow[] {
   const rows: [string, string, string][] = [
     [
-      'Video bitrate',
+      t('Video bitrate'),
       `${String(settings.stream.bitrateKbps)} kbps`,
       `${String(recommendation.bitrateKbps)} kbps`
     ],
-    ['Output resolution', settings.video.outputResolution, recommendation.outputResolution],
-    ['Frame rate', `${String(settings.video.fps)} fps`, `${String(recommendation.fps)} fps`],
-    ['Encoder', settings.output.encoder, recommendation.encoder],
+    [t('Output resolution'), settings.video.outputResolution, recommendation.outputResolution],
+    [t('Frame rate'), `${String(settings.video.fps)} fps`, `${String(recommendation.fps)} fps`],
+    [t('Encoder'), settings.output.encoder, recommendation.encoder],
     [
-      'Audio bitrate',
+      t('Audio bitrate'),
       `${String(settings.output.audioBitrateKbps)} kbps`,
       `${String(recommendation.audioBitrateKbps)} kbps`
     ],
     [
-      'Keyframe interval',
+      t('Keyframe interval'),
       `${String(settings.output.keyframeIntervalSeconds)} s`,
       `${String(recommendation.keyframeIntervalSeconds)} s`
     ],
-    ['Downscale filter', settings.video.downscaleFilter, recommendation.downscaleFilter]
+    [t('Downscale filter'), settings.video.downscaleFilter, recommendation.downscaleFilter]
   ]
   return rows.map(([label, current, next]) => ({ label, current, next, changed: current !== next }))
 }

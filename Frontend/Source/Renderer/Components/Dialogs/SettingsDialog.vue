@@ -18,6 +18,7 @@ import { validateUrl } from '@Renderer/Services/Destinations'
 import { useMotion } from '@Renderer/Services/UseMotion'
 import { useSettingsStore } from '@Renderer/Stores/SettingsStore'
 import { useUiStore } from '@Renderer/Stores/UiStore'
+import { t } from '@Renderer/Services/I18n'
 
 type PageId = 'General' | 'Stream' | 'Xbox' | 'Output' | 'Video' | 'Hotkeys' | 'Advanced'
 
@@ -41,7 +42,7 @@ const autoOpen = ref(false)
 function applyAuto(recommendation: Recommendation): void {
   applyRecommendation(draft.value, recommendation)
   autoOpen.value = false
-  ui.notify('Automatic settings are filled in. Press OK to save them.', 'info')
+  ui.notify(t('Automatic settings are filled in. Press OK to save them.'), 'info')
 }
 
 function apply(): boolean {
@@ -68,7 +69,7 @@ function accept(): void {
   <Dialog
     visible
     modal
-    header="Settings"
+    :header="t('Settings')"
     :draggable="false"
     :style="{ width: '58rem' }"
     :pt="{ content: { class: '!p-0' } }"
@@ -84,7 +85,7 @@ function accept(): void {
           @click="page = entry.id"
         >
           <component :is="entry.icon" :size="15" />
-          {{ entry.id }}
+          {{ t(entry.id) }}
         </button>
       </nav>
       <div class="min-w-0 flex-1 overflow-y-auto px-4 py-2">
@@ -109,10 +110,10 @@ function accept(): void {
       </div>
     </div>
     <template #footer>
-      <span class="mr-auto text-2xs text-content-muted"
-        >Changes are applied when you press OK.</span
-      >
-      <Button text severity="secondary" label="Cancel" @click="ui.closeDialog()" />
+      <span class="mr-auto text-2xs text-content-muted">{{
+        t('Changes are applied when you press OK.')
+      }}</span>
+      <Button text severity="secondary" :label="t('Cancel')" @click="ui.closeDialog()" />
       <Button label="OK" @click="accept" />
     </template>
   </Dialog>

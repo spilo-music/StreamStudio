@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import InputText from 'primevue/inputtext'
 import { formatHotkey } from '@Renderer/Services/HotkeyFormatter'
+import { t } from '@Renderer/Services/I18n'
 
 const model = defineModel<string>({ required: true })
 
@@ -22,7 +23,7 @@ function capture(event: KeyboardEvent): void {
     :model-value="model"
     readonly
     fluid
-    placeholder="Press keys, Backspace to clear"
+    :placeholder="t('Press keys, Backspace to clear')"
     @keydown="capture"
   />
 </template>

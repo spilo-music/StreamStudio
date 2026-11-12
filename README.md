@@ -178,6 +178,12 @@ Google only accepts the device sign-in with the client secret, and a secret insi
 - YouTube still uses the device sign-in in the system browser, because Google refuses sign-in inside embedded windows.
 - A client secret in `oauth.local.json` (developer machines) still works and is then used directly. `Frontend/Scripts/StageOauth.ts` never copies a secret into a build.
 
+## Languages
+
+Settings, General, Language switches the whole app between English (default), Magyar, Français, Deutsch, Español, Italiano, Português, Polski, Türkçe, Русский, 日本語, 한국어 and 简体中文. The choice applies as soon as OK is pressed and is also used by the native windows (update prompt, quit confirmation, tray menu), which read it from `language.json` in the user data folder at startup.
+
+How it works: the English text is the key. Code and templates write `t('Go Live')` or `t('Version {version} is ready', { version })`; `Frontend/Source/Common/Locales/<Language>.ts` maps English text to the translation, and a text without an entry falls back to English. A test checks that every translation keeps the placeholders of its English text. Backend error messages stay in English.
+
 ## Automatic settings
 
 Settings, General, Run Auto Settings measures the computer and the connection and fills in the output settings. It reads the processor threads, memory, graphics vendor and display size, then runs an upload test against the nearest Measurement Lab (M-Lab NDT7) server, about eight seconds, with the throughput and round trip time measured by the server and the first 1.5 seconds ignored as warm-up. If a server does not answer it tries the next of three. M-Lab publishes the results, including the IP address, as open data. The bitrate is the measured upload times a safety share (70 percent, less on a jittery line) divided by the number of enabled destinations, capped by the lowest platform limit. Resolution and frame rate are the lower of what the bitrate and the hardware can carry. The result is shown as a before and after table and nothing changes until you apply it and press OK.

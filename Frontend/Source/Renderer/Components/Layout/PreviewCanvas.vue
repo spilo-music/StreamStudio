@@ -12,6 +12,7 @@ import { useOutputStore } from '@Renderer/Stores/OutputStore'
 import { useSettingsStore } from '@Renderer/Stores/SettingsStore'
 import { useSourceStore } from '@Renderer/Stores/SourceStore'
 import { useUiStore } from '@Renderer/Stores/UiStore'
+import { t } from '@Renderer/Services/I18n'
 
 const FramesPerSecond = 60
 const ResizeDelayMs = 800
@@ -62,14 +63,16 @@ const message = computed(() => {
   if (!isOnline.value) {
     const supervisor = connection.supervisor
     if (supervisor !== null && (supervisor.state === 'Failed' || supervisor.restartCount >= 2)) {
-      return 'The background engine could not start. Reinstall StreamStudio, and if it keeps happening send the log files from %APPDATA%/stream-studio-frontend/logs.'
+      return t(
+        'The background engine could not start. Reinstall StreamStudio, and if it keeps happening send the log files from %APPDATA%/stream-studio-frontend/logs.'
+      )
     }
-    return 'Waiting for the backend...'
+    return t('Waiting for the backend...')
   }
   if (mode.value === 'Unavailable') {
-    return 'Preview is not available'
+    return t('Preview is not available')
   }
-  return hasFrame.value ? '' : 'Starting the preview...'
+  return hasFrame.value ? '' : t('Starting the preview...')
 })
 
 function release(frame: PreviewFrameData | null): void {

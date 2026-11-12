@@ -5,9 +5,11 @@ import type { AppPreferences } from '@Common/AppPreferences'
 import type { BackendSupervisor } from './BackendSupervisor'
 import type { MainWindow } from './MainWindow'
 import { applyPriority } from './ProcessPriority'
+import { mt, setMainLanguage } from './MainI18n'
 
 export class AppPreferencesBridge {
   private preferences: AppPreferences = {
+    language: 'en',
     confirmExit: false,
     showTrayIcon: false,
     processPriority: 'Normal'
@@ -38,6 +40,10 @@ export class AppPreferencesBridge {
   private apply(next: AppPreferences): void {
     const previous = this.preferences
     this.preferences = next
+    if (previous.language !== next.language) {
+      setMainLanguage(next.language)
+      this.refreshTrayMenu()
+    }
     if (previous.showTrayIcon !== next.showTrayIcon) {
       void this.updateTray()
     }
@@ -77,27 +83,33 @@ export class AppPreferencesBridge {
     }
     const tray = new Tray(icon)
     tray.setToolTip('StreamStudio')
-    tray.setContextMenu(
-      Menu.buildFromTemplate([
-        {
-          label: 'Show StreamStudio',
-          click: () => {
-            this.window.focus()
-          }
-        },
-        { type: 'separator' },
-        {
-          label: 'Quit',
-          click: () => {
-            app.quit()
-          }
-        }
-      ])
-    )
+    tray.setContextMenu(this.trayMenu())
     tray.on('click', () => {
       this.window.focus()
     })
     this.tray = tray
+  }
+
+  private trayMenu(): Menu {
+    return Menu.buildFromTemplate([
+      {
+        label: mt('Show StreamStudio'),
+        click: () => {
+          this.window.focus()
+        }
+      },
+      { type: 'separator' },
+      {
+        label: mt('Quit'),
+        click: () => {
+          app.quit()
+        }
+      }
+    ])
+  }
+
+  private refreshTrayMenu(): void {
+    this.tray?.setContextMenu(this.trayMenu())
   }
 
   public dispose(): void {

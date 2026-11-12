@@ -11,6 +11,7 @@ import SettingsRow from '@Renderer/Components/Settings/SettingsRow.vue'
 import SettingsSection from '@Renderer/Components/Settings/SettingsSection.vue'
 import { useAudioStore } from '@Renderer/Stores/AudioStore'
 import { useUiStore } from '@Renderer/Stores/UiStore'
+import { t } from '@Renderer/Services/I18n'
 
 type PageId = 'General' | 'Voice filters'
 
@@ -25,8 +26,20 @@ const page = ref<PageId>('General')
 const name = computed(() => ui.audioChannel ?? '')
 const channel = computed(() => audio.channels.find((entry) => entry.name === name.value))
 const devices = computed(() =>
-  audio.devices.filter((device) => device.kind === channel.value?.kind)
+  audio.devices
+    .filter((device) => device.kind === channel.value?.kind)
+    .map((device) => ({ ...device, name: localisedDevice(device.name) }))
 )
+
+function localisedDevice(label: string): string {
+  const suffix = ' (system default)'
+  if (label === 'System default') {
+    return t('System default')
+  }
+  return label.endsWith(suffix)
+    ? `${label.slice(0, -suffix.length)} ${t('(system default)')}`
+    : label
+}
 
 onMounted(() => {
   void audio.loadDevices()
@@ -41,7 +54,7 @@ function changeDelay(value: number | null): void {
   <Dialog
     visible
     modal
-    :header="`Audio settings: ${name}`"
+    :header="t('Audio settings: {name}', { name })"
     :draggable="false"
     :style="{ width: '46rem', maxWidth: '96vw' }"
     :pt="{ content: { class: '!p-0' } }"
@@ -57,16 +70,16 @@ function changeDelay(value: number | null): void {
           @click="page = entry.id"
         >
           <component :is="entry.icon" :size="15" />
-          {{ entry.id }}
+          {{ t(entry.id) }}
         </button>
       </nav>
       <div class="min-w-0 flex-1 overflow-y-auto px-4 py-2">
         <template v-if="page === 'General'">
-          <SettingsSection title="Source">
+          <SettingsSection :title="t('Source')">
             <SettingsRow
               v-if="channel !== undefined && channel.deviceId !== ''"
-              label="Device"
-              hint="The microphone or speakers this sound comes from"
+              :label="t('Device')"
+              :hint="t('The microphone or speakers this sound comes from')"
             >
               <Select
                 fluid
@@ -74,20 +87,27 @@ function changeDelay(value: number | null): void {
                 option-value="id"
                 :model-value="channel.deviceId"
                 :options="devices"
-                aria-label="Audio device"
+                :aria-label="t('Audio device')"
                 :overlay-style="{ maxWidth: '28rem' }"
                 @update:model-value="(value: string) => void audio.setDevice(name, value)"
               />
             </SettingsRow>
             <p v-else class="text-2xs text-content-muted">
-              This sound comes from a source in the scene. Its device is chosen in the source
-              properties.
+              {{
+                t(
+                  'This sound comes from a source in the scene. Its device is chosen in the source properties.'
+                )
+              }}
             </p>
           </SettingsSection>
-          <SettingsSection title="Timing">
+          <SettingsSection :title="t('Timing')">
             <SettingsRow
-              label="Delay"
-              hint="Delays this sound so it lines up with the picture. Raise it if the voice comes before the video"
+              :label="t('Delay')"
+              :hint="
+                t(
+                  'Delays this sound so it lines up with the picture. Raise it if the voice comes before the video'
+                )
+              "
             >
               <InputNumber
                 fluid
@@ -96,7 +116,7 @@ function changeDelay(value: number | null): void {
                 :min="0"
                 :max="2000"
                 :step="10"
-                aria-label="Sync delay"
+                :aria-label="t('Sync delay')"
                 @update:model-value="changeDelay"
               />
             </SettingsRow>
@@ -106,7 +126,7 @@ function changeDelay(value: number | null): void {
       </div>
     </div>
     <template #footer>
-      <Button label="Done" @click="ui.closeDialog()" />
+      <Button :label="t('Done')" @click="ui.closeDialog()" />
     </template>
   </Dialog>
 </template>

@@ -30,6 +30,7 @@ import { useSettingsStore } from '@Renderer/Stores/SettingsStore'
 import { shouldProtectWindow } from '@Renderer/Services/CaptureProtectionPolicy'
 import { useSourceStore } from '@Renderer/Stores/SourceStore'
 import { useUiStore } from '@Renderer/Stores/UiStore'
+import { t } from '@Renderer/Services/I18n'
 
 const connection = useConnectionStore()
 const accounts = useAccountsStore()
@@ -99,7 +100,9 @@ watch(
     void window.desktop.setGlobalHotkeys(bindings).then((failed) => {
       if (failed.length > 0) {
         ui.notify(
-          'Some hotkeys could not be reserved for use in the background. Another program may already use them.',
+          t(
+            'Some hotkeys could not be reserved for use in the background. Another program may already use them.'
+          ),
           'error'
         )
       }
@@ -125,11 +128,12 @@ watch(
     [
       settings.current.general.confirmExit,
       settings.current.general.showTrayIcon,
-      settings.current.advanced.processPriority
+      settings.current.advanced.processPriority,
+      settings.current.general.language
     ] as const,
-  ([confirmExit, showTrayIcon, processPriority]) => {
+  ([confirmExit, showTrayIcon, processPriority, language]) => {
     void window.desktop
-      .setAppPreferences({ confirmExit, showTrayIcon, processPriority })
+      .setAppPreferences({ confirmExit, showTrayIcon, processPriority, language })
       .catch(() => undefined)
   },
   { immediate: true }

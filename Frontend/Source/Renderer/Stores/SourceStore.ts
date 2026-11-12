@@ -4,6 +4,7 @@ import type { Rect } from '@Renderer/Services/PreviewGeometry'
 import { useAudioStore } from './AudioStore'
 import { useSceneStore } from './SceneStore'
 import { useUiStore } from './UiStore'
+import { t } from '@Renderer/Services/I18n'
 
 interface SourceStoreState {
   entries: SourceInfo[]
@@ -131,7 +132,7 @@ export const useSourceStore = defineStore('sources', {
     async add(kind: string, name: string): Promise<boolean> {
       const sceneName = useSceneStore().activeSceneName
       if (sceneName === null) {
-        useUiStore().notify('You need to have at least 1 scene to add a source.', 'error')
+        useUiStore().notify(t('You need to have at least 1 scene to add a source.'), 'error')
         return false
       }
       try {
@@ -156,7 +157,7 @@ export const useSourceStore = defineStore('sources', {
     ): Promise<boolean> {
       const sceneName = useSceneStore().activeSceneName
       if (sceneName === null) {
-        useUiStore().notify('You need to have at least 1 scene to add a source.', 'error')
+        useUiStore().notify(t('You need to have at least 1 scene to add a source.'), 'error')
         return false
       }
       let url = ''

@@ -11,17 +11,18 @@ import type { ContextMenuEntry } from '@Renderer/Models/ContextMenuModel'
 import { useMotion } from '@Renderer/Services/UseMotion'
 import { useSceneStore } from '@Renderer/Stores/SceneStore'
 import { useUiStore } from '@Renderer/Stores/UiStore'
+import { t } from '@Renderer/Services/I18n'
 
 const sceneStore = useSceneStore()
 const ui = useUiStore()
 const motion = useMotion()
 const { scenes, activeSceneName, transition } = storeToRefs(sceneStore)
-const transitionOptions = [
-  { label: 'Cut', value: 'cut' },
-  { label: 'Fade', value: 'fade' },
-  { label: 'Slide', value: 'slide' },
-  { label: 'Swipe', value: 'swipe' }
-]
+const transitionOptions = computed(() => [
+  { label: t('Cut'), value: 'cut' },
+  { label: t('Fade'), value: 'fade' },
+  { label: t('Slide'), value: 'slide' },
+  { label: t('Swipe'), value: 'swipe' }
+])
 
 function changeKind(kind: string): void {
   void sceneStore.setTransition(kind, transition.value.durationMs)
@@ -41,7 +42,7 @@ const menuScene = ref<string | null>(null)
 
 const entries = computed<ContextMenuEntry[]>(() => [
   {
-    label: 'Add Scene',
+    label: t('Add Scene'),
     icon: Plus,
     command: () => {
       ui.openDialog('AddScene')
@@ -49,7 +50,7 @@ const entries = computed<ContextMenuEntry[]>(() => [
   },
   { separator: true },
   {
-    label: 'Delete',
+    label: t('Delete'),
     icon: Trash2,
     danger: true,
     disabled: scenes.value.length < 2,
@@ -74,13 +75,13 @@ function removeActive(): void {
 </script>
 
 <template>
-  <WidgetCard title="Scenes" :icon="Clapperboard">
+  <WidgetCard :title="t('Scenes')" :icon="Clapperboard">
     <template #actions>
       <Button
         text
         size="small"
         severity="secondary"
-        aria-label="Remove Scene"
+        :aria-label="t('Remove Scene')"
         :disabled="activeSceneName === null || scenes.length < 2"
         @click="removeActive"
       >
@@ -90,7 +91,7 @@ function removeActive(): void {
         text
         size="small"
         severity="secondary"
-        aria-label="Add Scene"
+        :aria-label="t('Add Scene')"
         @click="ui.openDialog('AddScene')"
       >
         <Plus :size="15" />
@@ -115,10 +116,10 @@ function removeActive(): void {
         </button>
       </li>
     </TransitionGroup>
-    <p v-else class="p-4 text-center text-content-muted">No scenes</p>
+    <p v-else class="p-4 text-center text-content-muted">{{ t('No scenes') }}</p>
     <ItemContextMenu ref="menu" :entries="entries" />
     <template #footer>
-      <span class="shrink-0 px-1 text-2xs text-content-muted">Transition</span>
+      <span class="shrink-0 px-1 text-2xs text-content-muted">{{ t('Transition') }}</span>
       <Select
         class="mixer-select min-w-0 flex-1"
         size="small"
@@ -126,7 +127,7 @@ function removeActive(): void {
         option-value="value"
         :options="transitionOptions"
         :model-value="transition.kind"
-        aria-label="Scene transition"
+        :aria-label="t('Scene transition')"
         @update:model-value="changeKind"
       />
       <InputNumber
@@ -138,7 +139,7 @@ function removeActive(): void {
         :min="50"
         :max="5000"
         :step="50"
-        aria-label="Transition length"
+        :aria-label="t('Transition length')"
         @update:model-value="changeDuration"
       />
     </template>

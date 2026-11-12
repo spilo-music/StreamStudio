@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, dialog } from 'electron'
 import { DesktopApplication } from './DesktopApplication'
+import { mt } from './MainI18n'
 
 async function start(): Promise<void> {
   if (app.isPackaged && process.argv.includes('--uninstall')) {
@@ -22,6 +23,6 @@ process.on('unhandledRejection', (reason: unknown) => {
 start().catch((error: unknown) => {
   console.error(error)
   const detail = error instanceof Error ? error.message : String(error)
-  dialog.showErrorBox('StreamStudio could not start', detail)
+  dialog.showErrorBox(mt('StreamStudio could not start'), detail)
   app.exit(1)
 })

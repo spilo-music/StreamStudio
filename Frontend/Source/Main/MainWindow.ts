@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, shell } from 'electron'
+import { mt } from './MainI18n'
 
 export interface RendererTarget {
   devServerUrl: string | undefined
@@ -88,9 +89,9 @@ export class MainWindow {
       .showMessageBox(window, {
         type: 'question',
         title: 'StreamStudio',
-        message: 'Quit StreamStudio?',
-        detail: 'A running stream or recording stops when the app closes.',
-        buttons: ['Quit', 'Cancel'],
+        message: mt('Quit StreamStudio?'),
+        detail: mt('A running stream or recording stops when the app closes.'),
+        buttons: [mt('Quit'), mt('Cancel')],
         defaultId: 1,
         cancelId: 1,
         noLink: true

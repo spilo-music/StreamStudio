@@ -5,6 +5,7 @@ import { assessHealth, sparklinePoints } from '@Renderer/Services/StreamHealth'
 import type { HealthLevel } from '@Renderer/Services/StreamHealth'
 import { useConnectionStore } from '@Renderer/Stores/ConnectionStore'
 import { useSettingsStore } from '@Renderer/Stores/SettingsStore'
+import { t } from '@Renderer/Services/I18n'
 
 const { health } = storeToRefs(useConnectionStore())
 const settings = useSettingsStore()
@@ -37,11 +38,11 @@ const points = computed(() =>
 
 const title = computed(() => {
   const current = report.value
-  const lines = [`Stream health: ${current.label}`]
+  const lines = [t('Stream health: {label}', { label: current.label })]
   if (current.level !== 'waiting') {
     lines.push(
-      `Frames lost on the network: ${current.networkDropPercent.toFixed(1)} %`,
-      `Frames skipped by the computer: ${current.lagPercent.toFixed(1)} %`
+      t('Frames lost on the network: {value} %', { value: current.networkDropPercent.toFixed(1) }),
+      t('Frames skipped by the computer: {value} %', { value: current.lagPercent.toFixed(1) })
     )
   }
   return [...lines, ...current.tips].join('\n')
