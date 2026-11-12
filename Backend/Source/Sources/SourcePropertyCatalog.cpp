@@ -325,8 +325,8 @@ void AppendBrowser(std::vector<PropertyDefinition>& out) {
     out.push_back(When(Text("url", "URL", SourceGroup, "https://obsproject.com/browser-source"), "is_local_file",
                        false));
     out.push_back(When(Text("local_file", "Local File", SourceGroup, "", PropertyType::Path), "is_local_file", true));
-    out.push_back(Int("width", "Width", SourceGroup, 800, 1.0, 16384.0, "px"));
-    out.push_back(Int("height", "Height", SourceGroup, 600, 1.0, 16384.0, "px"));
+    out.push_back(Int("width", "Width", SourceGroup, static_cast<int>(CanvasWidth), 1.0, 16384.0, "px"));
+    out.push_back(Int("height", "Height", SourceGroup, static_cast<int>(CanvasHeight), 1.0, 16384.0, "px"));
     out.push_back(Bool("fps_custom", "Use Custom Frame Rate", SourceGroup, false));
     out.push_back(When(Int("fps", "FPS", SourceGroup, 30, 1.0, 60.0), "fps_custom", true));
     out.push_back(Bool("reroute_audio", "Control Audio via OBS", SourceGroup, false));
@@ -438,7 +438,8 @@ std::vector<PropertyDefinition> SourcePropertyCatalog::Definitions(const std::st
         AppendAudioCapture(definitions, choices.audioOutputs);
     }
     if (Contains(VisualKinds, kind)) {
-        const bool fitToCanvas = kind != "text_gdiplus" && kind != "color_source_v3";
+        const bool fitToCanvas =
+            kind != "text_gdiplus" && kind != "color_source_v3" && kind != "browser_source";
         AppendTransform(definitions, fitToCanvas);
     }
     return definitions;
@@ -447,7 +448,8 @@ std::vector<PropertyDefinition> SourcePropertyCatalog::Definitions(const std::st
 std::vector<PropertyDefinition> SourcePropertyCatalog::TransformDefinitions(const std::string& kind) const {
     std::vector<PropertyDefinition> definitions;
     if (Contains(VisualKinds, kind)) {
-        const bool fitToCanvas = kind != "text_gdiplus" && kind != "color_source_v3";
+        const bool fitToCanvas =
+            kind != "text_gdiplus" && kind != "color_source_v3" && kind != "browser_source";
         AppendTransform(definitions, fitToCanvas);
     }
     return definitions;
@@ -456,6 +458,9 @@ std::vector<PropertyDefinition> SourcePropertyCatalog::TransformDefinitions(cons
 json SourcePropertyCatalog::NativeDefaultOverrides(const std::string& kind) const {
     if (kind == "monitor_capture") {
         return json{{"method", 2}};
+    }
+    if (kind == "browser_source") {
+        return json{{"width", static_cast<int>(CanvasWidth)}, {"height", static_cast<int>(CanvasHeight)}};
     }
     return json::object();
 }

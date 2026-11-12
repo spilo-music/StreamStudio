@@ -56,6 +56,21 @@ TEST(SourcePropertyCatalogTests, DisplayCaptureDefaultsToTheModernWgcMethodWhenL
     EXPECT_TRUE(catalog.NativeDefaultOverrides("window_capture").empty());
 }
 
+TEST(SourcePropertyCatalogTests, BrowserSourceStartsAtCanvasSizeAndIsNotStretchedToFit) {
+    const SourcePropertyCatalog catalog;
+    const auto overrides = catalog.NativeDefaultOverrides("browser_source");
+    EXPECT_EQ(overrides.at("width"), json(1920));
+    EXPECT_EQ(overrides.at("height"), json(1080));
+    const auto definitions = catalog.Definitions("browser_source", TwoMonitorChoices());
+    const auto* bounds = Find(definitions, "boundsType");
+    ASSERT_NE(bounds, nullptr);
+    EXPECT_EQ(bounds->defaultValue, json("None"));
+    const auto imageDefinitions = catalog.Definitions("image_source", TwoMonitorChoices());
+    const auto* imageBounds = Find(imageDefinitions, "boundsType");
+    ASSERT_NE(imageBounds, nullptr);
+    EXPECT_EQ(imageBounds->defaultValue, json("ScaleInner"));
+}
+
 TEST(SourcePropertyCatalogTests, VisualSourcesGetTransformCropAndBlending) {
     const SourcePropertyCatalog catalog;
     for (const char* kind : {"monitor_capture", "window_capture", "image_source", "text_gdiplus"}) {

@@ -14,6 +14,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <obs.h>
@@ -982,11 +983,22 @@ Status LibObsGateway::AddSource(const std::string& sceneName, const std::string&
     if (obs_source_get_display_name(kind.c_str()) == nullptr) {
         return Fail(Protocol::ErrorCode::ObsFailure, "source kind unavailable: " + kind);
     }
-    SourcePtr source(obs_source_create_private(kind.c_str(), sourceName.c_str(), nullptr));
+    DataPtr initial;
+    if (kind == "browser_source") {
+        obs_video_info video{};
+        obs_get_video_info(&video);
+        initial.reset(obs_data_create());
+        obs_data_set_int(initial.get(), "width", video.base_width);
+        obs_data_set_int(initial.get(), "height", video.base_height);
+    }
+    SourcePtr source(obs_source_create_private(kind.c_str(), sourceName.c_str(), initial.get()));
     if (!source) {
         return Fail(Protocol::ErrorCode::ObsFailure, "source kind unavailable: " + kind);
     }
-    obs_scene_add(scene->second.get(), source.get());
+    obs_sceneitem_t* item = obs_scene_add(scene->second.get(), source.get());
+    if (item != nullptr && kind == "browser_source") {
+        obs_sceneitem_set_scale_filter(item, OBS_SCALE_BICUBIC);
+    }
     return {};
 }
 
@@ -1513,10 +1525,28 @@ Status LibObsGateway::SetSourceGeometry(const std::string& sceneName, const std:
     }
     vec2 position{static_cast<float>(anchorX), static_cast<float>(anchorY)};
     {
+        matrix4 box{};
+        obs_sceneitem_get_box_transform(item, &box);
+        const double currentWidth = std::hypot(box.x.x, box.x.y);
+        const double currentHeight = std::hypot(box.y.x, box.y.y);
         obs_sceneitem_set_bounds_type(item, OBS_BOUNDS_NONE);
         obs_sceneitem_crop crop{};
         obs_sceneitem_get_crop(item, &crop);
         obs_source_t* source = obs_sceneitem_get_source(item);
+        const bool resized = std::abs(width - currentWidth) > 0.5 || std::abs(height - currentHeight) > 0.5;
+        if (resized && std::string_view(obs_source_get_id(source)) == "browser_source") {
+            const auto pixels = [](double value, int cropped) {
+                return std::clamp(static_cast<int>(std::lround(value)) + cropped, 1, 16384);
+            };
+            DataPtr browserSettings(obs_source_get_settings(source));
+            obs_data_set_int(browserSettings.get(), "width", pixels(width, crop.left + crop.right));
+            obs_data_set_int(browserSettings.get(), "height", pixels(height, crop.top + crop.bottom));
+            obs_source_update(source, browserSettings.get());
+            vec2 unit{1.0F, 1.0F};
+            obs_sceneitem_set_scale(item, &unit);
+            obs_sceneitem_set_pos(item, &position);
+            return {};
+        }
         const double baseWidth =
             std::max<double>(1.0, static_cast<double>(obs_source_get_width(source)) - crop.left - crop.right);
         const double baseHeight =
