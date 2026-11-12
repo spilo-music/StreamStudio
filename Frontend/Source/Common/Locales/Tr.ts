@@ -444,5 +444,9 @@ export const Tr: Catalog = {
   '{name} volume': '{name} ses düzeyi',
   'Voice filters': 'Ses filtreleri',
   'System default': 'Sistem varsayılanı',
-  '(system default)': '(sistem varsayılanı)'
+  '(system default)': '(sistem varsayılanı)',
+  'Low (recommended)': 'Düşük (önerilen)',
+  'Ultra low (viewers cannot rewind)': 'Ultra düşük (izleyiciler geri saramaz)',
+  'Latency, lower keeps YouTube closer to Twitch':
+    'Gecikme, düşük olması YouTube’u Twitch’e yaklaştırır'
 }

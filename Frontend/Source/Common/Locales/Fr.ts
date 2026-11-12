@@ -444,5 +444,10 @@ export const Fr: Catalog = {
   '{name} volume': 'Volume de {name}',
   'Voice filters': 'Filtres de voix',
   'System default': 'Par défaut du système',
-  '(system default)': '(par défaut du système)'
+  '(system default)': '(par défaut du système)',
+  'Low (recommended)': 'Faible (recommandé)',
+  'Ultra low (viewers cannot rewind)':
+    'Ultra faible (les spectateurs ne peuvent pas revenir en arrière)',
+  'Latency, lower keeps YouTube closer to Twitch':
+    'Latence, plus elle est faible, plus YouTube se rapproche de Twitch'
 }

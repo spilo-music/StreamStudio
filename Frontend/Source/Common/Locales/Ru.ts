@@ -448,5 +448,8 @@ export const Ru: Catalog = {
   '{name} volume': 'Громкость: {name}',
   'Voice filters': 'Голосовые фильтры',
   'System default': 'Системное по умолчанию',
-  '(system default)': '(системное по умолчанию)'
+  '(system default)': '(системное по умолчанию)',
+  'Low (recommended)': 'Низкая (рекомендуется)',
+  'Ultra low (viewers cannot rewind)': 'Сверхнизкая (зрители не могут перематывать)',
+  'Latency, lower keeps YouTube closer to Twitch': 'Задержка: чем ниже, тем ближе YouTube к Twitch'
 }

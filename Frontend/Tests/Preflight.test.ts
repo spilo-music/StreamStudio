@@ -12,7 +12,14 @@ function destination(change: Partial<DestinationConfig> = {}): DestinationConfig
     protocol: 'Rtmp',
     url: 'rtmp://live.example.test/app',
     key: 'secret-key',
-    info: { title: '', category: '', categoryId: '', description: '', privacy: 'public' },
+    info: {
+      title: '',
+      category: '',
+      categoryId: '',
+      description: '',
+      privacy: 'public',
+      latency: 'low'
+    },
     ...change
   }
 }

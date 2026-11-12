@@ -24,7 +24,7 @@ describe('Destinations', () => {
 
   test('each platform has its own info fields', () => {
     expect(infoFields('twitch')).toEqual(['title', 'category'])
-    expect(infoFields('youtube')).toEqual(['title', 'description', 'privacy'])
+    expect(infoFields('youtube')).toEqual(['title', 'description', 'privacy', 'latency'])
     expect(infoFields('custom')).toEqual([])
   })
 

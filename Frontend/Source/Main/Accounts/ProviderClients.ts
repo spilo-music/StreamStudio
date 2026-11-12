@@ -431,7 +431,12 @@ export class YouTubeClient {
           scheduledStartTime: new Date().toISOString()
         },
         status: { privacyStatus: info.privacy, selfDeclaredMadeForKids: false },
-        contentDetails: { enableAutoStart: true, enableAutoStop: true, enableDvr: true }
+        contentDetails: {
+          enableAutoStart: true,
+          enableAutoStop: true,
+          enableDvr: info.latency !== 'ultraLow',
+          latencyPreference: info.latency
+        }
       })
     })
     const broadcastId = text(broadcast['id'])

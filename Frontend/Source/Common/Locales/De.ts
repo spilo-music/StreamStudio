@@ -436,5 +436,9 @@ export const De: Catalog = {
   '{name} volume': 'Lautstärke von {name}',
   'Voice filters': 'Stimmfilter',
   'System default': 'Systemstandard',
-  '(system default)': '(Systemstandard)'
+  '(system default)': '(Systemstandard)',
+  'Low (recommended)': 'Niedrig (empfohlen)',
+  'Ultra low (viewers cannot rewind)': 'Ultraniedrig (Zuschauer können nicht zurückspulen)',
+  'Latency, lower keeps YouTube closer to Twitch':
+    'Latenz, niedriger bringt YouTube näher an Twitch'
 }

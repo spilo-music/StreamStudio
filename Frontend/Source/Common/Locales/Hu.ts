@@ -448,5 +448,9 @@ export const Hu: Catalog = {
   '{name} volume': '{name} hangereje',
   'Voice filters': 'Hangszűrők',
   'System default': 'Rendszer alapértelmezett',
-  '(system default)': '(rendszer alapértelmezett)'
+  '(system default)': '(rendszer alapértelmezett)',
+  'Low (recommended)': 'Alacsony (ajánlott)',
+  'Ultra low (viewers cannot rewind)': 'Ultraalacsony (a nézők nem tudnak visszatekerni)',
+  'Latency, lower keeps YouTube closer to Twitch':
+    'Késleltetés, az alacsonyabb közelebb hozza a YouTube-ot a Twitchhez'
 }

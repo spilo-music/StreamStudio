@@ -31,12 +31,15 @@ export type DestinationKind = 'twitch' | 'youtube' | 'kick' | 'custom'
 
 export type YoutubePrivacy = 'public' | 'unlisted' | 'private'
 
+export type YoutubeLatency = 'normal' | 'low' | 'ultraLow'
+
 export interface DestinationInfo {
   title: string
   category: string
   categoryId: string
   description: string
   privacy: YoutubePrivacy
+  latency: YoutubeLatency
 }
 
 export interface DestinationConfig {

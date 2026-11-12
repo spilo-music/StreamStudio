@@ -447,5 +447,8 @@ export const Ja: Catalog = {
   '{name} volume': '{name} の音量',
   'Voice filters': '音声フィルター',
   'System default': 'システムの既定',
-  '(system default)': '（システムの既定）'
+  '(system default)': '（システムの既定）',
+  'Low (recommended)': '低（おすすめ）',
+  'Ultra low (viewers cannot rewind)': '超低（視聴者は巻き戻せません）',
+  'Latency, lower keeps YouTube closer to Twitch': '遅延: 低いほど YouTube が Twitch に近づきます'
 }

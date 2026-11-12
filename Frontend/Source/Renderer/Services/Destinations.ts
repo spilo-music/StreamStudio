@@ -8,7 +8,7 @@ import type {
 } from '@Renderer/Models/SettingsModel'
 import { t } from './I18n'
 
-export type InfoField = 'title' | 'category' | 'description' | 'privacy'
+export type InfoField = 'title' | 'category' | 'description' | 'privacy' | 'latency'
 
 interface Preset {
   label: string
@@ -30,7 +30,7 @@ export const DestinationPresets: Record<DestinationKind, Preset> = {
     label: 'YouTube',
     url: 'rtmp://a.rtmp.youtube.com/live2',
     protocol: 'Rtmp',
-    fields: ['title', 'description', 'privacy'],
+    fields: ['title', 'description', 'privacy', 'latency'],
     keyRequired: true
   },
   kick: {
@@ -46,7 +46,14 @@ export const DestinationPresets: Record<DestinationKind, Preset> = {
 export const DestinationKinds = Object.keys(DestinationPresets) as DestinationKind[]
 
 export function emptyInfo(): DestinationInfo {
-  return { title: '', category: '', categoryId: '', description: '', privacy: 'public' }
+  return {
+    title: '',
+    category: '',
+    categoryId: '',
+    description: '',
+    privacy: 'public',
+    latency: 'low'
+  }
 }
 
 export function createDestination(

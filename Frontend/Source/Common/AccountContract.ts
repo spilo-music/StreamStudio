@@ -21,6 +21,7 @@ export interface StreamInfoInput {
   categoryId: string
   description: string
   privacy: 'public' | 'unlisted' | 'private'
+  latency: 'normal' | 'low' | 'ultraLow'
 }
 
 export interface LiveStatus {

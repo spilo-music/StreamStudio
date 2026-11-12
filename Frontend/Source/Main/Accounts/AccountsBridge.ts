@@ -65,7 +65,10 @@ function isInfo(value: unknown): value is StreamInfoInput {
     typeof record['description'] === 'string' &&
     (record['privacy'] === 'public' ||
       record['privacy'] === 'unlisted' ||
-      record['privacy'] === 'private')
+      record['privacy'] === 'private') &&
+    (record['latency'] === 'normal' ||
+      record['latency'] === 'low' ||
+      record['latency'] === 'ultraLow')
   )
 }
 

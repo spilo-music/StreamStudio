@@ -448,5 +448,9 @@ export const Ko: Catalog = {
   '{name} volume': '{name} 볼륨',
   'Voice filters': '음성 필터',
   'System default': '시스템 기본값',
-  '(system default)': '(시스템 기본값)'
+  '(system default)': '(시스템 기본값)',
+  'Low (recommended)': '낮음(권장)',
+  'Ultra low (viewers cannot rewind)': '초저지연(시청자가 되감을 수 없음)',
+  'Latency, lower keeps YouTube closer to Twitch':
+    '지연 시간: 낮을수록 YouTube가 Twitch에 가까워집니다'
 }

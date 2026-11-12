@@ -40,7 +40,8 @@ const info: StreamInfoInput = {
   category: 'Chess',
   categoryId: '743',
   description: 'desc',
-  privacy: 'public'
+  privacy: 'public',
+  latency: 'low'
 }
 
 function build(
@@ -327,6 +328,50 @@ describe('AccountService', () => {
     expect(receiving.detail).toContain('stream key')
     scenario = 'free'
     expect(await service.liveStatus('youtube')).toEqual({ live: false, detail: '' })
+  })
+
+  test('creates the YouTube broadcast with the chosen latency', async () => {
+    const vault = new MemoryVault({
+      youtube: {
+        accessToken: 'tok',
+        refreshToken: 'rt',
+        expiresAt: 9_999_999_999,
+        userId: 'UC1',
+        displayName: 'Y'
+      }
+    })
+    const { service, calls } = build((call) => {
+      if (call.url.includes('/liveStreams')) {
+        return json({
+          items: [
+            {
+              id: 's1',
+              cdn: {
+                ingestionType: 'rtmp',
+                ingestionInfo: {
+                  ingestionAddress: 'rtmp://a.rtmp.youtube.com/live2',
+                  streamName: 'k'
+                }
+              }
+            }
+          ]
+        })
+      }
+      return json({ id: 'b1' })
+    }, vault)
+    await service.load()
+    for (const latency of ['low', 'ultraLow', 'normal'] as const) {
+      calls.length = 0
+      await service.prepare('youtube', { ...info, latency })
+      const insert = calls.find(
+        (call) => call.method === 'POST' && call.url.includes('/liveBroadcasts?part=snippet')
+      )
+      const details = (
+        JSON.parse(insert?.body ?? '{}') as { contentDetails: Record<string, unknown> }
+      ).contentDetails
+      expect(details['latencyPreference']).toBe(latency)
+      expect(details['enableDvr']).toBe(latency !== 'ultraLow')
+    }
   })
 
   test('prepare fails when the account is not connected', async () => {

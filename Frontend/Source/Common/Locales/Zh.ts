@@ -436,5 +436,8 @@ export const Zh: Catalog = {
   '{name} volume': '{name} 的音量',
   'Voice filters': '语音滤镜',
   'System default': '系统默认',
-  '(system default)': '（系统默认）'
+  '(system default)': '（系统默认）',
+  'Low (recommended)': '低（推荐）',
+  'Ultra low (viewers cannot rewind)': '超低（观众无法回看）',
+  'Latency, lower keeps YouTube closer to Twitch': '延迟：越低，YouTube 越接近 Twitch'
 }

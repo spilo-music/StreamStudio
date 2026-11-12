@@ -37,6 +37,12 @@ const privacyOptions = [
   { label: t('Private'), value: 'private' }
 ]
 
+const latencyOptions = [
+  { label: t('Normal'), value: 'normal' },
+  { label: t('Low (recommended)'), value: 'low' },
+  { label: t('Ultra low (viewers cannot rewind)'), value: 'ultraLow' }
+]
+
 const destinations = computed(() => draft.value.stream.destinations)
 const enabled = computed(() => destinations.value.filter((item) => item.enabled))
 
@@ -221,6 +227,19 @@ async function goLive(): Promise<void> {
             <Select
               v-model="destination.info.privacy"
               :options="privacyOptions"
+              option-label="label"
+              option-value="value"
+              size="small"
+              fluid
+            />
+          </label>
+          <label v-if="has(destination, 'latency')" class="flex flex-col gap-1">
+            <span class="text-2xs text-content-muted">{{
+              t('Latency, lower keeps YouTube closer to Twitch')
+            }}</span>
+            <Select
+              v-model="destination.info.latency"
+              :options="latencyOptions"
               option-label="label"
               option-value="value"
               size="small"
