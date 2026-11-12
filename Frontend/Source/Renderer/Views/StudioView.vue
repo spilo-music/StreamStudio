@@ -121,6 +121,21 @@ watch(
 )
 
 watch(
+  () =>
+    [
+      settings.current.general.confirmExit,
+      settings.current.general.showTrayIcon,
+      settings.current.advanced.processPriority
+    ] as const,
+  ([confirmExit, showTrayIcon, processPriority]) => {
+    void window.desktop
+      .setAppPreferences({ confirmExit, showTrayIcon, processPriority })
+      .catch(() => undefined)
+  },
+  { immediate: true }
+)
+
+watch(
   () => settings.current.general.autoUpdates,
   (enabled) => {
     void updates.setAutomatic(enabled)

@@ -42,6 +42,10 @@ export class BackendSupervisor {
     private readonly backoff: IBackoffPolicy
   ) {}
 
+  public processId(): number | null {
+    return this.child?.pid ?? null
+  }
+
   public getStatus(): SupervisorStatus {
     return this.status
   }

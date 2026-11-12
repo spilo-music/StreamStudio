@@ -1,20 +1,10 @@
 <script setup lang="ts">
-import {
-  Disc3,
-  Gamepad2,
-  Keyboard,
-  Monitor,
-  Radio,
-  Settings2,
-  Volume2,
-  Wrench
-} from 'lucide-vue-next'
+import { Disc3, Gamepad2, Keyboard, Monitor, Radio, Settings2, Wrench } from 'lucide-vue-next'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import { ref } from 'vue'
 import type { Component } from 'vue'
 import AdvancedPage from '@Renderer/Components/Settings/AdvancedPage.vue'
-import AudioPage from '@Renderer/Components/Settings/AudioPage.vue'
 import AutoSettingsDialog from '@Renderer/Components/Dialogs/AutoSettingsDialog.vue'
 import GeneralPage from '@Renderer/Components/Settings/GeneralPage.vue'
 import HotkeysPage from '@Renderer/Components/Settings/HotkeysPage.vue'
@@ -29,14 +19,13 @@ import { useMotion } from '@Renderer/Services/UseMotion'
 import { useSettingsStore } from '@Renderer/Stores/SettingsStore'
 import { useUiStore } from '@Renderer/Stores/UiStore'
 
-type PageId = 'General' | 'Stream' | 'Xbox' | 'Output' | 'Audio' | 'Video' | 'Hotkeys' | 'Advanced'
+type PageId = 'General' | 'Stream' | 'Xbox' | 'Output' | 'Video' | 'Hotkeys' | 'Advanced'
 
 const pages: { id: PageId; icon: Component }[] = [
   { id: 'General', icon: Settings2 },
   { id: 'Stream', icon: Radio },
   { id: 'Xbox', icon: Gamepad2 },
   { id: 'Output', icon: Disc3 },
-  { id: 'Audio', icon: Volume2 },
   { id: 'Video', icon: Monitor },
   { id: 'Hotkeys', icon: Keyboard },
   { id: 'Advanced', icon: Wrench }
@@ -113,7 +102,6 @@ function accept(): void {
           <StreamPage v-else-if="page === 'Stream'" v-model="draft.stream" />
           <XboxPage v-else-if="page === 'Xbox'" />
           <OutputPage v-else-if="page === 'Output'" v-model="draft.output" />
-          <AudioPage v-else-if="page === 'Audio'" v-model="draft.audio" />
           <VideoPage v-else-if="page === 'Video'" v-model="draft.video" />
           <HotkeysPage v-else-if="page === 'Hotkeys'" v-model="draft.hotkeys" />
           <AdvancedPage v-else v-model="draft.advanced" />

@@ -17,6 +17,7 @@ export class ChildProcessLauncher implements IProcessLauncher {
     })
 
     return {
+      ...(child.pid === undefined ? {} : { pid: child.pid }),
       onExit: (listener) => {
         let notified = false
         const notify = (exitCode: number | null): void => {

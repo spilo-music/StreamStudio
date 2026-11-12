@@ -17,7 +17,6 @@ const captureOptions = [
   { label: 'Always', value: 'Always' },
   { label: 'Never', value: 'Never' }
 ]
-const languages = ['English', 'Magyar', 'Deutsch', 'Español', 'Français']
 const updates = useUpdatesStore()
 const output = useOutputStore()
 const confirmInstall = ref(false)
@@ -61,11 +60,6 @@ function installNow(): void {
 </script>
 
 <template>
-  <SettingsSection title="General">
-    <SettingsRow label="Language">
-      <Select v-model="model.language" :options="languages" fluid />
-    </SettingsRow>
-  </SettingsSection>
   <SettingsSection title="Automatic settings">
     <SettingsRow
       label="Best settings for this computer"

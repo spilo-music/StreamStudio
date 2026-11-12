@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, shell } from 'electron'
+import { app, BrowserWindow, dialog, shell } from 'electron'
 
 export interface RendererTarget {
   devServerUrl: string | undefined
@@ -7,6 +7,9 @@ export interface RendererTarget {
 
 export class MainWindow {
   private window: BrowserWindow | null = null
+  private closeGuard: (() => boolean) | null = null
+  private closing = false
+  private asking = false
 
   public constructor(
     private readonly preloadPath: string,
@@ -39,6 +42,16 @@ export class MainWindow {
     window.once('ready-to-show', () => {
       window.show()
     })
+    app.on('before-quit', () => {
+      this.closing = true
+    })
+    window.on('close', (event) => {
+      if (this.closing || this.closeGuard === null || !this.closeGuard()) {
+        return
+      }
+      event.preventDefault()
+      this.askBeforeClosing(window)
+    })
     window.on('closed', () => {
       this.window = null
     })
@@ -60,6 +73,35 @@ export class MainWindow {
     } else {
       await window.loadFile(this.target.indexFile)
     }
+  }
+
+  public setCloseGuard(needsConfirmation: () => boolean): void {
+    this.closeGuard = needsConfirmation
+  }
+
+  private askBeforeClosing(window: BrowserWindow): void {
+    if (this.asking) {
+      return
+    }
+    this.asking = true
+    void dialog
+      .showMessageBox(window, {
+        type: 'question',
+        title: 'StreamStudio',
+        message: 'Quit StreamStudio?',
+        detail: 'A running stream or recording stops when the app closes.',
+        buttons: ['Quit', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true
+      })
+      .then((answer) => {
+        this.asking = false
+        if (answer.response === 0) {
+          this.closing = true
+          window.close()
+        }
+      })
   }
 
   public setCaptureProtection(enabled: boolean): void {

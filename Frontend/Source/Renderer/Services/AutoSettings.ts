@@ -170,7 +170,6 @@ export function applyRecommendation(target: AppSettings, recommendation: Recomme
   target.video.outputResolution = recommendation.outputResolution
   target.video.fps = recommendation.fps
   target.video.downscaleFilter = recommendation.downscaleFilter
-  target.audio.sampleRate = 48000
 }
 
 export function describeChanges(

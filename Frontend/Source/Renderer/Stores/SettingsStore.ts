@@ -46,7 +46,6 @@ function loadPersisted(defaults: AppSettings): AppSettings {
         destinations
       },
       output,
-      audio: { ...defaults.audio, ...stored.audio },
       video,
       hotkeys: { ...defaults.hotkeys, ...stored.hotkeys },
       advanced: { ...defaults.advanced, ...stored.advanced }

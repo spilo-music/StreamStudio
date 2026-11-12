@@ -1,3 +1,4 @@
+import type { ProcessPriority } from '@Common/AppPreferences'
 import type { StreamProtocol } from '@Protocol/ProtocolTypes'
 
 export type PreviewScaling = 'Fit' | 'Fill'
@@ -14,7 +15,6 @@ export type HotkeyAction =
   | 'PreviousScene'
 
 export interface GeneralSettings {
-  language: string
   confirmStopStreaming: boolean
   confirmExit: boolean
   showTrayIcon: boolean
@@ -64,11 +64,6 @@ export interface OutputSettings {
   reconnectMaxRetries: number
 }
 
-export interface AudioSettings {
-  sampleRate: number
-  channels: string
-}
-
 export interface VideoSettings {
   baseResolution: string
   outputResolution: string
@@ -78,18 +73,13 @@ export interface VideoSettings {
 }
 
 export interface AdvancedSettings {
-  processPriority: string
-  colorFormat: string
-  colorSpace: string
-  bindAddress: string
-  dynamicBitrate: boolean
+  processPriority: ProcessPriority
 }
 
 export interface AppSettings {
   general: GeneralSettings
   stream: StreamSettings
   output: OutputSettings
-  audio: AudioSettings
   video: VideoSettings
   hotkeys: Record<HotkeyAction, string>
   advanced: AdvancedSettings
@@ -108,7 +98,6 @@ export const HotkeyLabels: Record<HotkeyAction, string> = {
 export function createDefaultSettings(): AppSettings {
   return {
     general: {
-      language: 'English',
       confirmStopStreaming: true,
       confirmExit: false,
       showTrayIcon: false,
@@ -129,10 +118,6 @@ export function createDefaultSettings(): AppSettings {
       reconnectDelaySeconds: 2,
       reconnectMaxRetries: 25
     },
-    audio: {
-      sampleRate: 48000,
-      channels: 'Stereo'
-    },
     video: {
       baseResolution: '1920x1080',
       outputResolution: '1920x1080',
@@ -150,11 +135,7 @@ export function createDefaultSettings(): AppSettings {
       PreviousScene: ''
     },
     advanced: {
-      processPriority: 'Normal',
-      colorFormat: 'NV12',
-      colorSpace: '709',
-      bindAddress: 'Default',
-      dynamicBitrate: false
+      processPriority: 'Normal'
     }
   }
 }

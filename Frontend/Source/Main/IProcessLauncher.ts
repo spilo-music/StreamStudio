@@ -1,4 +1,5 @@
 export interface ManagedProcess {
+  readonly pid?: number
   onExit(listener: (exitCode: number | null) => void): void
   kill(): void
 }

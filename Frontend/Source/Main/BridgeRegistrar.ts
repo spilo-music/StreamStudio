@@ -2,6 +2,7 @@ import { ipcMain } from 'electron'
 import { BridgeChannels } from '@Common/BridgeContract'
 import type { BackendEndpoint } from '@Common/BridgeContract'
 import { AccountsBridge } from './Accounts/AccountsBridge'
+import { AppPreferencesBridge } from './AppPreferencesBridge'
 import { XboxBridge } from './Xbox/XboxBridge'
 import { DiagnosticsBridge } from './Diagnostics/DiagnosticsBridge'
 import { HotkeyBridge } from './Hotkeys/HotkeyBridge'
@@ -22,6 +23,7 @@ export class BridgeRegistrar {
   private readonly previewSurfaces = new PreviewSurfaceHost()
   private xbox: XboxBridge | null = null
   private hotkeys: HotkeyBridge | null = null
+  private preferences: AppPreferencesBridge | null = null
 
   public register(): void {
     this.previewSurfaces.register()
@@ -40,6 +42,8 @@ export class BridgeRegistrar {
     })
     this.hotkeys.register()
     this.updates.register()
+    this.preferences = new AppPreferencesBridge(this.window, this.supervisor)
+    this.preferences.register()
     const updates = this.updates
     new DiagnosticsBridge(
       () => this.supervisor.getStatus(),
@@ -60,6 +64,7 @@ export class BridgeRegistrar {
 
   public async dispose(): Promise<void> {
     this.hotkeys?.dispose()
+    this.preferences?.dispose()
     this.updates.dispose()
     await this.xbox?.dispose()
   }

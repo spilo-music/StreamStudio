@@ -7,6 +7,7 @@ import type {
   StreamInfoInput,
   StreamPreparation
 } from './AccountContract'
+import type { AppPreferences } from './AppPreferences'
 import type { UpdateStatus, WhatsNew } from './UpdateContract'
 import type { XboxStatus } from './XboxContract'
 import type { HardwareInfo, NetworkProgress, NetworkResult } from './SystemContract'
@@ -43,6 +44,7 @@ export interface DesktopBridge {
   getSupervisorStatus(): Promise<SupervisorStatus>
   pickFile(): Promise<string | null>
   setCaptureProtection(enabled: boolean): Promise<void>
+  setAppPreferences(preferences: AppPreferences): Promise<void>
   onSupervisorStatus(listener: (status: SupervisorStatus) => void): Unsubscribe
   importPreviewSurface(info: PreviewSurfaceInfo): Promise<void>
   releasePreviewSurface(): Promise<void>
@@ -85,6 +87,7 @@ export const BridgeChannels = {
   StatusChanged: 'backend:statusChanged',
   PickFile: 'dialog:pickFile',
   CaptureProtection: 'window:captureProtection',
+  AppPreferences: 'app:preferences',
   ImportPreview: 'preview:import',
   ReleasePreview: 'preview:release',
   AccountsGet: 'accounts:get',

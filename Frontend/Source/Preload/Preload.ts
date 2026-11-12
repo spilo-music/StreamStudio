@@ -11,6 +11,7 @@ import type {
   StreamInfoInput,
   StreamPreparation
 } from '@Common/AccountContract'
+import type { AppPreferences } from '@Common/AppPreferences'
 import type { UpdateStatus, WhatsNew } from '@Common/UpdateContract'
 import type { XboxStatus } from '@Common/XboxContract'
 import type { HardwareInfo, NetworkProgress, NetworkResult } from '@Common/SystemContract'
@@ -81,6 +82,10 @@ class ElectronDesktopBridge implements DesktopBridge {
 
   public getSupervisorStatus(): Promise<SupervisorStatus> {
     return ipcRenderer.invoke(BridgeChannels.GetStatus) as Promise<SupervisorStatus>
+  }
+
+  public setAppPreferences(preferences: AppPreferences): Promise<void> {
+    return ipcRenderer.invoke(BridgeChannels.AppPreferences, preferences) as Promise<void>
   }
 
   public setCaptureProtection(enabled: boolean): Promise<void> {
@@ -271,6 +276,7 @@ contextBridge.exposeInMainWorld('desktop', {
   getSupervisorStatus: () => bridge.getSupervisorStatus(),
   pickFile: () => bridge.pickFile(),
   setCaptureProtection: (enabled: boolean) => bridge.setCaptureProtection(enabled),
+  setAppPreferences: (preferences: AppPreferences) => bridge.setAppPreferences(preferences),
   onSupervisorStatus: (listener: (status: SupervisorStatus) => void) =>
     bridge.onSupervisorStatus(listener),
   importPreviewSurface: (info: PreviewSurfaceInfo) => bridge.importPreviewSurface(info),
