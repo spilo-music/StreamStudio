@@ -59,7 +59,7 @@ Line endings are LF everywhere (`.gitattributes`). A fresh Windows checkout may 
 5. `bun Scripts/Publish.ts` (uploads the signed update and verifies it)
 6. Push to GitHub.
 
-The notes text is shown in the "What's new" dialog after an update. The installer exe (`Installer/Release/StreamStudio-Setup-<version>.exe`) is not hosted on the server. Before publishing, start the new installer once (for example with `--log=<file>`) and check that its window opens: the installer loads its page from inside `app.asar`, where file names are case sensitive (this once broke 0.3.15).
+The notes text is shown in the "What's new" dialog after an update. `Publish.ts` also uploads the installer (`Installer/Release/StreamStudio-Setup-<version>.exe`) as `/srv/streamstudio-updates/StreamStudio-Setup.exe`, served at `https://updates.strmstudio.hu/StreamStudio-Setup.exe` (an exact-match nginx location, always the latest version). Before publishing, start the new installer once (for example with `--log=<file>`) and check that its window opens: the installer loads its page from inside `app.asar`, where file names are case sensitive (this once broke 0.3.15).
 
 ## Server (updates.strmstudio.hu)
 

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseManifest } from '../../Frontend/Source/Main/Updates/UpdateManifest'
@@ -15,6 +15,7 @@ const identity = option('identity', join(homedir(), '.ssh', 'streamstudio_vps'))
 const remoteRoot = option('remote', '/srv/streamstudio-updates')
 const publicUrl = option('url', 'https://updates.strmstudio.hu/')
 const source = resolve(import.meta.dirname, '../Release/Updates')
+const installerName = 'StreamStudio-Setup.exe'
 
 async function run(command: string[]): Promise<void> {
   const child = Bun.spawn(command, { stdout: 'inherit', stderr: 'inherit' })
@@ -62,6 +63,22 @@ await run([
   `cd ${remoteRoot} && chmod 644 *.zip latest.json.new latest.json.sig.new && mv -f latest.json.sig.new latest.json.sig && mv -f latest.json.new latest.json`
 ])
 
+const installer = resolve(
+  import.meta.dirname,
+  `../Release/StreamStudio-Setup-${manifest.version}.exe`
+)
+if (existsSync(installer)) {
+  await run(['scp', ...sshOptions, installer, `${host}:${remoteRoot}/${installerName}.new`])
+  await run([
+    'ssh',
+    ...sshOptions,
+    host,
+    `cd ${remoteRoot} && chmod 644 ${installerName}.new && mv -f ${installerName}.new ${installerName}`
+  ])
+} else {
+  console.warn(`No installer found for ${manifest.version}, the download link was not updated.`)
+}
+
 const base = publicUrl.endsWith('/') ? publicUrl : `${publicUrl}/`
 const remoteManifest = Buffer.from(await (await fetch(`${base}latest.json`)).arrayBuffer())
 const remoteSignature = await (await fetch(`${base}latest.json.sig`)).text()
@@ -72,6 +89,12 @@ for (const component of manifest.components) {
   const head = await fetch(`${base}${component.file}`, { method: 'HEAD' })
   if (!head.ok || Number(head.headers.get('content-length')) !== component.size) {
     throw new Error(`The published file ${component.file} is missing or has the wrong size.`)
+  }
+}
+if (existsSync(installer)) {
+  const head = await fetch(`${base}${installerName}`, { method: 'HEAD' })
+  if (!head.ok || Number(head.headers.get('content-length')) !== statSync(installer).size) {
+    throw new Error('The published installer is missing or has the wrong size.')
   }
 }
 console.log(`Version ${manifest.version} is live at ${base}latest.json`)
