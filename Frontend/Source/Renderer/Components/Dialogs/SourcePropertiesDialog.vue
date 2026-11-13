@@ -7,6 +7,7 @@ import { computed, onMounted, ref, shallowRef } from 'vue'
 import type { Component } from 'vue'
 import type { JsonValue, PropertyDefinition } from '@Protocol/ProtocolTypes'
 import PropertyField from '@Renderer/Components/Sources/PropertyField.vue'
+import { controllerPromotion } from '@Renderer/Services/PropertyDependencies'
 import SettingsRow from '@Renderer/Components/Settings/SettingsRow.vue'
 import SettingsSection from '@Renderer/Components/Settings/SettingsSection.vue'
 import { useConnectionStore } from '@Renderer/Stores/ConnectionStore'
@@ -144,15 +145,21 @@ async function setValue(key: string, value: JsonValue): Promise<void> {
   if (definition?.type !== 'List') {
     return
   }
+  const values: Record<string, JsonValue> = { [key]: value }
+  const promoted = controllerPromotion(key, definitions.value, draft.value)
+  if (promoted !== null) {
+    values[promoted.key] = promoted.value
+    draft.value = { ...draft.value, [promoted.key]: promoted.value }
+  }
   try {
     const response = await connection.services.ipcClient.request('Source.SetProperties', {
       sceneName,
       sourceName,
-      values: { [key]: value }
+      values
     })
     const pendingOthers: Record<string, JsonValue> = {}
     for (const [draftKey, draftValue] of Object.entries(draft.value)) {
-      if (draftKey !== key && !sameValue(draftValue, saved.value[draftKey])) {
+      if (!(draftKey in values) && !sameValue(draftValue, saved.value[draftKey])) {
         pendingOthers[draftKey] = draftValue
       }
     }
