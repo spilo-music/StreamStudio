@@ -1,11 +1,91 @@
 import { describe, expect, test } from 'bun:test'
 import {
+  clampToView,
+  clipSegment,
   computeViewport,
   containsPoint,
+  keepInside,
   resizeRect,
   toCanvas,
   toScreen
 } from '../Source/Renderer/Services/PreviewGeometry'
+
+describe('clampToView', () => {
+  test('keeps a box that is inside the view as it is', () => {
+    expect(clampToView({ x: 40, y: 30, width: 100, height: 60 }, 800, 600)).toEqual({
+      left: 40,
+      right: 140,
+      top: 30,
+      bottom: 90
+    })
+  })
+
+  test('pins a box that extends past every side to the edges of the view', () => {
+    expect(clampToView({ x: -500, y: -400, width: 3000, height: 2500 }, 800, 600)).toEqual({
+      left: 1,
+      right: 799,
+      top: 1,
+      bottom: 599
+    })
+  })
+
+  test('keeps a box that left the view on one side visible as a thin strip', () => {
+    const box = clampToView({ x: 2000, y: 100, width: 300, height: 100 }, 800, 600)
+    expect(box.right - box.left).toBeGreaterThanOrEqual(2)
+    expect(box.right).toBeLessThanOrEqual(799 + 2)
+    expect(box.left).toBe(799)
+  })
+
+  test('never returns a negative size for a view that is not measured yet', () => {
+    const box = clampToView({ x: 10, y: 10, width: 50, height: 50 }, 0, 0)
+    expect(box.right - box.left).toBeGreaterThanOrEqual(2)
+    expect(box.bottom - box.top).toBeGreaterThanOrEqual(2)
+  })
+
+  test('gives the same box for every step beyond the edge, so nothing moves', () => {
+    const results = [900, 1200, 5000, 100000].map((far) =>
+      clampToView({ x: 100, y: 100, width: far, height: far }, 800, 600)
+    )
+    const [first] = results
+    for (const box of results) {
+      expect(box).toEqual(first as typeof box)
+    }
+  })
+})
+
+describe('clipSegment', () => {
+  test('keeps a segment that fits', () => {
+    expect(clipSegment(10, 90, 100)).toEqual([10, 90])
+  })
+
+  test('cuts both ends to the limit', () => {
+    expect(clipSegment(-50, 300, 200)).toEqual([0, 200])
+  })
+
+  test('drops a segment outside the limit', () => {
+    expect(clipSegment(300, 500, 200)).toBeNull()
+    expect(clipSegment(-90, -10, 200)).toBeNull()
+  })
+
+  test('accepts a reversed segment', () => {
+    expect(clipSegment(90, 10, 100)).toEqual([10, 90])
+  })
+})
+
+describe('keepInside', () => {
+  test('leaves a value that is far enough from the edges', () => {
+    expect(keepInside(50, 4, 100)).toBe(50)
+  })
+
+  test('moves a value that is too close to an edge in', () => {
+    expect(keepInside(0, 4, 100)).toBe(4)
+    expect(keepInside(100, 4, 100)).toBe(96)
+  })
+
+  test('centres in a view that is too small for the margin', () => {
+    expect(keepInside(0, 4, 6)).toBe(3)
+  })
+})
 
 describe('computeViewport', () => {
   test('letterboxes when fitting', () => {

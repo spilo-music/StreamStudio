@@ -326,7 +326,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="root" class="relative mx-1.5 min-h-0 flex-1 bg-surface-preview">
+  <div ref="root" class="relative mx-1.5 min-h-0 flex-1 overflow-hidden bg-surface-preview">
     <div class="absolute inset-0 overflow-hidden">
       <canvas id="preview-canvas" ref="canvas" class="absolute" :style="canvasStyle" />
     </div>

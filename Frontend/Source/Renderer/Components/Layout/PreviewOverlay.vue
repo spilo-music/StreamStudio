@@ -2,9 +2,12 @@
 import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
+  clampToView,
+  clipSegment,
   computeViewport,
   containsPoint,
   HandleNames,
+  keepInside,
   resizeRect,
   toCanvas,
   toScreen
@@ -38,6 +41,7 @@ let pendingRect: Rect | null = null
 let pendingName = ''
 let sending = false
 let poll: ReturnType<typeof setInterval> | null = null
+let measureFrame = 0
 
 const viewport = computed(() =>
   computeViewport(
@@ -64,33 +68,33 @@ const box = computed(() => {
   return toScreen(viewport.value, item)
 })
 
-const boxStyle = computed(() => {
+const visibleBox = computed(() => {
   const rect = box.value
-  if (rect === null) {
+  return rect === null ? null : clampToView(rect, size.value.width, size.value.height)
+})
+
+const boxStyle = computed(() => {
+  const view = visibleBox.value
+  if (view === null) {
     return {}
   }
-  const limitX = size.value.width
-  const limitY = size.value.height
-  const clamp = (value: number, limit: number): number => Math.min(Math.max(value, 1), limit - 1)
-  const left = clamp(rect.x, limitX)
-  const right = Math.max(clamp(rect.x + rect.width, limitX), left + 2)
-  const top = clamp(rect.y, limitY)
-  const bottom = Math.max(clamp(rect.y + rect.height, limitY), top + 2)
   return {
-    left: String(left) + 'px',
-    top: String(top) + 'px',
-    width: String(right - left) + 'px',
-    height: String(bottom - top) + 'px'
+    left: String(view.left) + 'px',
+    top: String(view.top) + 'px',
+    width: String(view.right - view.left) + 'px',
+    height: String(view.bottom - view.top) + 'px'
   }
 })
 
+const HandleMargin = 4
+
 const handles = computed(() => {
-  const rect = box.value
-  if (rect === null || !editable.value) {
+  const view = visibleBox.value
+  if (view === null || !editable.value) {
     return []
   }
-  const columns = { w: rect.x, c: rect.x + rect.width / 2, e: rect.x + rect.width }
-  const rows = { n: rect.y, c: rect.y + rect.height / 2, s: rect.y + rect.height }
+  const columns = { w: view.left, c: (view.left + view.right) / 2, e: view.right }
+  const rows = { n: view.top, c: (view.top + view.bottom) / 2, s: view.bottom }
   const place: Record<HandleName, [number, number]> = {
     nw: [columns.w, rows.n],
     n: [columns.c, rows.n],
@@ -101,43 +105,50 @@ const handles = computed(() => {
     sw: [columns.w, rows.s],
     w: [columns.w, rows.c]
   }
-  return HandleNames.map((name) => ({ name, x: place[name][0], y: place[name][1] })).filter(
-    (handle) =>
-      handle.x >= 0 &&
-      handle.x <= size.value.width &&
-      handle.y >= 0 &&
-      handle.y <= size.value.height
-  )
+  return HandleNames.map((name) => ({
+    name,
+    x: keepInside(place[name][0], HandleMargin, size.value.width),
+    y: keepInside(place[name][1], HandleMargin, size.value.height)
+  }))
 })
 
 const GuideColors = { center: '#ff2fd6', edge: '#22d3ee', source: '#facc15' } as const
 
 const guideLines = computed(() =>
-  guides.value.map((guide) => {
+  guides.value.flatMap((guide) => {
     const { scale, offsetX, offsetY } = viewport.value
     const vertical = guide.axis === 'x'
-    const along = (vertical ? offsetY : offsetX) + guide.start * scale
-    const length = (guide.end - guide.start) * scale
+    const limitAlong = vertical ? size.value.height : size.value.width
+    const limitAcross = vertical ? size.value.width : size.value.height
+    const origin = vertical ? offsetY : offsetX
+    const span = clipSegment(origin + guide.start * scale, origin + guide.end * scale, limitAlong)
     const across = (vertical ? offsetX : offsetY) + guide.position * scale
-    return {
-      key: `${guide.axis}:${String(guide.position)}:${guide.kind}`,
-      kind: guide.kind,
-      label: guide.kind === 'center' ? 'Center' : '',
-      color: GuideColors[guide.kind],
-      style: vertical
-        ? {
-            left: `${String(Math.round(across))}px`,
-            top: `${String(along)}px`,
-            width: '1px',
-            height: `${String(length)}px`
-          }
-        : {
-            left: `${String(along)}px`,
-            top: `${String(Math.round(across))}px`,
-            width: `${String(length)}px`,
-            height: '1px'
-          }
+    if (span === null || across < 0 || across > limitAcross) {
+      return []
     }
+    const [along, farEnd] = span
+    const length = farEnd - along
+    return [
+      {
+        key: `${guide.axis}:${String(guide.position)}:${guide.kind}`,
+        kind: guide.kind,
+        label: guide.kind === 'center' ? 'Center' : '',
+        color: GuideColors[guide.kind],
+        style: vertical
+          ? {
+              left: `${String(Math.round(across))}px`,
+              top: `${String(along)}px`,
+              width: '1px',
+              height: `${String(length)}px`
+            }
+          : {
+              left: `${String(along)}px`,
+              top: `${String(Math.round(across))}px`,
+              width: `${String(length)}px`,
+              height: '1px'
+            }
+      }
+    ]
   })
 )
 
@@ -171,9 +182,24 @@ const handleCursor: Record<HandleName, string> = {
 
 function measure(): void {
   const element = root.value
-  if (element !== null) {
-    size.value = { width: element.clientWidth, height: element.clientHeight }
+  if (element === null) {
+    return
   }
+  const width = element.clientWidth
+  const height = element.clientHeight
+  if (width !== size.value.width || height !== size.value.height) {
+    size.value = { width, height }
+  }
+}
+
+function scheduleMeasure(): void {
+  if (measureFrame !== 0) {
+    return
+  }
+  measureFrame = requestAnimationFrame(() => {
+    measureFrame = 0
+    measure()
+  })
 }
 
 function pointToCanvas(event: PointerEvent): { x: number; y: number } {
@@ -330,7 +356,7 @@ onMounted(() => {
       void sources.refreshLayout()
     }
   }, 500)
-  observer = new ResizeObserver(measure)
+  observer = new ResizeObserver(scheduleMeasure)
   if (root.value !== null) {
     observer.observe(root.value)
   }
@@ -338,6 +364,9 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   observer?.disconnect()
+  if (measureFrame !== 0) {
+    cancelAnimationFrame(measureFrame)
+  }
   if (poll !== null) {
     clearInterval(poll)
   }
@@ -347,7 +376,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     ref="root"
-    class="absolute inset-0 touch-none select-none"
+    class="absolute inset-0 touch-none select-none overflow-hidden"
     :class="cursorClass"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"

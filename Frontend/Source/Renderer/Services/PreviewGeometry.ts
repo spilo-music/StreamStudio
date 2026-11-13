@@ -53,6 +53,44 @@ export function toScreen(viewport: Viewport, rect: Rect): Rect {
   }
 }
 
+export interface ViewBox {
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
+
+const ViewInset = 1
+const MinimumVisibleSpan = 2
+
+function clampToSpan(value: number, limit: number): number {
+  return Math.min(Math.max(value, ViewInset), Math.max(limit - ViewInset, ViewInset))
+}
+
+export function clampToView(rect: Rect, width: number, height: number): ViewBox {
+  const left = clampToSpan(rect.x, width)
+  const top = clampToSpan(rect.y, height)
+  return {
+    left,
+    right: Math.max(clampToSpan(rect.x + rect.width, width), left + MinimumVisibleSpan),
+    top,
+    bottom: Math.max(clampToSpan(rect.y + rect.height, height), top + MinimumVisibleSpan)
+  }
+}
+
+export function clipSegment(start: number, end: number, limit: number): [number, number] | null {
+  const from = Math.max(Math.min(start, end), 0)
+  const to = Math.min(Math.max(start, end), limit)
+  return to > from ? [from, to] : null
+}
+
+export function keepInside(value: number, margin: number, limit: number): number {
+  if (limit <= margin * 2) {
+    return limit / 2
+  }
+  return Math.min(Math.max(value, margin), limit - margin)
+}
+
 export function containsPoint(rect: Rect, x: number, y: number): boolean {
   return x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height
 }
