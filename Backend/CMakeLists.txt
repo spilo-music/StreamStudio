@@ -45,6 +45,16 @@ if(NOT STREAMSTUDIO_LIBOBS_MODE STREQUAL "OFF")
     find_package(libobs CONFIG QUIET)
     if(libobs_FOUND)
         set(STREAMSTUDIO_WITH_LIBOBS ON)
+    elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../ThirdParty/Obs/lib/obs.lib" AND NOT STREAMSTUDIO_OBS_DIR)
+        set(STREAMSTUDIO_OBS_SDK "${CMAKE_CURRENT_SOURCE_DIR}/../ThirdParty/Obs")
+        add_library(OBS::libobs SHARED IMPORTED GLOBAL)
+        set_target_properties(OBS::libobs PROPERTIES
+            IMPORTED_IMPLIB "${STREAMSTUDIO_OBS_SDK}/lib/obs.lib"
+            IMPORTED_LOCATION "${STREAMSTUDIO_OBS_SDK}/runtime/bin/64bit/obs.dll"
+            INTERFACE_INCLUDE_DIRECTORIES "${STREAMSTUDIO_OBS_SDK}/include;${STREAMSTUDIO_OBS_SDK}/include/w32-pthreads"
+            INTERFACE_COMPILE_DEFINITIONS HAVE_OBSCONFIG_H)
+        set(STREAMSTUDIO_WITH_LIBOBS ON)
+        message(STATUS "Using the bundled OBS SDK in ${STREAMSTUDIO_OBS_SDK}")
     elseif(STREAMSTUDIO_OBS_DIR AND EXISTS "${STREAMSTUDIO_OBS_DIR}/build_x64/libobs/RelWithDebInfo/obs.lib")
         file(GLOB STREAMSTUDIO_OBS_DEPS_DIRS "${STREAMSTUDIO_OBS_DIR}/.deps/obs-deps-[0-9]*-x64")
         list(GET STREAMSTUDIO_OBS_DEPS_DIRS 0 STREAMSTUDIO_OBS_DEPS_DIR)

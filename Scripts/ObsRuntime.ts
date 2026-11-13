@@ -8,6 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { ObsSdk } from "./ObsSdk";
 
 const projectRoot = resolve(import.meta.dir, "..");
 
@@ -41,7 +42,11 @@ export class ObsRuntime {
 
   static obsDirectory(): string | null {
     const fromEnvironment = process.env["STREAMSTUDIO_OBS_DIR"];
-    if (fromEnvironment !== undefined && fromEnvironment !== "") {
+    if (
+      fromEnvironment !== undefined &&
+      fromEnvironment !== "" &&
+      existsSync(fromEnvironment)
+    ) {
       return fromEnvironment;
     }
     const settingsFile = join(projectRoot, "obs.local.json");
@@ -49,7 +54,10 @@ export class ObsRuntime {
       const settings = JSON.parse(
         readFileSync(settingsFile, "utf8"),
       ) as LocalSettings;
-      return settings.obsDirectory ?? null;
+      const configured = settings.obsDirectory;
+      return configured !== undefined && existsSync(configured)
+        ? configured
+        : null;
     }
     return null;
   }
@@ -132,13 +140,14 @@ export class ObsRuntime {
   static stage(): void {
     ObsRuntime.stageCrt(join(projectRoot, "Frontend", "Resources", "Backend"));
     const directory = ObsRuntime.obsDirectory();
-    if (directory === null) {
+    if (directory === null && !ObsSdk.isReady()) {
       console.warn(
-        "OBS Studio directory not configured; the backend keeps the simulated gateway.",
+        "No OBS SDK available; the backend keeps the simulated gateway.",
       );
       return;
     }
-    const source = ObsRuntime.rundir(directory);
+    const source =
+      directory === null ? ObsSdk.runtime : ObsRuntime.rundir(directory);
     if (!existsSync(join(source, "bin", "64bit", "obs.dll"))) {
       console.warn(
         `No built OBS Studio found in ${source}; skipping the runtime staging.`,

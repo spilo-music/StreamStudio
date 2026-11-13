@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { ObsRuntime } from "./ObsRuntime";
+import { ObsSdk } from "./ObsSdk";
 
 export class Shell {
   static readonly root = resolve(import.meta.dir, "..");
@@ -30,6 +31,9 @@ export class BuildTarget {
     configuration === "Release" ? "windows-release" : "windows-debug";
 
   static async configureBackend(configuration: string): Promise<void> {
+    if (ObsRuntime.obsDirectory() === null) {
+      await ObsSdk.ensure();
+    }
     await Shell.run(
       [
         "cmake",

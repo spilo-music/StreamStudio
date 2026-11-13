@@ -13,3 +13,5 @@ obs.local.json
 oauth.local.json
 Payload/
 Frontend/Resources/oauth.default.json
+
+/ThirdParty/
