@@ -6,6 +6,8 @@ export const It: Catalog = {
   'Above Normal': 'Sopra la norma',
   Add: 'Aggiungi',
   'Add Scene': 'Aggiungi scena',
+  Rename: 'Rinomina',
+  'Rename Scene': 'Rinomina scena',
   'Add Source': 'Aggiungi sorgente',
   'All off': 'Tutto disattivato',
   'All sound is muted': "Tutto l'audio è disattivato",

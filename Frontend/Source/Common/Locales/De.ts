@@ -7,6 +7,8 @@ export const De: Catalog = {
   Account: 'Konto',
   Add: 'Hinzufügen',
   'Add Scene': 'Szene hinzufügen',
+  Rename: 'Umbenennen',
+  'Rename Scene': 'Szene umbenennen',
   'Add Source': 'Quelle hinzufügen',
   'All off': 'Alle aus',
   'All sound is muted': 'Der gesamte Ton ist stumm geschaltet',

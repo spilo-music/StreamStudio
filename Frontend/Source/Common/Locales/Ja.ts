@@ -7,6 +7,8 @@ export const Ja: Catalog = {
   Account: 'アカウント',
   Add: '追加',
   'Add Scene': 'シーンを追加',
+  Rename: '名前を変更',
+  'Rename Scene': 'シーン名を変更',
   'Add Source': 'ソースを追加',
   'All off': 'すべてオフ',
   'All sound is muted': 'すべての音声がミュートされています',

@@ -7,6 +7,8 @@ export const Ko: Catalog = {
   Account: '계정',
   Add: '추가',
   'Add Scene': '장면 추가',
+  Rename: '이름 바꾸기',
+  'Rename Scene': '장면 이름 바꾸기',
   'Add Source': '소스 추가',
   'All off': '모두 끔',
   'All sound is muted': '모든 소리가 음소거되었습니다',

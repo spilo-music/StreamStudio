@@ -892,6 +892,28 @@ Status LibObsGateway::RemoveScene(const std::string& name) {
     return {};
 }
 
+Status LibObsGateway::RenameScene(const std::string& name, const std::string& newName) {
+    std::lock_guard lock(implementation_->mutex);
+    const auto found = implementation_->scenes.find(name);
+    if (found == implementation_->scenes.end()) {
+        return Fail(Protocol::ErrorCode::NotFound, "scene not found: " + name);
+    }
+    if (name == newName) {
+        return {};
+    }
+    if (implementation_->scenes.contains(newName)) {
+        return Fail(Protocol::ErrorCode::AlreadyExists, "scene already exists: " + newName);
+    }
+    obs_source_set_name(obs_scene_get_source(found->second.get()), newName.c_str());
+    auto node = implementation_->scenes.extract(found);
+    node.key() = newName;
+    implementation_->scenes.insert(std::move(node));
+    if (implementation_->activeScene == name) {
+        implementation_->activeScene = newName;
+    }
+    return {};
+}
+
 Status LibObsGateway::ActivateScene(const std::string& name) {
     std::lock_guard lock(implementation_->mutex);
     const auto found = implementation_->scenes.find(name);

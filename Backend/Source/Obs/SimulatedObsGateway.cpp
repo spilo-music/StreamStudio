@@ -64,6 +64,34 @@ Status SimulatedObsGateway::RemoveScene(const std::string& name) {
     return {};
 }
 
+Status SimulatedObsGateway::RenameScene(const std::string& name, const std::string& newName) {
+    std::lock_guard lock(mutex_);
+    const auto found = scenes_.find(name);
+    if (found == scenes_.end()) {
+        return Fail(Protocol::ErrorCode::NotFound, "scene not found: " + name);
+    }
+    if (name == newName) {
+        return {};
+    }
+    if (scenes_.contains(newName)) {
+        return Fail(Protocol::ErrorCode::AlreadyExists, "scene already exists: " + newName);
+    }
+    auto node = scenes_.extract(found);
+    node.key() = newName;
+    scenes_.insert(std::move(node));
+    for (auto& [sceneName, sources] : scenes_) {
+        for (auto& source : sources) {
+            if (source.kind == SceneSourceKind && source.name == name) {
+                source.name = newName;
+            }
+        }
+    }
+    if (activeScene_ == name) {
+        activeScene_ = newName;
+    }
+    return {};
+}
+
 Status SimulatedObsGateway::ActivateScene(const std::string& name) {
     std::lock_guard lock(mutex_);
     if (!scenes_.contains(name)) {

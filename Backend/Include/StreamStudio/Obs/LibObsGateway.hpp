@@ -19,6 +19,7 @@ public:
 
     Status CreateScene(const std::string& name) override;
     Status RemoveScene(const std::string& name) override;
+    Status RenameScene(const std::string& name, const std::string& newName) override;
     Status ActivateScene(const std::string& name) override;
     std::vector<Protocol::SceneInfo> ListScenes() const override;
 

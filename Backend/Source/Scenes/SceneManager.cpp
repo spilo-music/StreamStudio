@@ -42,6 +42,20 @@ Status SceneManager::Remove(const std::string& name) {
     return PublishAfter(std::move(status));
 }
 
+Status SceneManager::Rename(const std::string& name, const std::string& newName) {
+    if (auto status = Validated(name); !status) {
+        return status;
+    }
+    if (auto status = Validated(newName); !status) {
+        return status;
+    }
+    auto status = gateway_.RenameScene(name, newName);
+    if (status && name != newName && profiles_ != nullptr) {
+        profiles_->Renamed(name, newName);
+    }
+    return PublishAfter(std::move(status));
+}
+
 Status SceneManager::Activate(const std::string& name) {
     if (auto status = Validated(name); !status) {
         return status;

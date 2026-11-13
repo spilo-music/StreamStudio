@@ -7,6 +7,8 @@ export const Es: Catalog = {
   Account: 'Cuenta',
   Add: 'Añadir',
   'Add Scene': 'Añadir escena',
+  Rename: 'Cambiar nombre',
+  'Rename Scene': 'Cambiar nombre de la escena',
   'Add Source': 'Añadir fuente',
   'All off': 'Todo apagado',
   'All sound is muted': 'Todo el sonido está silenciado',

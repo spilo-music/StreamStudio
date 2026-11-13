@@ -7,6 +7,8 @@ export const Tr: Catalog = {
   Account: 'Hesap',
   Add: 'Ekle',
   'Add Scene': 'Sahne ekle',
+  Rename: 'Yeniden adlandır',
+  'Rename Scene': 'Sahneyi yeniden adlandır',
   'Add Source': 'Kaynak ekle',
   'All off': 'Hepsi kapalı',
   'All sound is muted': 'Tüm ses kapalı',

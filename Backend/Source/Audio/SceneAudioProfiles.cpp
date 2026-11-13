@@ -42,6 +42,17 @@ void SceneAudioProfiles::Removed(const std::string& scene) {
     profiles_.erase(scene);
 }
 
+void SceneAudioProfiles::Renamed(const std::string& scene, const std::string& newName) {
+    std::lock_guard lock(mutex_);
+    if (auto node = profiles_.extract(scene); !node.empty()) {
+        node.key() = newName;
+        profiles_.insert(std::move(node));
+    }
+    if (active_ == scene) {
+        active_ = newName;
+    }
+}
+
 void SceneAudioProfiles::Activated(const std::string& scene) {
     std::lock_guard lock(mutex_);
     const std::string previous = ActiveLocked();

@@ -102,6 +102,7 @@ public:
 
     virtual Status CreateScene(const std::string& name) = 0;
     virtual Status RemoveScene(const std::string& name) = 0;
+    virtual Status RenameScene(const std::string& name, const std::string& newName) = 0;
     virtual Status ActivateScene(const std::string& name) = 0;
     virtual Status SetTransition(const std::string& kind, int durationMs) = 0;
     virtual Protocol::SceneGetTransitionResponse GetTransition() const = 0;

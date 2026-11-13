@@ -7,6 +7,8 @@ export const Ru: Catalog = {
   Account: 'Аккаунт',
   Add: 'Добавить',
   'Add Scene': 'Добавить сцену',
+  Rename: 'Переименовать',
+  'Rename Scene': 'Переименовать сцену',
   'Add Source': 'Добавить источник',
   'All off': 'Всё выключено',
   'All sound is muted': 'Весь звук отключён',

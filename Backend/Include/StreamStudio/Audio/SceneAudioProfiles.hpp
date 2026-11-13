@@ -14,6 +14,7 @@ public:
 
     void Created(const std::string& scene);
     void Removed(const std::string& scene);
+    void Renamed(const std::string& scene, const std::string& newName);
     void Activated(const std::string& scene);
     void Capture();
     nlohmann::json Export();

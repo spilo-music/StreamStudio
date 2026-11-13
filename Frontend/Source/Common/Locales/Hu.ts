@@ -7,6 +7,8 @@ export const Hu: Catalog = {
   Account: 'Fiók',
   Add: 'Hozzáadás',
   'Add Scene': 'Jelenet hozzáadása',
+  Rename: 'Átnevezés',
+  'Rename Scene': 'Jelenet átnevezése',
   'Add Source': 'Forrás hozzáadása',
   'All off': 'Mind kikapcsolva',
   'All sound is muted': 'Minden hang el van némítva',

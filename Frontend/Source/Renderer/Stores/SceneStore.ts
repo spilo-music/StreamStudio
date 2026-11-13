@@ -62,6 +62,9 @@ export const useSceneStore = defineStore('scenes', {
     async remove(name: string): Promise<boolean> {
       return this.run(() => this.services.ipcClient.request('Scene.Remove', { name }))
     },
+    async rename(name: string, newName: string): Promise<boolean> {
+      return this.run(() => this.services.ipcClient.request('Scene.Rename', { name, newName }))
+    },
     async activate(name: string): Promise<boolean> {
       return this.run(() => this.services.ipcClient.request('Scene.Activate', { name }))
     },

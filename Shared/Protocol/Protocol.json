@@ -200,6 +200,13 @@
       },
       "response": {}
     },
+    "Scene.Rename": {
+      "request": {
+        "name": "string",
+        "newName": "string"
+      },
+      "response": {}
+    },
     "Source.Add": {
       "request": {
         "sceneName": "string",

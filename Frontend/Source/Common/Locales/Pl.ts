@@ -7,6 +7,8 @@ export const Pl: Catalog = {
   Account: 'Konto',
   Add: 'Dodaj',
   'Add Scene': 'Dodaj scenę',
+  Rename: 'Zmień nazwę',
+  'Rename Scene': 'Zmień nazwę sceny',
   'Add Source': 'Dodaj źródło',
   'All off': 'Wszystko wyłączone',
   'All sound is muted': 'Cały dźwięk jest wyciszony',

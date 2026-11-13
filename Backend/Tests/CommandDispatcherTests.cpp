@@ -85,6 +85,42 @@ TEST_F(CommandDispatcherTests, RejectsDuplicateScene) {
     EXPECT_EQ(response["error"]["code"], "AlreadyExists");
 }
 
+TEST_F(CommandDispatcherTests, RenamesAScene) {
+    Send("Scene.Create", {{"name", "Gameplay"}});
+    ASSERT_TRUE(Send("Scene.Rename", {{"name", "Gameplay"}, {"newName", "Just Chatting"}})["ok"].get<bool>());
+    const auto scenes = Send("Scene.List")["payload"]["scenes"];
+    bool foundNew = false;
+    bool foundOld = false;
+    for (const auto& scene : scenes) {
+        foundNew = foundNew || scene["name"] == "Just Chatting";
+        foundOld = foundOld || scene["name"] == "Gameplay";
+    }
+    EXPECT_TRUE(foundNew);
+    EXPECT_FALSE(foundOld);
+}
+
+TEST_F(CommandDispatcherTests, KeepsTheActiveSceneWhenItIsRenamed) {
+    Send("Scene.Create", {{"name", "Gameplay"}});
+    Send("Scene.Activate", {{"name", "Gameplay"}});
+    Send("Scene.Rename", {{"name", "Gameplay"}, {"newName", "Racing"}});
+    for (const auto& scene : Send("Scene.List")["payload"]["scenes"]) {
+        EXPECT_EQ(scene["isActive"].get<bool>(), scene["name"] == "Racing");
+    }
+}
+
+TEST_F(CommandDispatcherTests, RejectsRenamingToAnExistingScene) {
+    Send("Scene.Create", {{"name", "Gameplay"}});
+    Send("Scene.Create", {{"name", "Chat"}});
+    const auto response = Send("Scene.Rename", {{"name", "Chat"}, {"newName", "Gameplay"}});
+    EXPECT_EQ(response["error"]["code"], "AlreadyExists");
+}
+
+TEST_F(CommandDispatcherTests, RejectsRenamingAMissingSceneOrToAnEmptyName) {
+    EXPECT_EQ(Send("Scene.Rename", {{"name", "Nope"}, {"newName", "Other"}})["error"]["code"], "NotFound");
+    Send("Scene.Create", {{"name", "Gameplay"}});
+    EXPECT_EQ(Send("Scene.Rename", {{"name", "Gameplay"}, {"newName", ""}})["error"]["code"], "InvalidPayload");
+}
+
 TEST_F(CommandDispatcherTests, RejectsInvalidPayload) {
     const auto response = Send("Scene.Create", {{"wrong", 1}});
     EXPECT_EQ(response["error"]["code"], "InvalidPayload");

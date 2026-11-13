@@ -7,6 +7,8 @@ export const Zh: Catalog = {
   Account: '账号',
   Add: '添加',
   'Add Scene': '添加场景',
+  Rename: '重命名',
+  'Rename Scene': '重命名场景',
   'Add Source': '添加来源',
   'All off': '全部关闭',
   'All sound is muted': '所有声音都已静音',

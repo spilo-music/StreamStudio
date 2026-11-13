@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Clapperboard, Minus, Plus, Trash2 } from 'lucide-vue-next'
+import { Clapperboard, Minus, Pencil, Plus, Trash2 } from 'lucide-vue-next'
 import Button from 'primevue/button'
 import InputNumber from 'primevue/inputnumber'
 import Select from 'primevue/select'
@@ -46,6 +46,15 @@ const entries = computed<ContextMenuEntry[]>(() => [
     icon: Plus,
     command: () => {
       ui.openDialog('AddScene')
+    }
+  },
+  {
+    label: t('Rename'),
+    icon: Pencil,
+    command: () => {
+      if (menuScene.value !== null) {
+        ui.openRenameScene(menuScene.value)
+      }
     }
   },
   { separator: true },
