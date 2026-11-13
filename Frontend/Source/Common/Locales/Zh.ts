@@ -13,6 +13,7 @@ export const Zh: Catalog = {
     '登录未完成。可以关闭此标签页后重试。',
   Rename: '重命名',
   'Rename Scene': '重命名场景',
+  'Rename Source': '重命名来源',
   'Add Source': '添加来源',
   'All off': '全部关闭',
   'All sound is muted': '所有声音都已静音',
@@ -240,6 +241,7 @@ export const Zh: Catalog = {
   'Run Auto Settings': '运行自动设置',
   Scene: '场景',
   'Scene name': '场景名称',
+  'Source name': '来源名称',
   'Scene transition': '场景切换',
   Scenes: '场景',
   'Search Twitch categories': '搜索 Twitch 分类',
@@ -267,7 +269,6 @@ export const Zh: Catalog = {
   'Some hotkeys could not be reserved for use in the background. Another program may already use them.':
     '部分快捷键无法保留给后台使用。可能有其他程序已在使用它们。',
   Source: '来源',
-  'Source name': '来源名称',
   'Source Properties': '来源属性',
   'Source type': '来源类型',
   Sources: '来源',

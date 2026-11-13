@@ -13,6 +13,7 @@ export const Pt: Catalog = {
     'O login não foi concluído. Pode fechar esta guia e tentar novamente.',
   Rename: 'Renomear',
   'Rename Scene': 'Renomear cena',
+  'Rename Source': 'Renomear fonte',
   'Add Source': 'Adicionar fonte',
   'All off': 'Tudo desligado',
   'All sound is muted': 'Todo o som está silenciado',
@@ -239,6 +240,7 @@ export const Pt: Catalog = {
   'Run Auto Settings': 'Executar configuração automática',
   Scene: 'Cena',
   'Scene name': 'Nome da cena',
+  'Source name': 'Nome da fonte',
   'Scene transition': 'Transição de cena',
   Scenes: 'Cenas',
   'Search Twitch categories': 'Pesquisar categorias da Twitch',
@@ -266,7 +268,6 @@ export const Pt: Catalog = {
   'Some hotkeys could not be reserved for use in the background. Another program may already use them.':
     'Alguns atalhos não puderam ser reservados para uso em segundo plano. Outro programa pode já estar usando-os.',
   Source: 'Fonte',
-  'Source name': 'Nome da fonte',
   'Source Properties': 'Propriedades da fonte',
   'Source type': 'Tipo de fonte',
   Sources: 'Fontes',

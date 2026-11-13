@@ -1148,6 +1148,39 @@ inline void from_json(const nlohmann::json& source, SourceAddResponse& value) {
     (void)value;
 }
 
+struct SourceRenameRequest {
+    std::string sceneName{};
+    std::string sourceName{};
+    std::string newName{};
+};
+
+inline void to_json(nlohmann::json& target, const SourceRenameRequest& value) {
+    target = nlohmann::json{
+        {"sceneName", value.sceneName},
+        {"sourceName", value.sourceName},
+        {"newName", value.newName}
+    };
+}
+
+inline void from_json(const nlohmann::json& source, SourceRenameRequest& value) {
+    source.at("sceneName").get_to(value.sceneName);
+    source.at("sourceName").get_to(value.sourceName);
+    source.at("newName").get_to(value.newName);
+}
+
+struct SourceRenameResponse {
+};
+
+inline void to_json(nlohmann::json& target, const SourceRenameResponse& value) {
+    (void)value;
+    target = nlohmann::json::object();
+}
+
+inline void from_json(const nlohmann::json& source, SourceRenameResponse& value) {
+    (void)source;
+    (void)value;
+}
+
 struct SourceRemoveRequest {
     std::string sceneName{};
     std::string sourceName{};
@@ -2154,6 +2187,7 @@ inline constexpr std::string_view SceneRemove = "Scene.Remove";
 inline constexpr std::string_view SceneActivate = "Scene.Activate";
 inline constexpr std::string_view SceneRename = "Scene.Rename";
 inline constexpr std::string_view SourceAdd = "Source.Add";
+inline constexpr std::string_view SourceRename = "Source.Rename";
 inline constexpr std::string_view SourceRemove = "Source.Remove";
 inline constexpr std::string_view StreamStart = "Stream.Start";
 inline constexpr std::string_view StreamStop = "Stream.Stop";

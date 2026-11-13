@@ -10,6 +10,7 @@ import {
   Lock,
   LockOpen,
   Minus,
+  Pencil,
   Plus,
   Settings2,
   Trash2
@@ -108,6 +109,16 @@ const menuEntries = computed<ContextMenuEntry[]>(() => {
       command: () => {
         if (target !== undefined) {
           void sourceStore.toggleLocked(target.name)
+        }
+      }
+    },
+    {
+      label: t('Rename'),
+      icon: Pencil,
+      disabled: target === undefined,
+      command: () => {
+        if (target !== undefined) {
+          ui.openRenameSource(target.name)
         }
       }
     },

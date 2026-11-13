@@ -84,7 +84,8 @@ The notes text is shown in the "What's new" dialog after an update. `Publish.ts`
 - Browser sources start at canvas size and resize by pixels (backend `SetSourceGeometry`), so text stays sharp.
 - Speed test is M-Lab NDT7 (`Frontend/Source/Main/System/NetworkProbe.ts`).
 - The backend token reaches the backend through the `STREAMSTUDIO_TOKEN` environment variable, not the command line. The IPC server closes a client that sends more than 1 MB in one message (the library has no limit of its own, so the message is already received when it is dropped).
-- Scenes can be renamed from the context menu (`Scene.Rename`).
+- Scenes can be renamed from the context menu (`Scene.Rename`). Sources can too (`Source.Rename`); a source's name is only unique within its own scene (the same name may exist in different scenes, same as `Source.Add`), so rename checks uniqueness scoped to `sceneName`.
+- `SourcePropertiesDialog.vue` applies a List-type property (a dropdown: camera device, resolution, monitor, …) to the backend immediately on change, instead of batching it with the rest of the form until "OK". Native sources such as `dshow_input` have dependent dropdowns (choosing the camera changes which resolutions are valid; choosing a resolution changes which frame rates are valid), and libobs only recomputes those lists from `obs_source_properties` after the new value is actually applied to the source. Batching them meant a dependent field could be submitted with a stale value from before the dependency changed (e.g. a resolution valid for the previously selected camera), and the driver would silently negotiate the nearest mode it could instead of failing — this is the likely cause of a camera capture resolution not matching what was set (1920x1080 selected, ends up at some other low width in a report).
 
 ## Open items
 

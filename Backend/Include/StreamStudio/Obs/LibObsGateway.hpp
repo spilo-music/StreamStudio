@@ -26,6 +26,8 @@ public:
     Status AddSource(const std::string& sceneName, const std::string& sourceName,
                      const std::string& kind) override;
     Status RemoveSource(const std::string& sceneName, const std::string& sourceName) override;
+    Status RenameSource(const std::string& sceneName, const std::string& sourceName,
+                        const std::string& newName) override;
     Result<std::vector<Protocol::SourceInfo>> ListSources(const std::string& sceneName) const override;
     Result<nlohmann::json> GetSourceSettings(const std::string& sceneName,
                                              const std::string& sourceName) const override;

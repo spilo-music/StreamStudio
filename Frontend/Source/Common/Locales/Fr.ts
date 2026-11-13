@@ -13,6 +13,7 @@ export const Fr: Catalog = {
     "La connexion n'a pas abouti. Vous pouvez fermer cet onglet et réessayer.",
   Rename: 'Renommer',
   'Rename Scene': 'Renommer la scène',
+  'Rename Source': 'Renommer la source',
   'Add Source': 'Ajouter une source',
   'All off': 'Tout désactiver',
   'All sound is muted': 'Tous les sons sont coupés',
@@ -243,6 +244,7 @@ export const Fr: Catalog = {
   'Run Auto Settings': 'Lancer les réglages auto',
   Scene: 'Scène',
   'Scene name': 'Nom de la scène',
+  'Source name': 'Nom de la source',
   'Scene transition': 'Transition de scène',
   Scenes: 'Scènes',
   'Search Twitch categories': 'Rechercher des catégories Twitch',
@@ -270,7 +272,6 @@ export const Fr: Catalog = {
     'x264 logiciel (aucun encodeur matériel pris en charge trouvé)',
   'Some hotkeys could not be reserved for use in the background. Another program may already use them.':
     "Certains raccourcis n'ont pas pu être réservés pour l'arrière-plan. Un autre programme les utilise peut-être déjà.",
-  'Source name': 'Nom de la source',
   'Source Properties': 'Propriétés de la source',
   'Source type': 'Type de source',
   'Speex (lighter on the processor)': 'Speex (plus léger pour le processeur)',

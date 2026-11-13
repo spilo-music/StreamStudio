@@ -14,6 +14,8 @@ public:
     virtual Status Add(const std::string& sceneName, const std::string& sourceName,
                        const std::string& kind) = 0;
     virtual Status Remove(const std::string& sceneName, const std::string& sourceName) = 0;
+    virtual Status Rename(const std::string& sceneName, const std::string& sourceName,
+                          const std::string& newName) = 0;
     virtual Result<std::vector<Protocol::SourceInfo>> List(const std::string& sceneName) const = 0;
     virtual Status SetFlags(const std::string& sceneName, const std::string& sourceName, bool visible,
                             bool locked) = 0;

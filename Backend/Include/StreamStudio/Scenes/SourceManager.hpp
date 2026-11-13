@@ -13,6 +13,8 @@ public:
     Status Add(const std::string& sceneName, const std::string& sourceName,
                const std::string& kind) override;
     Status Remove(const std::string& sceneName, const std::string& sourceName) override;
+    Status Rename(const std::string& sceneName, const std::string& sourceName,
+                  const std::string& newName) override;
     Result<std::vector<Protocol::SourceInfo>> List(const std::string& sceneName) const override;
     Status SetFlags(const std::string& sceneName, const std::string& sourceName, bool visible,
                     bool locked) override;

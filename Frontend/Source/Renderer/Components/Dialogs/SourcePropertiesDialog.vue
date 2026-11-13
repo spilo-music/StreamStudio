@@ -138,8 +138,30 @@ async function accept(): Promise<void> {
   }
 }
 
-function setValue(key: string, value: JsonValue): void {
+async function setValue(key: string, value: JsonValue): Promise<void> {
   draft.value = { ...draft.value, [key]: value }
+  const definition = definitions.value.find((candidate) => candidate.key === key)
+  if (definition?.type !== 'List') {
+    return
+  }
+  try {
+    const response = await connection.services.ipcClient.request('Source.SetProperties', {
+      sceneName,
+      sourceName,
+      values: { [key]: value }
+    })
+    const pendingOthers: Record<string, JsonValue> = {}
+    for (const [draftKey, draftValue] of Object.entries(draft.value)) {
+      if (draftKey !== key && !sameValue(draftValue, saved.value[draftKey])) {
+        pendingOthers[draftKey] = draftValue
+      }
+    }
+    saved.value = asRecord(response.values)
+    draft.value = { ...saved.value, ...pendingOthers }
+    await reloadDefinitions()
+  } catch (error) {
+    ui.reportError(error)
+  }
 }
 
 onMounted(() => {
@@ -194,7 +216,7 @@ onMounted(() => {
                     :model-value="draft[definition.key] ?? null"
                     :definition="definition"
                     :pick-file="pickFile"
-                    @update:model-value="(value) => setValue(definition.key, value)"
+                    @update:model-value="(value) => void setValue(definition.key, value)"
                   />
                 </fieldset>
               </SettingsRow>

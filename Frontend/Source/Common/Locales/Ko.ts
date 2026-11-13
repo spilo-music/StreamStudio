@@ -13,6 +13,7 @@ export const Ko: Catalog = {
     '로그인이 완료되지 않았습니다. 이 탭을 닫고 다시 시도하세요.',
   Rename: '이름 바꾸기',
   'Rename Scene': '장면 이름 바꾸기',
+  'Rename Source': '소스 이름 바꾸기',
   'Add Source': '소스 추가',
   'All off': '모두 끔',
   'All sound is muted': '모든 소리가 음소거되었습니다',
@@ -244,6 +245,7 @@ export const Ko: Catalog = {
   'Run Auto Settings': '자동 설정 실행',
   Scene: '장면',
   'Scene name': '장면 이름',
+  'Source name': '소스 이름',
   'Scene transition': '장면 전환',
   Scenes: '장면',
   'Search Twitch categories': 'Twitch 카테고리 검색',
@@ -272,7 +274,6 @@ export const Ko: Catalog = {
   'Some hotkeys could not be reserved for use in the background. Another program may already use them.':
     '일부 단축키를 백그라운드용으로 예약하지 못했습니다. 다른 프로그램이 이미 사용 중일 수 있습니다.',
   Source: '소스',
-  'Source name': '소스 이름',
   'Source Properties': '소스 속성',
   'Source type': '소스 유형',
   Sources: '소스',

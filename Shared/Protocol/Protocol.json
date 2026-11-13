@@ -215,6 +215,14 @@
       },
       "response": {}
     },
+    "Source.Rename": {
+      "request": {
+        "sceneName": "string",
+        "sourceName": "string",
+        "newName": "string"
+      },
+      "response": {}
+    },
     "Source.Remove": {
       "request": {
         "sceneName": "string",

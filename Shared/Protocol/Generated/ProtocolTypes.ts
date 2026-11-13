@@ -207,6 +207,14 @@ export interface SourceAddRequest {
 
 export type SourceAddResponse = Record<string, never>
 
+export interface SourceRenameRequest {
+  sceneName: string
+  sourceName: string
+  newName: string
+}
+
+export type SourceRenameResponse = Record<string, never>
+
 export interface SourceRemoveRequest {
   sceneName: string
   sourceName: string
@@ -461,6 +469,7 @@ export interface CommandMap {
   'Scene.Activate': { request: SceneActivateRequest; response: SceneActivateResponse }
   'Scene.Rename': { request: SceneRenameRequest; response: SceneRenameResponse }
   'Source.Add': { request: SourceAddRequest; response: SourceAddResponse }
+  'Source.Rename': { request: SourceRenameRequest; response: SourceRenameResponse }
   'Source.Remove': { request: SourceRemoveRequest; response: SourceRemoveResponse }
   'Stream.Start': { request: StreamStartRequest; response: StreamStartResponse }
   'Stream.Stop': { request: StreamStopRequest; response: StreamStopResponse }

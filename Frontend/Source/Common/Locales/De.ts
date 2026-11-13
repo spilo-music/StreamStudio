@@ -13,6 +13,7 @@ export const De: Catalog = {
     'Die Anmeldung wurde nicht abgeschlossen. Du kannst diesen Tab schließen und es erneut versuchen.',
   Rename: 'Umbenennen',
   'Rename Scene': 'Szene umbenennen',
+  'Rename Source': 'Quelle umbenennen',
   'Add Source': 'Quelle hinzufügen',
   'All off': 'Alle aus',
   'All sound is muted': 'Der gesamte Ton ist stumm geschaltet',
@@ -238,6 +239,7 @@ export const De: Catalog = {
   'Run Auto Settings': 'Auto-Einstellungen ausführen',
   Scene: 'Szene',
   'Scene name': 'Szenenname',
+  'Source name': 'Quellenname',
   'Scene transition': 'Szenenübergang',
   Scenes: 'Szenen',
   'Search Twitch categories': 'Twitch-Kategorien suchen',
@@ -264,7 +266,6 @@ export const De: Catalog = {
   'Some hotkeys could not be reserved for use in the background. Another program may already use them.':
     'Einige Tastenkürzel konnten nicht für den Hintergrundbetrieb reserviert werden. Möglicherweise nutzt ein anderes Programm sie bereits.',
   Source: 'Quelle',
-  'Source name': 'Quellenname',
   'Source Properties': 'Quelleneigenschaften',
   'Source type': 'Quellentyp',
   Sources: 'Quellen',

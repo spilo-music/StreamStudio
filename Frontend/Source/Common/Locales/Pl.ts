@@ -13,6 +13,7 @@ export const Pl: Catalog = {
     'Logowanie nie zostało ukończone. Możesz zamknąć tę kartę i spróbować ponownie.',
   Rename: 'Zmień nazwę',
   'Rename Scene': 'Zmień nazwę sceny',
+  'Rename Source': 'Zmień nazwę źródła',
   'Add Source': 'Dodaj źródło',
   'All off': 'Wszystko wyłączone',
   'All sound is muted': 'Cały dźwięk jest wyciszony',
@@ -242,6 +243,7 @@ export const Pl: Catalog = {
   'Run Auto Settings': 'Uruchom ustawienia automatyczne',
   Scene: 'Scena',
   'Scene name': 'Nazwa sceny',
+  'Source name': 'Nazwa źródła',
   'Scene transition': 'Przejście sceny',
   Scenes: 'Sceny',
   'Search Twitch categories': 'Szukaj kategorii Twitch',
@@ -270,7 +272,6 @@ export const Pl: Catalog = {
   'Some hotkeys could not be reserved for use in the background. Another program may already use them.':
     'Nie udało się zarezerwować niektórych skrótów do użycia w tle. Być może inny program już ich używa.',
   Source: 'Źródło',
-  'Source name': 'Nazwa źródła',
   'Source Properties': 'Właściwości źródła',
   'Source type': 'Typ źródła',
   Sources: 'Źródła',

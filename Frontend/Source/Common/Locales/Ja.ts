@@ -13,6 +13,7 @@ export const Ja: Catalog = {
     'サインインが完了しませんでした。このタブを閉じて、もう一度お試しください。',
   Rename: '名前を変更',
   'Rename Scene': 'シーン名を変更',
+  'Rename Source': 'ソース名を変更',
   'Add Source': 'ソースを追加',
   'All off': 'すべてオフ',
   'All sound is muted': 'すべての音声がミュートされています',
@@ -244,6 +245,7 @@ export const Ja: Catalog = {
   'Run Auto Settings': '自動設定を実行',
   Scene: 'シーン',
   'Scene name': 'シーン名',
+  'Source name': 'ソース名',
   'Scene transition': 'シーン切り替え',
   Scenes: 'シーン',
   'Search Twitch categories': 'Twitch のカテゴリを検索',
@@ -272,7 +274,6 @@ export const Ja: Catalog = {
   'Some hotkeys could not be reserved for use in the background. Another program may already use them.':
     '一部のホットキーをバックグラウンド用に確保できませんでした。他のプログラムがすでに使用している可能性があります。',
   Source: 'ソース',
-  'Source name': 'ソース名',
   'Source Properties': 'ソースのプロパティ',
   'Source type': 'ソースの種類',
   Sources: 'ソース',

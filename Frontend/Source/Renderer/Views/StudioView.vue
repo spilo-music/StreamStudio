@@ -3,6 +3,7 @@ import { storeToRefs } from 'pinia'
 import { computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
 import AddSceneDialog from '@Renderer/Components/Dialogs/AddSceneDialog.vue'
 import RenameSceneDialog from '@Renderer/Components/Dialogs/RenameSceneDialog.vue'
+import RenameSourceDialog from '@Renderer/Components/Dialogs/RenameSourceDialog.vue'
 import AudioChannelDialog from '@Renderer/Components/Dialogs/AudioChannelDialog.vue'
 import WhatsNewDialog from '@Renderer/Components/Dialogs/WhatsNewDialog.vue'
 import StartStreamDialog from '@Renderer/Components/Dialogs/StartStreamDialog.vue'
@@ -242,6 +243,7 @@ onBeforeUnmount(() => {
     <ToastHost />
     <AddSceneDialog v-if="dialog === 'AddScene'" />
     <RenameSceneDialog v-else-if="dialog === 'RenameScene'" />
+    <RenameSourceDialog v-else-if="dialog === 'RenameSource'" />
     <AddSourceDialog v-else-if="dialog === 'AddSource'" />
     <SettingsDialog v-else-if="dialog === 'Settings'" />
     <ConfirmStopStreamDialog v-else-if="dialog === 'ConfirmStopStream'" />

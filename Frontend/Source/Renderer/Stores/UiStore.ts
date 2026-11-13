@@ -3,6 +3,7 @@ import { defineStore } from 'pinia'
 export type DialogKind =
   | 'AddScene'
   | 'RenameScene'
+  | 'RenameSource'
   | 'AddSource'
   | 'Settings'
   | 'ConfirmStopStream'
@@ -23,6 +24,7 @@ interface UiStoreState {
   propertiesSource: string | null
   audioChannel: string | null
   renamingScene: string | null
+  renamingSource: string | null
   notice: Notice | null
   noticeTimer: ReturnType<typeof setTimeout> | null
 }
@@ -33,6 +35,7 @@ export const useUiStore = defineStore('ui', {
     propertiesSource: null,
     audioChannel: null,
     renamingScene: null,
+    renamingSource: null,
     notice: null,
     noticeTimer: null
   }),
@@ -47,6 +50,10 @@ export const useUiStore = defineStore('ui', {
     openRenameScene(sceneName: string): void {
       this.renamingScene = sceneName
       this.dialog = 'RenameScene'
+    },
+    openRenameSource(sourceName: string): void {
+      this.renamingSource = sourceName
+      this.dialog = 'RenameSource'
     },
     openAudioChannel(channelName: string): void {
       this.audioChannel = channelName

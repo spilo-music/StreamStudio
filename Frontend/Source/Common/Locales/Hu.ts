@@ -13,6 +13,7 @@ export const Hu: Catalog = {
     'A bejelentkezés nem fejeződött be. Bezárhatod ezt a lapot, és újra megpróbálhatod.',
   Rename: 'Átnevezés',
   'Rename Scene': 'Jelenet átnevezése',
+  'Rename Source': 'Forrás átnevezése',
   'Add Source': 'Forrás hozzáadása',
   'All off': 'Mind kikapcsolva',
   'All sound is muted': 'Minden hang el van némítva',
@@ -242,6 +243,7 @@ export const Hu: Catalog = {
   'Run Auto Settings': 'Automatikus beállítás futtatása',
   Scene: 'Jelenet',
   'Scene name': 'Jelenet neve',
+  'Source name': 'Forrás neve',
   'Scene transition': 'Jelenetváltás',
   Scenes: 'Jelenetek',
   'Search Twitch categories': 'Twitch-kategóriák keresése',
@@ -270,7 +272,6 @@ export const Hu: Catalog = {
   'Some hotkeys could not be reserved for use in the background. Another program may already use them.':
     'Néhány gyorsbillentyűt nem lehetett lefoglalni a háttérben való használathoz. Lehet, hogy egy másik program már használja őket.',
   Source: 'Forrás',
-  'Source name': 'Forrás neve',
   'Source Properties': 'Forrás tulajdonságai',
   'Source type': 'Forrás típusa',
   Sources: 'Források',

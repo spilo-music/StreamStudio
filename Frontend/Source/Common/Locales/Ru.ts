@@ -13,6 +13,7 @@ export const Ru: Catalog = {
     'Вход не завершён. Можно закрыть эту вкладку и попробовать снова.',
   Rename: 'Переименовать',
   'Rename Scene': 'Переименовать сцену',
+  'Rename Source': 'Переименовать источник',
   'Add Source': 'Добавить источник',
   'All off': 'Всё выключено',
   'All sound is muted': 'Весь звук отключён',
@@ -244,6 +245,7 @@ export const Ru: Catalog = {
   'Run Auto Settings': 'Запустить автонастройку',
   Scene: 'Сцена',
   'Scene name': 'Название сцены',
+  'Source name': 'Название источника',
   'Scene transition': 'Переход между сценами',
   Scenes: 'Сцены',
   'Search Twitch categories': 'Поиск категорий Twitch',
@@ -272,7 +274,6 @@ export const Ru: Catalog = {
   'Some hotkeys could not be reserved for use in the background. Another program may already use them.':
     'Не удалось зарезервировать некоторые горячие клавиши для фоновой работы. Возможно, их уже использует другая программа.',
   Source: 'Источник',
-  'Source name': 'Название источника',
   'Source Properties': 'Свойства источника',
   'Source type': 'Тип источника',
   Sources: 'Источники',

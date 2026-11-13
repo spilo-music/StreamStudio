@@ -13,6 +13,7 @@ export const Tr: Catalog = {
     'Oturum açma tamamlanmadı. Bu sekmeyi kapatıp tekrar deneyebilirsiniz.',
   Rename: 'Yeniden adlandır',
   'Rename Scene': 'Sahneyi yeniden adlandır',
+  'Rename Source': 'Kaynağı yeniden adlandır',
   'Add Source': 'Kaynak ekle',
   'All off': 'Hepsi kapalı',
   'All sound is muted': 'Tüm ses kapalı',
@@ -243,6 +244,7 @@ export const Tr: Catalog = {
   'Run Auto Settings': 'Otomatik ayarları çalıştır',
   Scene: 'Sahne',
   'Scene name': 'Sahne adı',
+  'Source name': 'Kaynak adı',
   'Scene transition': 'Sahne geçişi',
   Scenes: 'Sahneler',
   'Search Twitch categories': 'Twitch kategorilerinde ara',
@@ -271,7 +273,6 @@ export const Tr: Catalog = {
   'Some hotkeys could not be reserved for use in the background. Another program may already use them.':
     'Bazı kısayollar arka planda kullanım için ayrılamadı. Başka bir program onları zaten kullanıyor olabilir.',
   Source: 'Kaynak',
-  'Source name': 'Kaynak adı',
   'Source Properties': 'Kaynak özellikleri',
   'Source type': 'Kaynak türü',
   Sources: 'Kaynaklar',

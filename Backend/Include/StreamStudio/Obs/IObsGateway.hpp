@@ -111,6 +111,8 @@ public:
     virtual Status AddSource(const std::string& sceneName, const std::string& sourceName,
                              const std::string& kind) = 0;
     virtual Status RemoveSource(const std::string& sceneName, const std::string& sourceName) = 0;
+    virtual Status RenameSource(const std::string& sceneName, const std::string& sourceName,
+                                const std::string& newName) = 0;
     virtual Result<std::vector<Protocol::SourceInfo>> ListSources(const std::string& sceneName) const = 0;
     virtual Result<nlohmann::json> GetSourceSettings(const std::string& sceneName,
                                                      const std::string& sourceName) const = 0;

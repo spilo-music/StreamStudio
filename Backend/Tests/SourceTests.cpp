@@ -273,6 +273,49 @@ TEST_F(SourceServiceTests, TheSameSourceNameCanBeUsedInDifferentScenes) {
     EXPECT_EQ(properties.Describe("Main Scene", "Backdrop")->values.at("positionX"), json(960.0));
 }
 
+TEST_F(SourceServiceTests, SourcesCanBeRenamed) {
+    ASSERT_TRUE(sources.Add("Main Scene", "Screen", "monitor_capture").has_value());
+    ASSERT_TRUE(sources.SetGeometry("Main Scene", "Screen", 100.0, 50.0, 640.0, 360.0).has_value());
+
+    ASSERT_TRUE(sources.Rename("Main Scene", "Screen", "Display").has_value());
+
+    const auto listed = sources.List("Main Scene");
+    ASSERT_TRUE(listed.has_value());
+    EXPECT_EQ(listed->front().name, "Display");
+    const auto layout = sources.Layout("Main Scene");
+    ASSERT_TRUE(layout.has_value());
+    EXPECT_EQ(layout->items.front().name, "Display");
+    EXPECT_EQ(layout->items.front().x, 100.0);
+}
+
+TEST_F(SourceServiceTests, RenamingToItsOwnNameIsANoOp) {
+    ASSERT_TRUE(sources.Add("Main Scene", "Screen", "monitor_capture").has_value());
+    ASSERT_TRUE(sources.Rename("Main Scene", "Screen", "Screen").has_value());
+    EXPECT_EQ(sources.List("Main Scene")->front().name, "Screen");
+}
+
+TEST_F(SourceServiceTests, RenamingDoesNotAffectTheSameNameInAnotherScene) {
+    ASSERT_TRUE(gateway.CreateScene("Other").has_value());
+    ASSERT_TRUE(sources.Add("Main Scene", "Backdrop", "color_source_v3").has_value());
+    ASSERT_TRUE(sources.Add("Other", "Backdrop", "color_source_v3").has_value());
+
+    ASSERT_TRUE(sources.Rename("Main Scene", "Backdrop", "Backdrop 2").has_value());
+
+    EXPECT_EQ(sources.List("Main Scene")->front().name, "Backdrop 2");
+    EXPECT_EQ(sources.List("Other")->front().name, "Backdrop");
+}
+
+TEST_F(SourceServiceTests, RenameRejectsMissingDuplicateAndEmptyNames) {
+    ASSERT_TRUE(sources.Add("Main Scene", "Screen", "monitor_capture").has_value());
+    ASSERT_TRUE(sources.Add("Main Scene", "Label", "text_gdiplus").has_value());
+
+    EXPECT_EQ(sources.Rename("Main Scene", "Ghost", "Whatever").error().code, Protocol::ErrorCode::NotFound);
+    EXPECT_EQ(sources.Rename("No Scene", "Screen", "Whatever").error().code, Protocol::ErrorCode::NotFound);
+    EXPECT_EQ(sources.Rename("Main Scene", "Screen", "Label").error().code, Protocol::ErrorCode::AlreadyExists);
+    EXPECT_EQ(sources.Rename("Main Scene", "Screen", "").error().code, Protocol::ErrorCode::InvalidPayload);
+    EXPECT_EQ(sources.List("Main Scene")->size(), 2u);
+}
+
 TEST_F(SourceServiceTests, UnknownSourceAndSceneAreNotFound) {
     EXPECT_EQ(properties.Describe("Main Scene", "Ghost").error().code, Protocol::ErrorCode::NotFound);
     EXPECT_EQ(sources.List("No Scene").error().code, Protocol::ErrorCode::NotFound);
@@ -306,4 +349,10 @@ TEST_F(SourceServiceTests, CommandsRoundTripThroughTheDispatcher) {
                     .get<bool>());
     const auto listed = send("Source.List", {{"sceneName", "Main Scene"}});
     EXPECT_FALSE(listed["payload"]["sources"][0]["visible"].get<bool>());
+
+    EXPECT_TRUE(
+        send("Source.Rename", {{"sceneName", "Main Scene"}, {"sourceName", "Screen"}, {"newName", "Display"}})["ok"]
+            .get<bool>());
+    const auto renamed = send("Source.List", {{"sceneName", "Main Scene"}});
+    EXPECT_EQ(renamed["payload"]["sources"][0]["name"], "Display");
 }

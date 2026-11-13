@@ -175,6 +175,26 @@ Status SimulatedObsGateway::RemoveSource(const std::string& sceneName, const std
     return {};
 }
 
+Status SimulatedObsGateway::RenameSource(const std::string& sceneName, const std::string& sourceName,
+                                         const std::string& newName) {
+    std::lock_guard lock(mutex_);
+    if (newName.empty()) {
+        return Fail(Protocol::ErrorCode::InvalidPayload, "source name must not be empty");
+    }
+    auto* source = FindSource(scenes_, sceneName, sourceName);
+    if (source == nullptr) {
+        return Fail(Protocol::ErrorCode::NotFound, "source not found: " + sourceName);
+    }
+    if (sourceName == newName) {
+        return {};
+    }
+    if (FindSource(scenes_, sceneName, newName) != nullptr) {
+        return Fail(Protocol::ErrorCode::AlreadyExists, "source already exists: " + newName);
+    }
+    source->name = newName;
+    return {};
+}
+
 Result<std::vector<Protocol::SourceInfo>> SimulatedObsGateway::ListSources(const std::string& sceneName) const {
     std::lock_guard lock(mutex_);
     const auto scene = scenes_.find(sceneName);

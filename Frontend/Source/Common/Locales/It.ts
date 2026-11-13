@@ -12,6 +12,7 @@ export const It: Catalog = {
     'Accesso non completato. Puoi chiudere questa scheda e riprovare.',
   Rename: 'Rinomina',
   'Rename Scene': 'Rinomina scena',
+  'Rename Source': 'Rinomina sorgente',
   'Add Source': 'Aggiungi sorgente',
   'All off': 'Tutto disattivato',
   'All sound is muted': "Tutto l'audio è disattivato",
@@ -235,6 +236,7 @@ export const It: Catalog = {
   'Run Auto Settings': 'Esegui impostazioni automatiche',
   Scene: 'Scena',
   'Scene name': 'Nome della scena',
+  'Source name': 'Nome della sorgente',
   'Scene transition': 'Transizione di scena',
   Scenes: 'Scene',
   'Search Twitch categories': 'Cerca categorie Twitch',
@@ -261,7 +263,6 @@ export const It: Catalog = {
   'Some hotkeys could not be reserved for use in the background. Another program may already use them.':
     "Alcune scorciatoie non si sono potute riservare per l'uso in background. Un altro programma potrebbe già usarle.",
   Source: 'Sorgente',
-  'Source name': 'Nome della sorgente',
   'Source Properties': 'Proprietà della sorgente',
   'Source type': 'Tipo di sorgente',
   Sources: 'Sorgenti',

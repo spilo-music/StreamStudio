@@ -33,6 +33,14 @@ Status SourceManager::Remove(const std::string& sceneName, const std::string& so
     return gateway_.RemoveSource(sceneName, sourceName);
 }
 
+Status SourceManager::Rename(const std::string& sceneName, const std::string& sourceName,
+                             const std::string& newName) {
+    if (sceneName.empty() || sourceName.empty() || newName.empty()) {
+        return Fail(Protocol::ErrorCode::InvalidPayload, "scene, source and new name must not be empty");
+    }
+    return gateway_.RenameSource(sceneName, sourceName, newName);
+}
+
 Result<std::vector<Protocol::SourceInfo>> SourceManager::List(const std::string& sceneName) const {
     if (sceneName.empty()) {
         return Fail(Protocol::ErrorCode::InvalidPayload, "scene must not be empty");

@@ -1038,6 +1038,30 @@ Status LibObsGateway::RemoveSource(const std::string& sceneName, const std::stri
     return {};
 }
 
+Status LibObsGateway::RenameSource(const std::string& sceneName, const std::string& sourceName,
+                                   const std::string& newName) {
+    std::lock_guard lock(implementation_->mutex);
+    if (newName.empty()) {
+        return Fail(Protocol::ErrorCode::InvalidPayload, "source name must not be empty");
+    }
+    const auto scene = implementation_->scenes.find(sceneName);
+    if (scene == implementation_->scenes.end()) {
+        return Fail(Protocol::ErrorCode::NotFound, "scene not found: " + sceneName);
+    }
+    obs_sceneitem_t* item = obs_scene_find_source(scene->second.get(), sourceName.c_str());
+    if (item == nullptr) {
+        return Fail(Protocol::ErrorCode::NotFound, "source not found: " + sourceName);
+    }
+    if (sourceName == newName) {
+        return {};
+    }
+    if (obs_scene_find_source(scene->second.get(), newName.c_str()) != nullptr) {
+        return Fail(Protocol::ErrorCode::AlreadyExists, "source already exists: " + newName);
+    }
+    obs_source_set_name(obs_sceneitem_get_source(item), newName.c_str());
+    return {};
+}
+
 
 namespace {
 

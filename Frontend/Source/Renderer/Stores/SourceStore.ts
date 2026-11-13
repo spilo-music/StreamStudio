@@ -192,6 +192,26 @@ export const useSourceStore = defineStore('sources', {
       await this.refresh()
       return true
     },
+    async rename(name: string, newName: string): Promise<boolean> {
+      const sceneName = useSceneStore().activeSceneName
+      const trimmed = newName.trim()
+      if (sceneName === null || trimmed === '' || trimmed === name) {
+        return trimmed === name
+      }
+      try {
+        await this.services.ipcClient.request('Source.Rename', {
+          sceneName,
+          sourceName: name,
+          newName: trimmed
+        })
+      } catch (error) {
+        useUiStore().reportError(error)
+        return false
+      }
+      await this.refresh()
+      this.selectedName = trimmed
+      return true
+    },
     async removeSelected(): Promise<void> {
       const sceneName = useSceneStore().activeSceneName
       const target = this.selected

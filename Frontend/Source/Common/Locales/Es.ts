@@ -13,6 +13,7 @@ export const Es: Catalog = {
     'El inicio de sesión no se completó. Puedes cerrar esta pestaña y volver a intentarlo.',
   Rename: 'Cambiar nombre',
   'Rename Scene': 'Cambiar nombre de la escena',
+  'Rename Source': 'Cambiar nombre de la fuente',
   'Add Source': 'Añadir fuente',
   'All off': 'Todo apagado',
   'All sound is muted': 'Todo el sonido está silenciado',
@@ -242,6 +243,7 @@ export const Es: Catalog = {
   'Run Auto Settings': 'Ejecutar ajustes automáticos',
   Scene: 'Escena',
   'Scene name': 'Nombre de la escena',
+  'Source name': 'Nombre de la fuente',
   'Scene transition': 'Transición de escena',
   Scenes: 'Escenas',
   'Search Twitch categories': 'Buscar categorías de Twitch',
@@ -269,7 +271,6 @@ export const Es: Catalog = {
   'Some hotkeys could not be reserved for use in the background. Another program may already use them.':
     'No se pudieron reservar algunos atajos para usarlos en segundo plano. Puede que otro programa ya los use.',
   Source: 'Fuente',
-  'Source name': 'Nombre de la fuente',
   'Source Properties': 'Propiedades de la fuente',
   'Source type': 'Tipo de fuente',
   Sources: 'Fuentes',

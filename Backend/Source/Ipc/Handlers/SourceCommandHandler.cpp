@@ -9,10 +9,10 @@ SourceCommandHandler::SourceCommandHandler(ISourceManager& sources, ISourcePrope
 
 std::vector<std::string_view> SourceCommandHandler::Commands() const {
     return {Protocol::CommandNames::SourceAdd,           Protocol::CommandNames::SourceRemove,
-            Protocol::CommandNames::SourceList,          Protocol::CommandNames::SourceGetProperties,
-            Protocol::CommandNames::SourceSetProperties, Protocol::CommandNames::SourceSetFlags,
-            Protocol::CommandNames::SourceGetLayout,     Protocol::CommandNames::SourceSetGeometry,
-            Protocol::CommandNames::SourceSetOrder};
+            Protocol::CommandNames::SourceRename,        Protocol::CommandNames::SourceList,
+            Protocol::CommandNames::SourceGetProperties, Protocol::CommandNames::SourceSetProperties,
+            Protocol::CommandNames::SourceSetFlags,      Protocol::CommandNames::SourceGetLayout,
+            Protocol::CommandNames::SourceSetGeometry,   Protocol::CommandNames::SourceSetOrder};
 }
 
 Result<nlohmann::json> SourceCommandHandler::Handle(std::string_view command, const nlohmann::json& payload) {
@@ -81,6 +81,13 @@ Result<nlohmann::json> SourceCommandHandler::Handle(std::string_view command, co
         }
         return FromStatus(sources_.SetGeometry(request->sceneName, request->sourceName, request->x, request->y,
                                                request->width, request->height));
+    }
+    if (command == Protocol::CommandNames::SourceRename) {
+        const auto request = ProtocolCodec::ParsePayload<Protocol::SourceRenameRequest>(payload);
+        if (!request) {
+            return std::unexpected(request.error());
+        }
+        return FromStatus(sources_.Rename(request->sceneName, request->sourceName, request->newName));
     }
     if (command == Protocol::CommandNames::SourceSetFlags) {
         const auto request = ProtocolCodec::ParsePayload<Protocol::SourceSetFlagsRequest>(payload);
