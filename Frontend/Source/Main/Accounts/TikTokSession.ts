@@ -13,11 +13,21 @@ const ProducerUrls = [
 const SessionCookie = 'sessionid'
 const PollMs = 1000
 const SignInTimeoutMs = 10 * 60_000
-const StreamTimeoutMs = 5 * 60_000
+const StreamTimeoutMs = 8 * 60_000
+const ProducerHint =
+  'TikTok LIVE - open the LIVE producer and press Go LIVE, StreamStudio takes the key'
 
 const NotFoundScan = `(() => {
   const text = (document.title + ' ' + (document.body ? document.body.innerText : '')).slice(0, 400)
   return /(^|\\s)404(\\s|$)|page not found|couldn.t find this page/i.test(text)
+})()`
+
+const ProducerLinkScan = `(() => {
+  if (location.href.includes('producer')) {
+    return ''
+  }
+  const link = document.querySelector('a[href*="producer"]')
+  return link ? link.href : ''
 })()`
 
 const FieldScan = `(() => {
@@ -160,8 +170,10 @@ export class TikTokSession implements TikTokProvider {
   public async fetchStream(): Promise<StreamPreparation | null> {
     this.cancelled = false
     let urlIndex = 0
+    let jumped = false
     const window = this.open(ProducerUrls[urlIndex] ?? '', 'TikTok LIVE')
     const contents = window.webContents
+    window.setTitle(ProducerHint)
     const watch = { closed: false }
     window.on('closed', () => {
       watch.closed = true
@@ -207,6 +219,12 @@ export class TikTokSession implements TikTokProvider {
         if (missing === true && urlIndex < ProducerUrls.length - 1) {
           urlIndex += 1
           void window.loadURL(ProducerUrls[urlIndex] ?? '').catch(() => undefined)
+          continue
+        }
+        const producer = (await contents.executeJavaScript(ProducerLinkScan)) as unknown
+        if (typeof producer === 'string' && producer.startsWith('https://') && !jumped) {
+          jumped = true
+          void window.loadURL(producer).catch(() => undefined)
           continue
         }
         const values = (await contents.executeJavaScript(FieldScan)) as unknown
