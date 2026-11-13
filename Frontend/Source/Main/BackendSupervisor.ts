@@ -117,15 +117,14 @@ export class BackendSupervisor {
         String(this.options.port),
         '--frame-port',
         String(this.options.framePort),
-        '--token',
-        this.options.token,
         '--parent-pid',
         String(this.options.parentProcessId),
         '--log-dir',
         this.options.logDirectory,
         '--data-dir',
         this.options.dataDirectory
-      ]
+      ],
+      environment: { STREAMSTUDIO_TOKEN: this.options.token }
     })
     this.child = child
     let exitCode: number | null | undefined

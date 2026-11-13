@@ -6,6 +6,7 @@ export class ChildProcessLauncher implements IProcessLauncher {
   public launch(specification: LaunchSpecification): ManagedProcess {
     const child = spawn(specification.executable, specification.args, {
       cwd: dirname(specification.executable),
+      env: { ...process.env, ...specification.environment },
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true
     })

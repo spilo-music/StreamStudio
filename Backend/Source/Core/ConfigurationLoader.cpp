@@ -1,5 +1,6 @@
 #include "StreamStudio/Core/ConfigurationLoader.hpp"
 
+#include <cstdlib>
 #include <fstream>
 
 #include <nlohmann/json.hpp>
@@ -107,6 +108,9 @@ Status ConfigurationLoader::ApplyCommandLine(const CommandLine& commandLine,
     }
     if (const auto value = commandLine.Get("token")) {
         configuration.authToken = *value;
+    } else if (const char* fromEnvironment = std::getenv("STREAMSTUDIO_TOKEN");
+               fromEnvironment != nullptr && *fromEnvironment != '\0') {
+        configuration.authToken = fromEnvironment;
     }
     if (const auto value = commandLine.Get("log-dir")) {
         configuration.logDirectory = *value;

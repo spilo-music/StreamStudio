@@ -85,13 +85,12 @@ describe('BackendSupervisor', () => {
     const supervisor = new BackendSupervisor(options, launcher, new FakeClient(launcher), noDelay)
     supervisor.start()
     await wait(30)
+    expect(launcher.specifications[0]?.environment).toEqual({ STREAMSTUDIO_TOKEN: 'secret' })
     expect(launcher.specifications[0]?.args).toEqual([
       '--port',
       '1234',
       '--frame-port',
       '1235',
-      '--token',
-      'secret',
       '--parent-pid',
       '99',
       '--log-dir',

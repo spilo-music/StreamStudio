@@ -7,6 +7,7 @@ export interface ManagedProcess {
 export interface LaunchSpecification {
   executable: string
   args: string[]
+  environment?: Record<string, string>
 }
 
 export interface IProcessLauncher {

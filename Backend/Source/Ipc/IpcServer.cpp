@@ -6,6 +6,12 @@
 
 namespace StreamStudio {
 
+namespace {
+
+constexpr std::size_t kMaxMessageBytes = 1024 * 1024;
+
+}
+
 IpcServer::IpcServer(int port, std::string authToken, const CommandDispatcher& dispatcher, Logger& logger)
     : authToken_(std::move(authToken)),
       dispatcher_(dispatcher),
@@ -72,6 +78,12 @@ void IpcServer::HandleClientMessage(const ix::WebSocketMessagePtr& message, ix::
             }
             break;
         case ix::WebSocketMessageType::Message:
+            if (message->str.size() > kMaxMessageBytes) {
+                logger_.Warning("Ipc", "closing connection that sent an oversized message");
+                Revoke(socket);
+                socket.close(1009, "message too big");
+                break;
+            }
             if (IsClientAuthorized(socket)) {
                 const std::string response = dispatcher_.HandleMessage(message->str);
                 std::lock_guard sendLock(sendMutex_);
