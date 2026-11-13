@@ -156,3 +156,14 @@ export function resizeRect(
   }
   return { x: left, y: top, width: right - left, height: bottom - top }
 }
+
+const PhoneAspect = 9 / 16
+
+export function phoneCrop(canvasWidth: number, canvasHeight: number): Rect {
+  if (canvasWidth <= 0 || canvasHeight <= 0) {
+    return { x: 0, y: 0, width: 0, height: 0 }
+  }
+  const width = Math.min(canvasWidth, canvasHeight * PhoneAspect)
+  const height = width / PhoneAspect
+  return { x: (canvasWidth - width) / 2, y: (canvasHeight - height) / 2, width, height }
+}

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { MonitorOff } from 'lucide-vue-next'
+import { MonitorOff, Smartphone } from 'lucide-vue-next'
 import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { computeViewport } from '@Renderer/Services/PreviewGeometry'
+import { computeViewport, phoneCrop } from '@Renderer/Services/PreviewGeometry'
+import { enabledDestinations } from '@Renderer/Services/Destinations'
 import { chooseCaptureWidth } from '@Renderer/Services/PreviewSizing'
 import PreviewOverlay from '@Renderer/Components/Layout/PreviewOverlay.vue'
 import type { PreviewMode } from '@Protocol/ProtocolTypes'
@@ -15,6 +16,7 @@ import { useUiStore } from '@Renderer/Stores/UiStore'
 import { t } from '@Renderer/Services/I18n'
 
 const FramesPerSecond = 60
+const PhoneMaxWidth = 540
 const ResizeDelayMs = 800
 const HiddenDelayMs = 1500
 
@@ -27,6 +29,7 @@ const { isOnline } = storeToRefs(connection)
 
 const root = ref<HTMLDivElement | null>(null)
 const canvas = ref<HTMLCanvasElement | null>(null)
+const phoneCanvas = ref<HTMLCanvasElement | null>(null)
 const mode = ref<PreviewMode | null>(null)
 const hasFrame = ref(false)
 let latest: PreviewFrameData | null = null
@@ -52,6 +55,20 @@ const viewport = computed(() =>
     fit.value
   )
 )
+const phoneVisible = computed(() =>
+  enabledDestinations(settings.current).some((destination) => destination.kind === 'tiktok')
+)
+const crop = computed(() => phoneCrop(sourceStore.canvasWidth, sourceStore.canvasHeight))
+const cropStyle = computed(() => {
+  const { scale, offsetX, offsetY } = viewport.value
+  const rect = crop.value
+  return {
+    left: String(offsetX + rect.x * scale) + 'px',
+    top: String(offsetY + rect.y * scale) + 'px',
+    width: String(rect.width * scale) + 'px',
+    height: String(rect.height * scale) + 'px'
+  }
+})
 const canvasStyle = computed(() => ({
   left: String(viewport.value.offsetX) + 'px',
   top: String(viewport.value.offsetY) + 'px',
@@ -81,6 +98,24 @@ function release(frame: PreviewFrameData | null): void {
   }
 }
 
+function drawPhone(): void {
+  const source = canvas.value
+  const target = phoneCanvas.value
+  if (source === null || target === null || source.width === 0 || source.height === 0) {
+    return
+  }
+  const rect = phoneCrop(source.width, source.height)
+  const width = Math.max(2, Math.round(Math.min(rect.width, PhoneMaxWidth)))
+  const height = Math.round((width * 16) / 9)
+  if (target.width !== width || target.height !== height) {
+    target.width = width
+    target.height = height
+  }
+  target
+    .getContext('2d')
+    ?.drawImage(source, rect.x, rect.y, rect.width, rect.height, 0, 0, width, height)
+}
+
 function draw(): void {
   animation = 0
   const frame = latest
@@ -99,6 +134,9 @@ function draw(): void {
     const height = Math.max(2, Math.round(sourceStore.canvasHeight * viewport.value.scale * ratio))
     if (window.desktop.drawPreviewSurface(frame.index, width, height)) {
       hasFrame.value = true
+      if (phoneVisible.value) {
+        drawPhone()
+      }
     }
     return
   }
@@ -114,6 +152,9 @@ function draw(): void {
     frame.frame.close()
   }
   hasFrame.value = true
+  if (phoneVisible.value) {
+    drawPhone()
+  }
 }
 
 function receive(frame: PreviewFrameData): void {
@@ -326,17 +367,40 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="root" class="relative mx-1.5 min-h-0 flex-1 overflow-hidden bg-surface-preview">
-    <div class="absolute inset-0 overflow-hidden">
-      <canvas id="preview-canvas" ref="canvas" class="absolute" :style="canvasStyle" />
+  <div class="mx-1.5 flex min-h-0 flex-1 gap-1.5" style="container-type: size">
+    <div ref="root" class="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-surface-preview">
+      <div class="absolute inset-0 overflow-hidden">
+        <canvas id="preview-canvas" ref="canvas" class="absolute" :style="canvasStyle" />
+      </div>
+      <div
+        v-if="phoneVisible && hasFrame"
+        class="pointer-events-none absolute border-x border-dashed border-white/50"
+        :style="cropStyle"
+      />
+      <PreviewOverlay v-if="hasFrame" :fit="fit" />
+      <div
+        v-if="message !== ''"
+        class="absolute inset-0 flex flex-col items-center justify-center gap-2 text-content-muted"
+      >
+        <MonitorOff :size="28" />
+        <span>{{ message }}</span>
+      </div>
     </div>
-    <PreviewOverlay v-if="hasFrame" :fit="fit" />
     <div
-      v-if="message !== ''"
-      class="absolute inset-0 flex flex-col items-center justify-center gap-2 text-content-muted"
+      v-if="phoneVisible"
+      class="flex min-h-0 shrink-0 flex-col items-center gap-1 bg-surface-preview p-1.5"
+      style="width: min(38cqw, calc((100cqh - 2.5rem) * 9 / 16 + 0.75rem))"
     >
-      <MonitorOff :size="28" />
-      <span>{{ message }}</span>
+      <div class="flex items-center gap-1 text-2xs text-content-muted">
+        <Smartphone :size="12" />
+        <span>{{ t('TikTok phone view') }}</span>
+      </div>
+      <div
+        class="min-h-0 w-full overflow-hidden rounded-xl border-2 border-white/25 bg-black"
+        style="aspect-ratio: 9 / 16"
+      >
+        <canvas ref="phoneCanvas" class="block h-full w-full" />
+      </div>
     </div>
   </div>
 </template>

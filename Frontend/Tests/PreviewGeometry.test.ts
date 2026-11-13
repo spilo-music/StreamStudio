@@ -5,6 +5,7 @@ import {
   computeViewport,
   containsPoint,
   keepInside,
+  phoneCrop,
   resizeRect,
   toCanvas,
   toScreen
@@ -164,5 +165,26 @@ describe('hit testing and snapping', () => {
   test('detects points inside a rectangle', () => {
     expect(containsPoint({ x: 10, y: 10, width: 20, height: 20 }, 15, 15)).toBe(true)
     expect(containsPoint({ x: 10, y: 10, width: 20, height: 20 }, 31, 15)).toBe(false)
+  })
+})
+
+describe('phoneCrop', () => {
+  test('takes a centred 9:16 column from a landscape canvas', () => {
+    const crop = phoneCrop(1920, 1080)
+    expect(crop.height).toBe(1080)
+    expect(crop.width).toBeCloseTo(607.5)
+    expect(crop.x).toBeCloseTo((1920 - 607.5) / 2)
+    expect(crop.y).toBe(0)
+  })
+
+  test('takes a centred band from a canvas that is already narrower than 9:16', () => {
+    const crop = phoneCrop(500, 1920)
+    expect(crop.width).toBe(500)
+    expect(crop.height).toBeCloseTo(888.9, 0)
+    expect(crop.y).toBeCloseTo((1920 - crop.height) / 2)
+  })
+
+  test('is empty for a canvas that is not known yet', () => {
+    expect(phoneCrop(0, 0)).toEqual({ x: 0, y: 0, width: 0, height: 0 })
   })
 })
