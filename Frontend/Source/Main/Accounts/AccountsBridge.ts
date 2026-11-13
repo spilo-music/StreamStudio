@@ -11,6 +11,7 @@ import { TwitchRedirectUri } from './ProviderClients'
 import { DefaultEndpoints } from './AccountTypes'
 import type { AccountProvider, SecretVault, StoredAccounts, StreamInfoInput } from './AccountTypes'
 import { loadOAuthConfig } from './OAuthConfig'
+import { TikTokSession } from './TikTokSession'
 import { mt } from '../MainI18n'
 
 const VaultFile = 'accounts.bin'
@@ -51,7 +52,7 @@ function readIfPresent(path: string): string | null {
 }
 
 function isProvider(value: unknown): value is AccountProvider {
-  return value === 'twitch' || value === 'youtube'
+  return value === 'twitch' || value === 'youtube' || value === 'tiktok'
 }
 
 function isInfo(value: unknown): value is StreamInfoInput {
@@ -106,6 +107,7 @@ export class AccountsBridge {
         ...DefaultEndpoints,
         ...gatewayEndpoints(gateway)
       },
+      tiktok: new TikTokSession(),
       vault: new EncryptedVault(join(app.getPath('userData'), VaultFile)),
       fetcher: (url, init) => fetch(url, init),
       onChange: () => {

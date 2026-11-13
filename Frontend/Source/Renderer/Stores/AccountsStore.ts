@@ -20,7 +20,7 @@ const CacheLimit = 40
 const searchCache = new Map<string, CategoryMatch[]>()
 
 export function providerOf(kind: DestinationKind): AccountProvider | null {
-  return kind === 'twitch' || kind === 'youtube' ? kind : null
+  return kind === 'twitch' || kind === 'youtube' || kind === 'tiktok' ? kind : null
 }
 
 export const useAccountsStore = defineStore('accounts', {

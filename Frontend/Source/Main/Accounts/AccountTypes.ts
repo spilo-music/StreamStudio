@@ -24,6 +24,14 @@ export interface ProviderConfig {
   desktopClientId?: string
 }
 
+export interface TikTokProvider {
+  signIn(): Promise<{ id: string; name: string } | null>
+  isSignedIn(): Promise<boolean>
+  fetchStream(): Promise<StreamPreparation | null>
+  cancel(): void
+  signOut(): Promise<void>
+}
+
 export interface OAuthConfig {
   twitch: ProviderConfig | null
   youtube: ProviderConfig | null
