@@ -33,13 +33,6 @@ export const DestinationPresets: Record<DestinationKind, Preset> = {
     fields: ['title', 'description', 'privacy', 'latency'],
     keyRequired: true
   },
-  tiktok: {
-    label: 'TikTok',
-    url: 'rtmp://push.tiktokcdn.com/game',
-    protocol: 'Rtmp',
-    fields: [],
-    keyRequired: true
-  },
   kick: {
     label: 'Kick',
     url: 'rtmps://fa723fc1b171.global-contribute.live-video.net/app',

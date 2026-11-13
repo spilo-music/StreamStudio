@@ -39,7 +39,6 @@ const Tiers: readonly Tier[] = [
 const PlatformCaps: Record<DestinationKind, number> = {
   twitch: 6000,
   youtube: 9000,
-  tiktok: 6000,
   kick: 8000,
   custom: 10000
 }

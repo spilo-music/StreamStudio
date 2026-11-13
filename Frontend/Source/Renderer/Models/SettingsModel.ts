@@ -27,7 +27,7 @@ export interface GeneralSettings {
   captureProtection: CaptureProtection
 }
 
-export type DestinationKind = 'twitch' | 'youtube' | 'tiktok' | 'kick' | 'custom'
+export type DestinationKind = 'twitch' | 'youtube' | 'kick' | 'custom'
 
 export type YoutubePrivacy = 'public' | 'unlisted' | 'private'
 

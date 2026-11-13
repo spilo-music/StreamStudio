@@ -1,4 +1,4 @@
-export type AccountProvider = 'twitch' | 'youtube' | 'tiktok'
+export type AccountProvider = 'twitch' | 'youtube'
 
 export interface PendingLink {
   userCode: string

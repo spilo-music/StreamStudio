@@ -12,8 +12,7 @@ import type {
   StoredAccount,
   StoredAccounts,
   StreamInfoInput,
-  StreamPreparation,
-  TikTokProvider
+  StreamPreparation
 } from './AccountTypes'
 import { createPkce, TemporaryAccountError, TwitchClient, YouTubeClient } from './ProviderClients'
 import type { DeviceCode, Fetcher, PollOutcome, TokenSet } from './ProviderClients'
@@ -35,7 +34,6 @@ export interface AccountServiceOptions {
   openUrl?: (url: string, provider: AccountProvider) => void
   authorize?: (provider: AccountProvider, url: string) => Promise<string | null>
   receiveRedirect?: () => Promise<RedirectSession>
-  tiktok?: TikTokProvider
 }
 
 interface PendingState {
@@ -46,12 +44,10 @@ interface PendingState {
 }
 
 const ExpirySkewMs = 60_000
-const Providers: readonly AccountProvider[] = ['twitch', 'youtube', 'tiktok']
-const NeverExpires = Number.MAX_SAFE_INTEGER
+const Providers: readonly AccountProvider[] = ['twitch', 'youtube']
 const PlatformNames: Record<AccountProvider, string> = {
   twitch: 'Twitch',
-  youtube: 'YouTube',
-  tiktok: 'TikTok'
+  youtube: 'YouTube'
 }
 
 export class AccountService {
@@ -90,10 +86,7 @@ export class AccountService {
       const pending = this.pending.get(provider)
       return {
         provider,
-        configured:
-          provider === 'tiktok'
-            ? this.options.tiktok !== undefined
-            : this.client(provider) !== null,
+        configured: this.client(provider) !== null,
         linked: account !== undefined,
         displayName: account?.displayName ?? '',
         pending: pending === undefined || pending.cancelled ? null : pending.link,
@@ -103,9 +96,6 @@ export class AccountService {
   }
 
   private client(provider: AccountProvider): TwitchClient | YouTubeClient | null {
-    if (provider === 'tiktok') {
-      return null
-    }
     return provider === 'twitch' ? this.twitch : this.youtube
   }
 
@@ -118,9 +108,6 @@ export class AccountService {
   }
 
   public async link(provider: AccountProvider): Promise<PendingLink> {
-    if (provider === 'tiktok') {
-      return this.linkTikTok()
-    }
     const client = this.client(provider)
     if (client === null) {
       throw new AccountError('Add the client ID to oauth.local.json first')
@@ -150,58 +137,6 @@ export class AccountService {
     }
     void this.waitForApproval(provider, client, code, state)
     return state.link
-  }
-
-  private linkTikTok(): PendingLink {
-    const tiktok = this.options.tiktok
-    if (tiktok === undefined) {
-      throw new AccountError('Signing in is not available here')
-    }
-    this.cancel('tiktok')
-    this.errors.delete('tiktok')
-    const state: PendingState = {
-      link: { userCode: '', verificationUri: '', expiresIn: 600 },
-      cancelled: false,
-      error: '',
-      dispose: () => {
-        tiktok.cancel()
-      }
-    }
-    this.pending.set('tiktok', state)
-    this.changed()
-    void this.finishTikTokLink(tiktok, state)
-    return state.link
-  }
-
-  private async finishTikTokLink(tiktok: TikTokProvider, state: PendingState): Promise<void> {
-    try {
-      const identity = await tiktok.signIn()
-      if (state.cancelled || identity === null) {
-        return
-      }
-      this.accounts = {
-        ...this.accounts,
-        tiktok: {
-          accessToken: '',
-          refreshToken: '',
-          expiresAt: NeverExpires,
-          userId: identity.id,
-          displayName: identity.name
-        }
-      }
-      this.persist()
-      this.pending.delete('tiktok')
-    } catch (error) {
-      state.error = error instanceof Error ? error.message : 'Sign-in failed'
-    } finally {
-      if (this.pending.get('tiktok') === state) {
-        if (state.error !== '') {
-          this.errors.set('tiktok', state.error)
-        }
-        this.pending.delete('tiktok')
-      }
-      this.changed()
-    }
   }
 
   private linkInWindow(provider: AccountProvider, client: TwitchClient): PendingLink {
@@ -388,9 +323,6 @@ export class AccountService {
       Object.entries(this.accounts).filter(([key]) => key !== provider)
     )
     this.errors.delete(provider)
-    if (provider === 'tiktok') {
-      void this.options.tiktok?.signOut()
-    }
     this.persist()
     this.changed()
   }
@@ -430,9 +362,6 @@ export class AccountService {
     provider: AccountProvider,
     info: StreamInfoInput
   ): Promise<StreamPreparation> {
-    if (provider === 'tiktok') {
-      return this.prepareTikTok()
-    }
     const account = await this.freshAccount(provider)
     if (provider === 'twitch' && this.twitch !== null) {
       return this.twitch.prepare(account, account.accessToken, info)
@@ -443,28 +372,7 @@ export class AccountService {
     throw new AccountError('This platform is not configured')
   }
 
-  private async prepareTikTok(): Promise<StreamPreparation> {
-    const tiktok = this.options.tiktok
-    if (tiktok === undefined || this.accounts.tiktok === undefined) {
-      throw new AccountError('The TikTok account is not connected')
-    }
-    if (!(await tiktok.isSignedIn())) {
-      this.unlink('tiktok')
-      throw new AccountError('The TikTok sign-in expired, connect the account again')
-    }
-    const prepared = await tiktok.fetchStream()
-    if (prepared === null) {
-      throw new AccountError(
-        'TikTok did not give a stream key. Open TikTok LIVE, press Go LIVE there, and try again'
-      )
-    }
-    return prepared
-  }
-
   public async liveStatus(provider: AccountProvider): Promise<LiveStatus> {
-    if (provider === 'tiktok') {
-      return { live: false, detail: '' }
-    }
     const account = await this.freshAccount(provider)
     if (provider === 'twitch' && this.twitch !== null) {
       return this.twitch.liveStatus(account, account.accessToken)
