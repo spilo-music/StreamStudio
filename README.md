@@ -47,6 +47,10 @@ bun run dev
 
 The backend exe is written to `Frontend/Resources/Backend/StreamStudioBackend.exe`, where Electron looks for it in development. The packaged app reads it from `resources/Backend`.
 
+## Website
+
+`Website/` holds the landing page (Vue, Vite, TypeScript, Tailwind). `cd Website && bun install && bun run dev` serves it on port 5174, `bun run build` writes the prerendered page to `Website/Dist`. See `HANDOFF.md` for how it is put together.
+
 ## Layout
 
 ```

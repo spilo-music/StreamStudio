@@ -1,0 +1,17 @@
+@tailwind utilities;
+
+.platform-icon {
+  flex: none;
+  width: 40px;
+  height: 40px;
+}
+
+.close__word {
+  font-size: calc(min(100vw - 2 * var(--gut), 1280px) / 6.1);
+}
+
+.rows > .account-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-4);
+}

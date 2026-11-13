@@ -29,6 +29,10 @@ Latest published version at the time of writing: 0.3.17 (YouTube sign-in through
 
 `Scripts/ObsSdk.ts` downloads the official OBS Studio release (pinned version and SHA-256 inside the script) and the matching source archive, then builds `ThirdParty/Obs` (git-ignored): the runtime from the release zip, the libobs headers and `w32-pthreads` from the source zip, a minimal `obsconfig.h`, and `obs.lib` generated from the exports of `obs.dll` (`dumpbin` and `lib`). `bun run setup` and the build call it automatically, so the first run needs internet (about 260 MB). `Scripts/ObsRuntime.ts` copies the runtime into `Frontend/Resources/Backend`, which the installer packs. The finished app carries every OBS file, nothing is installed separately. To move to another OBS version change the version and both hashes in `ObsSdk.ts` and delete `ThirdParty`.
 
+## Website (landing page)
+
+`Website/` is the landing page: Vue, Vite, TypeScript and Tailwind (prefix `tw-`, no preflight), built with the taste-skill design kit (`public/assets` holds the used part of the kit as plain files: `system.css`, `layout`, `motion`, the two moments). The Vue components are only a build-time template: `bun run build` type-checks, builds with Vite and then `Scripts/Prerender.ts` renders the page into `Dist/index.html`, so `body` holds `header`, `main`, `footer` and `nav.actionbar` directly, which the kit's CSS needs. The client only loads the stylesheet and the kit scripts. The Tailwind prefix is needed because plain `start-7` collides with the kit's grid class. The product pictures in `Source/Assets/Screens` come from the real app: `bun run screens <folder of PNG>` converts them, `bun run share` makes `public/share.jpg`. The download button points to the repository's releases page until a real installer URL exists. The page was reviewed in the app's browser pane; the kit's own headless Chrome gate could not start Chrome on the development machine (`GATE: ERROR`), so run `gate.mjs` where Chrome works. `bun run dev` starts it on port 5174.
+
 ## Everyday commands (repository root unless noted)
 
 ```bash
