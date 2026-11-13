@@ -207,6 +207,12 @@
       },
       "response": {}
     },
+    "Scene.SetOrder": {
+      "request": {
+        "names": "string[]"
+      },
+      "response": {}
+    },
     "Source.Add": {
       "request": {
         "sceneName": "string",

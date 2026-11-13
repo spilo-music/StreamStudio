@@ -16,6 +16,7 @@ public:
     Status Activate(const std::string& name) override;
     Status Rename(const std::string& name, const std::string& newName) override;
     std::vector<Protocol::SceneInfo> List() const override;
+    Status SetOrder(const std::vector<std::string>& topFirst) override;
     Status SetTransition(const std::string& kind, int durationMs) override;
     Protocol::SceneGetTransitionResponse GetTransition() const override;
 

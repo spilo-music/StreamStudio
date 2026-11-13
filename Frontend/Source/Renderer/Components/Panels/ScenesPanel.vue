@@ -39,6 +39,48 @@ function changeDuration(value: number | null): void {
 
 const menu = ref<InstanceType<typeof ItemContextMenu> | null>(null)
 const menuScene = ref<string | null>(null)
+const dragging = ref<string | null>(null)
+const dropIndex = ref<number | null>(null)
+
+function startDrag(event: DragEvent, name: string): void {
+  dragging.value = name
+  if (event.dataTransfer !== null) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', name)
+  }
+}
+
+function overRow(event: DragEvent, index: number): void {
+  if (dragging.value === null) {
+    return
+  }
+  event.preventDefault()
+  const row = event.currentTarget as HTMLElement
+  const bounds = row.getBoundingClientRect()
+  dropIndex.value = event.clientY < bounds.top + bounds.height / 2 ? index : index + 1
+}
+
+function endDrag(): void {
+  dragging.value = null
+  dropIndex.value = null
+}
+
+function drop(): void {
+  const name = dragging.value
+  const slot = dropIndex.value
+  endDrag()
+  if (name === null || slot === null) {
+    return
+  }
+  const names = scenes.value.map((scene) => scene.name)
+  const from = names.indexOf(name)
+  if (from < 0) {
+    return
+  }
+  names.splice(from, 1)
+  names.splice(slot > from ? slot - 1 : slot, 0, name)
+  void sceneStore.reorder(names)
+}
 
 const entries = computed<ContextMenuEntry[]>(() => [
   {
@@ -114,10 +156,32 @@ function removeActive(): void {
       @enter="(el, done) => motion.enterItem(el as Element, done)"
       @leave="(el, done) => motion.leaveItem(el as Element, done)"
     >
-      <li v-for="scene in scenes" :key="scene.name">
+      <li
+        v-for="(scene, index) in scenes"
+        :key="scene.name"
+        class="relative"
+        draggable="true"
+        @dragstart="startDrag($event, scene.name)"
+        @dragover="overRow($event, index)"
+        @dragend="endDrag"
+        @drop.prevent="drop"
+      >
+        <span
+          v-if="dropIndex === index && dragging !== null && dragging !== scene.name"
+          class="pointer-events-none absolute inset-x-1 -top-px z-10 h-0.5 rounded-full bg-primary"
+        />
+        <span
+          v-if="
+            dropIndex === scenes.length && index === scenes.length - 1 && dragging !== scene.name
+          "
+          class="pointer-events-none absolute inset-x-1 -bottom-px z-10 h-0.5 rounded-full bg-primary"
+        />
         <button
           class="list-row"
-          :class="scene.isActive ? 'list-row-active' : ''"
+          :class="[
+            scene.isActive ? 'list-row-active' : '',
+            dragging === scene.name ? 'opacity-40' : ''
+          ]"
           @click="sceneStore.activate(scene.name)"
           @contextmenu.prevent="openMenu($event, scene.name)"
         >

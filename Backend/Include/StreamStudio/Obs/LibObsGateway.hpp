@@ -22,6 +22,7 @@ public:
     Status RenameScene(const std::string& name, const std::string& newName) override;
     Status ActivateScene(const std::string& name) override;
     std::vector<Protocol::SceneInfo> ListScenes() const override;
+    Status ReorderScenes(const std::vector<std::string>& topFirst) override;
 
     Status AddSource(const std::string& sceneName, const std::string& sourceName,
                      const std::string& kind) override;

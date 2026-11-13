@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 #include "StreamStudio/Scenes/SceneNesting.hpp"
 
@@ -13,6 +14,7 @@ Status SimulatedObsGateway::Initialize(const ObsSettings& settings) {
     initialized_ = true;
     initializedAt_ = Clock::now();
     scenes_["Main Scene"] = {};
+    sceneOrder_.push_back("Main Scene");
     activeScene_ = "Main Scene";
     audioChannels_["Desktop Audio"] = Protocol::AudioChannelInfo{"Desktop Audio", 1.0, false, "default",
                                                                  Protocol::AudioDeviceKind::Output};
@@ -27,6 +29,7 @@ void SimulatedObsGateway::Shutdown() {
     recording_ = false;
     previewThread_ = std::jthread();
     scenes_.clear();
+    sceneOrder_.clear();
     audioChannels_.clear();
     streamEventHandler_ = nullptr;
     initialized_ = false;
@@ -42,6 +45,7 @@ Status SimulatedObsGateway::CreateScene(const std::string& name) {
         return Fail(Protocol::ErrorCode::AlreadyExists, "scene already exists: " + name);
     }
     scenes_[name] = {};
+    sceneOrder_.push_back(name);
     if (activeScene_.empty()) {
         activeScene_ = name;
     }
@@ -53,13 +57,14 @@ Status SimulatedObsGateway::RemoveScene(const std::string& name) {
     if (scenes_.erase(name) == 0) {
         return Fail(Protocol::ErrorCode::NotFound, "scene not found: " + name);
     }
+    std::erase(sceneOrder_, name);
     for (auto& [sceneName, sources] : scenes_) {
         std::erase_if(sources, [&name](const SimulatedSource& source) {
             return source.kind == SceneSourceKind && source.name == name;
         });
     }
     if (activeScene_ == name) {
-        activeScene_ = scenes_.empty() ? std::string() : scenes_.begin()->first;
+        activeScene_ = sceneOrder_.empty() ? std::string() : sceneOrder_.front();
     }
     return {};
 }
@@ -79,6 +84,7 @@ Status SimulatedObsGateway::RenameScene(const std::string& name, const std::stri
     auto node = scenes_.extract(found);
     node.key() = newName;
     scenes_.insert(std::move(node));
+    std::ranges::replace(sceneOrder_, name, newName);
     for (auto& [sceneName, sources] : scenes_) {
         for (auto& source : sources) {
             if (source.kind == SceneSourceKind && source.name == name) {
@@ -104,10 +110,30 @@ Status SimulatedObsGateway::ActivateScene(const std::string& name) {
 std::vector<Protocol::SceneInfo> SimulatedObsGateway::ListScenes() const {
     std::lock_guard lock(mutex_);
     std::vector<Protocol::SceneInfo> result;
-    for (const auto& [name, sources] : scenes_) {
-        result.push_back(Protocol::SceneInfo{name, name == activeScene_});
+    for (const auto& name : sceneOrder_) {
+        if (scenes_.contains(name)) {
+            result.push_back(Protocol::SceneInfo{name, name == activeScene_});
+        }
     }
     return result;
+}
+
+Status SimulatedObsGateway::ReorderScenes(const std::vector<std::string>& topFirst) {
+    std::lock_guard lock(mutex_);
+    if (topFirst.size() != scenes_.size()) {
+        return Fail(Protocol::ErrorCode::InvalidPayload, "the order must list every scene");
+    }
+    std::set<std::string> seen;
+    for (const auto& name : topFirst) {
+        if (!scenes_.contains(name)) {
+            return Fail(Protocol::ErrorCode::NotFound, "scene not found: " + name);
+        }
+        if (!seen.insert(name).second) {
+            return Fail(Protocol::ErrorCode::InvalidPayload, "duplicate scene in the order: " + name);
+        }
+    }
+    sceneOrder_ = topFirst;
+    return {};
 }
 
 namespace {

@@ -121,6 +121,56 @@ TEST_F(CommandDispatcherTests, RejectsRenamingAMissingSceneOrToAnEmptyName) {
     EXPECT_EQ(Send("Scene.Rename", {{"name", "Gameplay"}, {"newName", ""}})["error"]["code"], "InvalidPayload");
 }
 
+TEST_F(CommandDispatcherTests, ListsScenesInCreationOrderByDefault) {
+    Send("Scene.Create", {{"name", "Gameplay"}});
+    Send("Scene.Create", {{"name", "BRB"}});
+    std::vector<std::string> names;
+    for (const auto& scene : Send("Scene.List")["payload"]["scenes"]) {
+        names.push_back(scene["name"].get<std::string>());
+    }
+    EXPECT_EQ(names, (std::vector<std::string>{"Main Scene", "Gameplay", "BRB"}));
+}
+
+TEST_F(CommandDispatcherTests, ReordersScenes) {
+    Send("Scene.Create", {{"name", "Gameplay"}});
+    Send("Scene.Create", {{"name", "BRB"}});
+    ASSERT_TRUE(
+        Send("Scene.SetOrder", {{"names", {"BRB", "Main Scene", "Gameplay"}}})["ok"].get<bool>());
+    std::vector<std::string> names;
+    for (const auto& scene : Send("Scene.List")["payload"]["scenes"]) {
+        names.push_back(scene["name"].get<std::string>());
+    }
+    EXPECT_EQ(names, (std::vector<std::string>{"BRB", "Main Scene", "Gameplay"}));
+}
+
+TEST_F(CommandDispatcherTests, KeepsTheOrderAfterARename) {
+    Send("Scene.Create", {{"name", "Gameplay"}});
+    Send("Scene.SetOrder", {{"names", {"Gameplay", "Main Scene"}}});
+    Send("Scene.Rename", {{"name", "Gameplay"}, {"newName", "Just Chatting"}});
+    std::vector<std::string> names;
+    for (const auto& scene : Send("Scene.List")["payload"]["scenes"]) {
+        names.push_back(scene["name"].get<std::string>());
+    }
+    EXPECT_EQ(names, (std::vector<std::string>{"Just Chatting", "Main Scene"}));
+}
+
+TEST_F(CommandDispatcherTests, PublishesSceneListChangedWhenReordered) {
+    Send("Scene.Create", {{"name", "Gameplay"}});
+    const std::size_t before = events.Names().size();
+    Send("Scene.SetOrder", {{"names", {"Gameplay", "Main Scene"}}});
+    const auto names = events.Names();
+    ASSERT_EQ(names.size(), before + 1);
+    EXPECT_EQ(names.back(), "Scene.ListChanged");
+}
+
+TEST_F(CommandDispatcherTests, RejectsAnIncompleteOrDuplicatedOrUnknownOrder) {
+    Send("Scene.Create", {{"name", "Gameplay"}});
+    EXPECT_EQ(Send("Scene.SetOrder", {{"names", {"Gameplay"}}})["error"]["code"], "InvalidPayload");
+    EXPECT_EQ(Send("Scene.SetOrder", {{"names", {"Gameplay", "Gameplay"}}})["error"]["code"],
+              "InvalidPayload");
+    EXPECT_EQ(Send("Scene.SetOrder", {{"names", {"Gameplay", "Ghost"}}})["error"]["code"], "NotFound");
+}
+
 TEST_F(CommandDispatcherTests, RejectsInvalidPayload) {
     const auto response = Send("Scene.Create", {{"wrong", 1}});
     EXPECT_EQ(response["error"]["code"], "InvalidPayload");

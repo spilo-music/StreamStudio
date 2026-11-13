@@ -68,6 +68,30 @@ export const useSceneStore = defineStore('scenes', {
     async activate(name: string): Promise<boolean> {
       return this.run(() => this.services.ipcClient.request('Scene.Activate', { name }))
     },
+    async reorder(names: string[]): Promise<void> {
+      const previous = this.scenes
+      const byName = new Map(this.scenes.map((scene) => [scene.name, scene]))
+      const next: SceneInfo[] = []
+      for (const name of names) {
+        const scene = byName.get(name)
+        if (scene !== undefined) {
+          next.push(scene)
+        }
+      }
+      if (
+        next.length !== previous.length ||
+        next.every((scene, index) => scene === previous[index])
+      ) {
+        return
+      }
+      this.scenes = next
+      try {
+        await this.services.ipcClient.request('Scene.SetOrder', { names })
+      } catch (error) {
+        this.scenes = previous
+        useUiStore().reportError(error)
+      }
+    },
     async run(operation: () => Promise<unknown>): Promise<boolean> {
       try {
         await operation()

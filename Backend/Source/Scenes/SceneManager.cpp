@@ -56,6 +56,10 @@ Status SceneManager::Rename(const std::string& name, const std::string& newName)
     return PublishAfter(std::move(status));
 }
 
+Status SceneManager::SetOrder(const std::vector<std::string>& topFirst) {
+    return PublishAfter(gateway_.ReorderScenes(topFirst));
+}
+
 Status SceneManager::Activate(const std::string& name) {
     if (auto status = Validated(name); !status) {
         return status;

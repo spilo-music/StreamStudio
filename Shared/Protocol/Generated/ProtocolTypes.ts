@@ -199,6 +199,12 @@ export interface SceneRenameRequest {
 
 export type SceneRenameResponse = Record<string, never>
 
+export interface SceneSetOrderRequest {
+  names: string[]
+}
+
+export type SceneSetOrderResponse = Record<string, never>
+
 export interface SourceAddRequest {
   sceneName: string
   sourceName: string
@@ -468,6 +474,7 @@ export interface CommandMap {
   'Scene.Remove': { request: SceneRemoveRequest; response: SceneRemoveResponse }
   'Scene.Activate': { request: SceneActivateRequest; response: SceneActivateResponse }
   'Scene.Rename': { request: SceneRenameRequest; response: SceneRenameResponse }
+  'Scene.SetOrder': { request: SceneSetOrderRequest; response: SceneSetOrderResponse }
   'Source.Add': { request: SourceAddRequest; response: SourceAddResponse }
   'Source.Rename': { request: SourceRenameRequest; response: SourceRenameResponse }
   'Source.Remove': { request: SourceRemoveRequest; response: SourceRemoveResponse }

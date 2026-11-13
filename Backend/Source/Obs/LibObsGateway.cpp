@@ -300,6 +300,7 @@ struct LibObsGateway::Implementation {
     mutable std::mutex mutex;
     bool started{false};
     std::map<std::string, ScenePtr> scenes;
+    std::vector<std::string> sceneOrder;
     std::string activeScene;
     std::map<std::string, SourcePtr> audioSources;
     std::map<std::string, std::unique_ptr<LevelMeter>> levelMeters;
@@ -798,6 +799,7 @@ Status LibObsGateway::Initialize(const ObsSettings& settings) {
         if (mainScene) {
             obs_set_output_source(0, obs_scene_get_source(mainScene.get()));
             implementation_->scenes["Main Scene"] = std::move(mainScene);
+            implementation_->sceneOrder.push_back("Main Scene");
             implementation_->activeScene = "Main Scene";
         }
     }
@@ -863,6 +865,7 @@ Status LibObsGateway::CreateScene(const std::string& name) {
         return Fail(Protocol::ErrorCode::ObsFailure, "scene creation failed: " + name);
     }
     implementation_->scenes[name] = std::move(scene);
+    implementation_->sceneOrder.push_back(name);
     return {};
 }
 
@@ -889,6 +892,7 @@ Status LibObsGateway::RemoveScene(const std::string& name) {
     }
     obs_source_remove(removed);
     implementation_->scenes.erase(found);
+    std::erase(implementation_->sceneOrder, name);
     return {};
 }
 
@@ -908,6 +912,7 @@ Status LibObsGateway::RenameScene(const std::string& name, const std::string& ne
     auto node = implementation_->scenes.extract(found);
     node.key() = newName;
     implementation_->scenes.insert(std::move(node));
+    std::ranges::replace(implementation_->sceneOrder, name, newName);
     if (implementation_->activeScene == name) {
         implementation_->activeScene = newName;
     }
@@ -967,10 +972,30 @@ Protocol::SceneGetTransitionResponse LibObsGateway::GetTransition() const {
 std::vector<Protocol::SceneInfo> LibObsGateway::ListScenes() const {
     std::lock_guard lock(implementation_->mutex);
     std::vector<Protocol::SceneInfo> result;
-    for (const auto& [name, scene] : implementation_->scenes) {
-        result.push_back(Protocol::SceneInfo{name, name == implementation_->activeScene});
+    for (const auto& name : implementation_->sceneOrder) {
+        if (implementation_->scenes.contains(name)) {
+            result.push_back(Protocol::SceneInfo{name, name == implementation_->activeScene});
+        }
     }
     return result;
+}
+
+Status LibObsGateway::ReorderScenes(const std::vector<std::string>& topFirst) {
+    std::lock_guard lock(implementation_->mutex);
+    if (topFirst.size() != implementation_->scenes.size()) {
+        return Fail(Protocol::ErrorCode::InvalidPayload, "the order must list every scene");
+    }
+    std::set<std::string> seen;
+    for (const auto& name : topFirst) {
+        if (!implementation_->scenes.contains(name)) {
+            return Fail(Protocol::ErrorCode::NotFound, "scene not found: " + name);
+        }
+        if (!seen.insert(name).second) {
+            return Fail(Protocol::ErrorCode::InvalidPayload, "duplicate scene in the order: " + name);
+        }
+    }
+    implementation_->sceneOrder = topFirst;
+    return {};
 }
 
 Status LibObsGateway::AddSource(const std::string& sceneName, const std::string& sourceName,

@@ -16,11 +16,11 @@ constexpr std::size_t MaximumScenes = 200;
 constexpr std::size_t MaximumSourcesPerScene = 500;
 constexpr std::size_t MaximumNameBytes = 256;
 
-constexpr std::array<std::string_view, 16> MutatingCommands = {
-    "Scene.Create",       "Scene.Remove",        "Scene.Activate",   "Source.Add",
-    "Source.Remove",      "Source.SetProperties", "Source.SetFlags",  "Source.SetGeometry",
-    "Source.SetOrder",    "Audio.SetVolume",     "Audio.SetMuted",   "Audio.SetMonitoring", "Audio.SetDevice",
-    "Audio.SetSyncOffset", "Audio.SetFilter", "Scene.SetTransition"};
+constexpr std::array<std::string_view, 19> MutatingCommands = {
+    "Scene.Create",       "Scene.Remove",        "Scene.Activate",   "Scene.Rename",     "Scene.SetOrder",
+    "Source.Add",         "Source.Remove",       "Source.Rename",    "Source.SetProperties", "Source.SetFlags",
+    "Source.SetGeometry", "Source.SetOrder",     "Audio.SetVolume",  "Audio.SetMuted",   "Audio.SetMonitoring",
+    "Audio.SetDevice",    "Audio.SetSyncOffset", "Audio.SetFilter",  "Scene.SetTransition"};
 
 bool ValidName(const nlohmann::json& value) {
     return value.is_string() && !value.get_ref<const std::string&>().empty() &&

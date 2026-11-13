@@ -35,6 +35,7 @@ public:
     Status RenameScene(const std::string& name, const std::string& newName) override;
     Status ActivateScene(const std::string& name) override;
     std::vector<Protocol::SceneInfo> ListScenes() const override;
+    Status ReorderScenes(const std::vector<std::string>& topFirst) override;
 
     Status AddSource(const std::string& sceneName, const std::string& sourceName,
                      const std::string& kind) override;
@@ -94,6 +95,7 @@ private:
     bool initialized_{false};
     Clock::time_point initializedAt_;
     std::map<std::string, std::vector<SimulatedSource>> scenes_;
+    std::vector<std::string> sceneOrder_;
     std::string activeScene_;
     std::map<std::string, Protocol::AudioChannelInfo> audioChannels_;
     std::map<std::string, std::map<std::string, Protocol::AudioFilterInfo>> audioFilters_;

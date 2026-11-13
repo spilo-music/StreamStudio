@@ -7,9 +7,10 @@ namespace StreamStudio {
 SceneCommandHandler::SceneCommandHandler(ISceneManager& scenes) : scenes_(scenes) {}
 
 std::vector<std::string_view> SceneCommandHandler::Commands() const {
-    return {Protocol::CommandNames::SceneList, Protocol::CommandNames::SceneCreate,
-            Protocol::CommandNames::SceneRemove, Protocol::CommandNames::SceneActivate,
-            Protocol::CommandNames::SceneRename, Protocol::CommandNames::SceneGetTransition, Protocol::CommandNames::SceneSetTransition};
+    return {Protocol::CommandNames::SceneList,          Protocol::CommandNames::SceneCreate,
+            Protocol::CommandNames::SceneRemove,        Protocol::CommandNames::SceneActivate,
+            Protocol::CommandNames::SceneRename,        Protocol::CommandNames::SceneSetOrder,
+            Protocol::CommandNames::SceneGetTransition, Protocol::CommandNames::SceneSetTransition};
 }
 
 Result<nlohmann::json> SceneCommandHandler::Handle(std::string_view command, const nlohmann::json& payload) {
@@ -28,6 +29,10 @@ Result<nlohmann::json> SceneCommandHandler::Handle(std::string_view command, con
         const auto request = ProtocolCodec::ParsePayload<Protocol::SceneRenameRequest>(payload);
         return request ? FromStatus(scenes_.Rename(request->name, request->newName))
                        : std::unexpected(request.error());
+    }
+    if (command == Protocol::CommandNames::SceneSetOrder) {
+        const auto request = ProtocolCodec::ParsePayload<Protocol::SceneSetOrderRequest>(payload);
+        return request ? FromStatus(scenes_.SetOrder(request->names)) : std::unexpected(request.error());
     }
     if (command == Protocol::CommandNames::SceneGetTransition) {
         return nlohmann::json(scenes_.GetTransition());

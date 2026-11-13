@@ -107,6 +107,7 @@ public:
     virtual Status SetTransition(const std::string& kind, int durationMs) = 0;
     virtual Protocol::SceneGetTransitionResponse GetTransition() const = 0;
     virtual std::vector<Protocol::SceneInfo> ListScenes() const = 0;
+    virtual Status ReorderScenes(const std::vector<std::string>& topFirst) = 0;
 
     virtual Status AddSource(const std::string& sceneName, const std::string& sourceName,
                              const std::string& kind) = 0;
