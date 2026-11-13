@@ -5,11 +5,20 @@ import { findStreamEndpoint, pairFromFields } from './TikTokEndpoint'
 
 const Partition = 'persist:tiktok'
 const LoginUrl = 'https://www.tiktok.com/login'
-const ProducerUrl = 'https://www.tiktok.com/live/producer'
+const ProducerUrls = [
+  'https://livecenter.tiktok.com/producer',
+  'https://www.tiktok.com/live/producer',
+  'https://www.tiktok.com/live'
+]
 const SessionCookie = 'sessionid'
 const PollMs = 1000
 const SignInTimeoutMs = 10 * 60_000
 const StreamTimeoutMs = 5 * 60_000
+
+const NotFoundScan = `(() => {
+  const text = (document.title + ' ' + (document.body ? document.body.innerText : '')).slice(0, 400)
+  return /(^|\\s)404(\\s|$)|page not found|couldn.t find this page/i.test(text)
+})()`
 
 const FieldScan = `(() => {
   const values = [...document.querySelectorAll('input, textarea')].map((field) => field.value || '')
@@ -150,7 +159,8 @@ export class TikTokSession implements TikTokProvider {
 
   public async fetchStream(): Promise<StreamPreparation | null> {
     this.cancelled = false
-    const window = this.open(ProducerUrl, 'TikTok LIVE')
+    let urlIndex = 0
+    const window = this.open(ProducerUrls[urlIndex] ?? '', 'TikTok LIVE')
     const contents = window.webContents
     const watch = { closed: false }
     window.on('closed', () => {
@@ -193,6 +203,12 @@ export class TikTokSession implements TikTokProvider {
         break
       }
       try {
+        const missing = (await contents.executeJavaScript(NotFoundScan)) as unknown
+        if (missing === true && urlIndex < ProducerUrls.length - 1) {
+          urlIndex += 1
+          void window.loadURL(ProducerUrls[urlIndex] ?? '').catch(() => undefined)
+          continue
+        }
         const values = (await contents.executeJavaScript(FieldScan)) as unknown
         if (Array.isArray(values)) {
           result.found ??= pairFromFields(
