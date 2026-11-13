@@ -14,8 +14,14 @@ import type {
   StreamInfoInput,
   StreamPreparation
 } from './AccountTypes'
-import { TemporaryAccountError, TwitchClient, YouTubeClient } from './ProviderClients'
+import { createPkce, TemporaryAccountError, TwitchClient, YouTubeClient } from './ProviderClients'
 import type { DeviceCode, Fetcher, PollOutcome, TokenSet } from './ProviderClients'
+
+export interface RedirectSession {
+  redirectUri: string
+  result: Promise<string | null>
+  close: () => void
+}
 
 export interface AccountServiceOptions {
   config: OAuthConfig
@@ -27,12 +33,14 @@ export interface AccountServiceOptions {
   onChange?: () => void
   openUrl?: (url: string, provider: AccountProvider) => void
   authorize?: (provider: AccountProvider, url: string) => Promise<string | null>
+  receiveRedirect?: () => Promise<RedirectSession>
 }
 
 interface PendingState {
   link: PendingLink
   cancelled: boolean
   error: string
+  dispose?: () => void
 }
 
 const ExpirySkewMs = 60_000
@@ -105,6 +113,9 @@ export class AccountService {
     if (client instanceof TwitchClient) {
       return this.linkInWindow(provider, client)
     }
+    if (client.hasBrowserSignIn && this.options.receiveRedirect !== undefined) {
+      return this.linkInBrowser(provider, client, this.options.receiveRedirect)
+    }
     const code: DeviceCode = await client.requestDeviceCode()
     const state: PendingState = {
       link: {
@@ -138,17 +149,60 @@ export class AccountService {
     }
     this.pending.set(provider, state)
     this.changed()
-    void this.finishWindowLink(provider, client, state, nonce, authorize(provider, url))
+    void this.finishRedirectLink({
+      provider,
+      client,
+      platform: 'Twitch',
+      state,
+      nonce,
+      redirected: authorize(provider, url),
+      exchange: (code) => client.exchange(code)
+    })
     return state.link
   }
 
-  private async finishWindowLink(
+  private async linkInBrowser(
     provider: AccountProvider,
-    client: TwitchClient,
-    state: PendingState,
-    nonce: string,
+    client: YouTubeClient,
+    receiveRedirect: () => Promise<RedirectSession>
+  ): Promise<PendingLink> {
+    const session = await receiveRedirect()
+    const nonce = randomUUID()
+    const pkce = createPkce()
+    const url = client.authorizeUrl(nonce, pkce.challenge, session.redirectUri)
+    const state: PendingState = {
+      link: { userCode: '', verificationUri: url, expiresIn: 600 },
+      cancelled: false,
+      error: '',
+      dispose: session.close
+    }
+    this.pending.set(provider, state)
+    this.changed()
+    this.options.openUrl?.(url, provider)
+    void this.finishRedirectLink({
+      provider,
+      client,
+      platform: 'Google',
+      state,
+      nonce,
+      redirected: session.result,
+      exchange: (code) => client.exchange(code, pkce.verifier, session.redirectUri),
+      via: 'desktop'
+    })
+    return state.link
+  }
+
+  private async finishRedirectLink(options: {
+    provider: AccountProvider
+    client: TwitchClient | YouTubeClient
+    platform: string
+    state: PendingState
+    nonce: string
     redirected: Promise<string | null>
-  ): Promise<void> {
+    exchange: (code: string) => Promise<TokenSet>
+    via?: 'desktop'
+  }): Promise<void> {
+    const { provider, client, platform, state, nonce, redirected, exchange, via } = options
     try {
       const target = await redirected
       if (state.cancelled || target === null) {
@@ -159,7 +213,7 @@ export class AccountService {
         state.error =
           query.get('error') === 'access_denied'
             ? 'The sign-in was declined'
-            : `Twitch refused the sign-in: ${query.get('error_description') ?? query.get('error') ?? ''}`
+            : `${platform} refused the sign-in: ${query.get('error_description') ?? query.get('error') ?? ''}`
         return
       }
       const code = query.get('code') ?? ''
@@ -167,11 +221,12 @@ export class AccountService {
         state.error = 'The sign-in answer was not valid, try again'
         return
       }
-      await this.complete(provider, client, await client.exchange(code))
+      await this.complete(provider, client, await exchange(code), via)
       this.pending.delete(provider)
     } catch (error) {
       state.error = error instanceof Error ? error.message : 'Sign-in failed'
     } finally {
+      state.dispose?.()
       if (this.pending.get(provider) === state) {
         if (state.error !== '') {
           this.errors.set(provider, state.error)
@@ -232,7 +287,8 @@ export class AccountService {
   private async complete(
     provider: AccountProvider,
     client: TwitchClient | YouTubeClient,
-    tokens: TokenSet
+    tokens: TokenSet,
+    via?: 'desktop'
   ): Promise<void> {
     const identity = await client.identity(tokens.accessToken)
     const account: StoredAccount = {
@@ -240,7 +296,8 @@ export class AccountService {
       refreshToken: tokens.refreshToken,
       expiresAt: this.now() + tokens.expiresIn * 1000,
       userId: identity.id,
-      displayName: identity.name
+      displayName: identity.name,
+      ...(via === undefined ? {} : { via })
     }
     this.accounts = { ...this.accounts, [provider]: account }
     this.persist()
@@ -250,6 +307,7 @@ export class AccountService {
     const state = this.pending.get(provider)
     if (state !== undefined) {
       state.cancelled = true
+      state.dispose?.()
       this.pending.delete(provider)
       this.changed()
     }
@@ -277,7 +335,10 @@ export class AccountService {
       return account
     }
     try {
-      const tokens = await client.refresh(account.refreshToken)
+      const tokens =
+        client instanceof YouTubeClient
+          ? await client.refresh(account.refreshToken, account.via)
+          : await client.refresh(account.refreshToken)
       const renewed: StoredAccount = {
         ...account,
         accessToken: tokens.accessToken,

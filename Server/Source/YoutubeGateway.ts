@@ -5,6 +5,7 @@ export interface GatewayConfig {
 
 export interface GatewayDependencies {
   config: GatewayConfig
+  desktop?: GatewayConfig | null
   fetcher: (url: string, init: RequestInit) => Promise<Response>
 }
 
@@ -15,12 +16,17 @@ export interface GatewayReply {
 
 export const TokenPath = '/api/youtube/token'
 export const RefreshPath = '/api/youtube/refresh'
+export const DesktopTokenPath = '/api/youtube/desktop/token'
+export const DesktopRefreshPath = '/api/youtube/desktop/refresh'
 export const MaximumBodyBytes = 4096
 
 const GoogleTokenUrl = 'https://oauth2.googleapis.com/token'
 const DeviceGrant = 'urn:ietf:params:oauth:grant-type:device_code'
 const DeviceCodePattern = /^[A-Za-z0-9._~/+-]{8,512}$/
 const RefreshTokenPattern = /^[A-Za-z0-9._~/+-]{8,2048}$/
+const AuthorizationCodePattern = /^[A-Za-z0-9._~/+-]{8,512}$/
+const CodeVerifierPattern = /^[A-Za-z0-9._~-]{43,128}$/
+const LoopbackRedirectPattern = /^http:\/\/127\.0\.0\.1:[0-9]{2,5}$/
 export const MaximumReplyBytes = 32768
 export const UpstreamTimeoutMs = 10_000
 export const PassedStatuses = new Set([400, 401, 403, 428])
@@ -56,6 +62,26 @@ export function field(payload: unknown, name: string, pattern: RegExp): string |
   return typeof value === 'string' && pattern.test(value) ? value : null
 }
 
+export function fields(
+  payload: unknown,
+  patterns: Record<string, RegExp>
+): Record<string, string> | null {
+  const names = Object.keys(patterns)
+  if (!isRecord(payload) || Object.keys(payload).length !== names.length) {
+    return null
+  }
+  const found: Record<string, string> = {}
+  for (const name of names) {
+    const value = payload[name]
+    const pattern = patterns[name]
+    if (typeof value !== 'string' || pattern === undefined || !pattern.test(value)) {
+      return null
+    }
+    found[name] = value
+  }
+  return found
+}
+
 export function sanitized(raw: string): Record<string, unknown> | null {
   let parsed: unknown
   try {
@@ -83,7 +109,11 @@ export async function handleGatewayRequest(
   contentType: string,
   rawBody: string
 ): Promise<GatewayReply> {
-  if (path !== TokenPath && path !== RefreshPath) {
+  const desktop = path === DesktopTokenPath || path === DesktopRefreshPath
+  if (path !== TokenPath && path !== RefreshPath && !desktop) {
+    return failure(404, 'not_found')
+  }
+  if (desktop && (dependencies.desktop ?? null) === null) {
     return failure(404, 'not_found')
   }
   if (method !== 'POST') {
@@ -101,9 +131,24 @@ export async function handleGatewayRequest(
   } catch {
     return failure(400, 'invalid_request')
   }
-  const { clientId, clientSecret } = dependencies.config
+  const { clientId, clientSecret } = desktop
+    ? (dependencies.desktop ?? dependencies.config)
+    : dependencies.config
   const form = new URLSearchParams({ client_id: clientId, client_secret: clientSecret })
-  if (path === TokenPath) {
+  if (path === DesktopTokenPath) {
+    const found = fields(payload, {
+      code: AuthorizationCodePattern,
+      codeVerifier: CodeVerifierPattern,
+      redirectUri: LoopbackRedirectPattern
+    })
+    if (found === null) {
+      return failure(400, 'invalid_request')
+    }
+    form.set('code', found['code'] ?? '')
+    form.set('code_verifier', found['codeVerifier'] ?? '')
+    form.set('redirect_uri', found['redirectUri'] ?? '')
+    form.set('grant_type', 'authorization_code')
+  } else if (path === TokenPath) {
     const deviceCode = field(payload, 'deviceCode', DeviceCodePattern)
     if (deviceCode === null) {
       return failure(400, 'invalid_request')

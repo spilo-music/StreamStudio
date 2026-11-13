@@ -7,6 +7,10 @@ export const Ru: Catalog = {
   Account: 'Аккаунт',
   Add: 'Добавить',
   'Add Scene': 'Добавить сцену',
+  'You are signed in. You can close this tab and go back to StreamStudio.':
+    'Вы вошли в аккаунт. Можно закрыть эту вкладку и вернуться в StreamStudio.',
+  'The sign-in did not finish. You can close this tab and try again.':
+    'Вход не завершён. Можно закрыть эту вкладку и попробовать снова.',
   Rename: 'Переименовать',
   'Rename Scene': 'Переименовать сцену',
   'Add Source': 'Добавить источник',

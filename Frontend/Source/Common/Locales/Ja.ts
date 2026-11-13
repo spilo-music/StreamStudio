@@ -7,6 +7,10 @@ export const Ja: Catalog = {
   Account: 'アカウント',
   Add: '追加',
   'Add Scene': 'シーンを追加',
+  'You are signed in. You can close this tab and go back to StreamStudio.':
+    'サインインしました。このタブを閉じて StreamStudio に戻ってください。',
+  'The sign-in did not finish. You can close this tab and try again.':
+    'サインインが完了しませんでした。このタブを閉じて、もう一度お試しください。',
   Rename: '名前を変更',
   'Rename Scene': 'シーン名を変更',
   'Add Source': 'ソースを追加',

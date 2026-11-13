@@ -7,6 +7,10 @@ export const Tr: Catalog = {
   Account: 'Hesap',
   Add: 'Ekle',
   'Add Scene': 'Sahne ekle',
+  'You are signed in. You can close this tab and go back to StreamStudio.':
+    "Oturum açtınız. Bu sekmeyi kapatıp StreamStudio'ya dönebilirsiniz.",
+  'The sign-in did not finish. You can close this tab and try again.':
+    'Oturum açma tamamlanmadı. Bu sekmeyi kapatıp tekrar deneyebilirsiniz.',
   Rename: 'Yeniden adlandır',
   'Rename Scene': 'Sahneyi yeniden adlandır',
   'Add Source': 'Kaynak ekle',

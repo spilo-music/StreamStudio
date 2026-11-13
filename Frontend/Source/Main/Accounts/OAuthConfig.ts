@@ -8,10 +8,16 @@ function provider(value: unknown): ProviderConfig | null {
   const clientId = typeof record['clientId'] === 'string' ? record['clientId'].trim() : ''
   const clientSecret =
     typeof record['clientSecret'] === 'string' ? record['clientSecret'].trim() : ''
-  if (clientId === '') {
+  const desktopClientId =
+    typeof record['desktopClientId'] === 'string' ? record['desktopClientId'].trim() : ''
+  if (clientId === '' && desktopClientId === '') {
     return null
   }
-  return clientSecret === '' ? { clientId } : { clientId, clientSecret }
+  return {
+    clientId,
+    ...(clientSecret === '' ? {} : { clientSecret }),
+    ...(desktopClientId === '' ? {} : { desktopClientId })
+  }
 }
 
 function twitchConfig(value: unknown): ProviderConfig | null {

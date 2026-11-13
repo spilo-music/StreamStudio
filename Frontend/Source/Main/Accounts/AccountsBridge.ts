@@ -6,6 +6,7 @@ import { BridgeChannels } from '@Common/BridgeContract'
 import { secureBaseUrl } from '../Updates/UpdateConfig'
 import { AccountService } from './AccountService'
 import { AuthWindows } from './AuthWindow'
+import { startLoopbackRedirect } from './LoopbackRedirect'
 import { TwitchRedirectUri } from './ProviderClients'
 import { DefaultEndpoints } from './AccountTypes'
 import type { AccountProvider, SecretVault, StoredAccounts, StreamInfoInput } from './AccountTypes'
@@ -119,6 +120,12 @@ export class AccountsBridge {
       openUrl: (url) => {
         void shell.openExternal(url)
       },
+      receiveRedirect: () =>
+        startLoopbackRedirect({
+          title: 'StreamStudio',
+          done: mt('You are signed in. You can close this tab and go back to StreamStudio.'),
+          failed: mt('The sign-in did not finish. You can close this tab and try again.')
+        }),
       authorize: (provider, url) =>
         new Promise<string | null>((resolve) => {
           this.windows.show({
@@ -154,7 +161,10 @@ export class AccountsBridge {
         writeFileSync(
           path,
           JSON.stringify(
-            { twitch: { clientId: '' }, youtube: { clientId: '', clientSecret: '' } },
+            {
+              twitch: { clientId: '' },
+              youtube: { clientId: '', clientSecret: '', desktopClientId: '' }
+            },
             null,
             2
           ) + '\n'

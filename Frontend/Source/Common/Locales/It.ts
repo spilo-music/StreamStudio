@@ -6,6 +6,10 @@ export const It: Catalog = {
   'Above Normal': 'Sopra la norma',
   Add: 'Aggiungi',
   'Add Scene': 'Aggiungi scena',
+  'You are signed in. You can close this tab and go back to StreamStudio.':
+    "Hai effettuato l'accesso. Puoi chiudere questa scheda e tornare a StreamStudio.",
+  'The sign-in did not finish. You can close this tab and try again.':
+    'Accesso non completato. Puoi chiudere questa scheda e riprovare.',
   Rename: 'Rinomina',
   'Rename Scene': 'Rinomina scena',
   'Add Source': 'Aggiungi sorgente',

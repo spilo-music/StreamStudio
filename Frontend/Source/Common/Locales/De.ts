@@ -7,6 +7,10 @@ export const De: Catalog = {
   Account: 'Konto',
   Add: 'Hinzufügen',
   'Add Scene': 'Szene hinzufügen',
+  'You are signed in. You can close this tab and go back to StreamStudio.':
+    'Du bist angemeldet. Du kannst diesen Tab schließen und zu StreamStudio zurückkehren.',
+  'The sign-in did not finish. You can close this tab and try again.':
+    'Die Anmeldung wurde nicht abgeschlossen. Du kannst diesen Tab schließen und es erneut versuchen.',
   Rename: 'Umbenennen',
   'Rename Scene': 'Szene umbenennen',
   'Add Source': 'Quelle hinzufügen',

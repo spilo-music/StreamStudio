@@ -7,6 +7,10 @@ export const Ko: Catalog = {
   Account: '계정',
   Add: '추가',
   'Add Scene': '장면 추가',
+  'You are signed in. You can close this tab and go back to StreamStudio.':
+    '로그인되었습니다. 이 탭을 닫고 StreamStudio로 돌아가세요.',
+  'The sign-in did not finish. You can close this tab and try again.':
+    '로그인이 완료되지 않았습니다. 이 탭을 닫고 다시 시도하세요.',
   Rename: '이름 바꾸기',
   'Rename Scene': '장면 이름 바꾸기',
   'Add Source': '소스 추가',

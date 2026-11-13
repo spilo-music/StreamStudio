@@ -7,6 +7,10 @@ export const Hu: Catalog = {
   Account: 'Fiók',
   Add: 'Hozzáadás',
   'Add Scene': 'Jelenet hozzáadása',
+  'You are signed in. You can close this tab and go back to StreamStudio.':
+    'Sikeresen bejelentkeztél. Bezárhatod ezt a lapot, és visszatérhetsz a StreamStudióba.',
+  'The sign-in did not finish. You can close this tab and try again.':
+    'A bejelentkezés nem fejeződött be. Bezárhatod ezt a lapot, és újra megpróbálhatod.',
   Rename: 'Átnevezés',
   'Rename Scene': 'Jelenet átnevezése',
   'Add Source': 'Forrás hozzáadása',

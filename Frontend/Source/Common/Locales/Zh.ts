@@ -7,6 +7,10 @@ export const Zh: Catalog = {
   Account: '账号',
   Add: '添加',
   'Add Scene': '添加场景',
+  'You are signed in. You can close this tab and go back to StreamStudio.':
+    '您已登录。可以关闭此标签页并返回 StreamStudio。',
+  'The sign-in did not finish. You can close this tab and try again.':
+    '登录未完成。可以关闭此标签页后重试。',
   Rename: '重命名',
   'Rename Scene': '重命名场景',
   'Add Source': '添加来源',

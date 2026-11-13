@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto'
 import { AccountError } from './AccountTypes'
 import type {
   CategoryMatch,
@@ -245,12 +246,57 @@ export class TwitchClient {
   }
 }
 
+export interface Pkce {
+  verifier: string
+  challenge: string
+}
+
+export function createPkce(): Pkce {
+  const verifier = randomBytes(48).toString('base64url')
+  const challenge = createHash('sha256').update(verifier).digest('base64url')
+  return { verifier, challenge }
+}
+
 export class YouTubeClient {
   public constructor(
     private readonly config: ProviderConfig,
     private readonly endpoints: Endpoints,
     private readonly fetcher: Fetcher
   ) {}
+
+  public get hasBrowserSignIn(): boolean {
+    return (this.config.desktopClientId ?? '') !== ''
+  }
+
+  public authorizeUrl(state: string, challenge: string, redirectUri: string): string {
+    const query = new URLSearchParams({
+      client_id: this.config.desktopClientId ?? '',
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: YouTubeScopes,
+      state,
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      access_type: 'offline',
+      prompt: 'consent'
+    })
+    return `${this.endpoints.googleAuth}?${query.toString()}`
+  }
+
+  public async exchange(code: string, verifier: string, redirectUri: string): Promise<TokenSet> {
+    const response = await this.fetcher(`${this.endpoints.tokenGateway}/desktop/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, codeVerifier: verifier, redirectUri })
+    })
+    const body = await readJson(response)
+    if (!response.ok) {
+      throw new AccountError(
+        `Google sign-in failed: ${text(body['error_description']) || text(body['error']) || String(response.status)}`
+      )
+    }
+    return tokensFrom(body)
+  }
 
   public async requestDeviceCode(): Promise<DeviceCode> {
     const response = await this.fetcher(
@@ -325,8 +371,15 @@ export class YouTubeClient {
     )
   }
 
-  public async refresh(refreshToken: string): Promise<TokenSet> {
-    const response = await this.tokenRequest('refresh', refreshToken)
+  public async refresh(refreshToken: string, via?: 'desktop'): Promise<TokenSet> {
+    const response =
+      via === 'desktop'
+        ? await this.fetcher(`${this.endpoints.tokenGateway}/desktop/refresh`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ refreshToken })
+          })
+        : await this.tokenRequest('refresh', refreshToken)
     const body = await readJson(response)
     if (!response.ok) {
       throw refreshFailure(response.status, 'Google')

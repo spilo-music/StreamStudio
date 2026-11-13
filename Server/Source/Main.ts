@@ -9,6 +9,7 @@ const port = Number(process.env['STREAMSTUDIO_GATEWAY_PORT'] ?? '47200')
 
 interface FullConfig {
   youtube: GatewayConfig
+  youtubeDesktop: GatewayConfig | null
   twitch: GatewayConfig | null
 }
 
@@ -38,7 +39,11 @@ function loadConfig(): FullConfig {
   if (youtube === null) {
     throw new Error('The gateway configuration needs youtube.clientId and youtube.clientSecret')
   }
-  return { youtube, twitch: credentials(parsed, 'twitch') }
+  return {
+    youtube,
+    youtubeDesktop: credentials(parsed, 'youtubeDesktop'),
+    twitch: credentials(parsed, 'twitch')
+  }
 }
 
 const config = loadConfig()
@@ -75,7 +80,7 @@ const server = createServer((request, response) => {
           : handleTwitchRequest({ config: config.twitch, fetcher }, method, path, contentType, body)
     } else {
       answer = handleGatewayRequest(
-        { config: config.youtube, fetcher },
+        { config: config.youtube, desktop: config.youtubeDesktop, fetcher },
         method,
         path,
         contentType,
