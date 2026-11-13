@@ -1,4 +1,4 @@
 {
   "twitch": { "clientId": "" },
-  "youtube": { "clientId": "", "clientSecret": "" }
+  "youtube": { "clientId": "", "desktopClientId": "" }
 }

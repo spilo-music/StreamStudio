@@ -9,8 +9,8 @@ Only the shell of the frontend exists (one demo view with connection state and l
 | Area | State |
 | --- | --- |
 | Protocol schema and TS/C++ generator | Built and used by both sides |
-| C++ backend | Compiled with MSVC against both the simulated gateway and a real libobs 33 build; 111 GoogleTest tests pass (they use the simulated gateway) |
-| Frontend (Electron, Vue, Pinia, Tailwind) | Typecheck, ESLint and Prettier clean, 57 `bun test` tests pass, production build works |
+| C++ backend | Compiled with MSVC against both the simulated gateway and a real libobs 33 build; 139 GoogleTest tests pass (they use the simulated gateway) |
+| Frontend (Electron, Vue, Pinia, Tailwind) | Typecheck, ESLint and Prettier clean, 191 `bun test` tests pass (the sign-in gateway in `Server/` has 15 more), production build works |
 | End to end | Electron launches, supervises the backend, UI shows live stats, backend crash is recovered, killing Electron leaves no orphaned backend |
 | `bun run dev`, `bun run package` | Run once; Vite, Electron and backend start; `win-unpacked` output launches and connects |
 | Real libobs integration (`LibObsGateway`) | Compiled and run against an OBS Studio 33 build tree: D3D11 video, WASAPI audio with real level meters, display capture on the real monitor, and recording to MKV (x264 + AAC) were verified. Window, game, camera and media sources are created through the same code path but were not each exercised |
@@ -116,7 +116,7 @@ Version `1`, JSON text frames over `ws://127.0.0.1:<port>/?token=<token>`.
 
 Both are committed, so either side can be built alone. Change the schema, regenerate, and both sides fail to compile if they disagree. The generator only writes a file when its content changed, so unrelated builds are not invalidated.
 
-Commands: `System.Ping`, `System.GetInfo`, `System.Shutdown`, `Scene.List/Create/Remove/Activate`, `Source.Add/Remove/List/GetProperties/SetProperties/SetFlags`, `Stream.Start/Stop`, `Recording.Start/Stop`, `Audio.List/SetVolume/SetMuted`, `Preview.GetInfo/Start/Stop` (the frames themselves arrive as binary messages on the separate frame socket).
+Commands: `System.Ping`, `System.GetInfo`, `System.Shutdown`, `Scene.List/Create/Remove/Rename/Activate`, `Source.Add/Remove/List/GetProperties/SetProperties/SetFlags`, `Stream.Start/Stop`, `Recording.Start/Stop`, `Audio.List/SetVolume/SetMuted`, `Preview.GetInfo/Start/Stop` (the frames themselves arrive as binary messages on the separate frame socket).
 Commands also cover `Audio.ListDevices` (real Windows capture endpoints, and for output only monitor endpoints, through Core Audio) and `Audio.SetDevice` (per mixer channel; the chosen device is remembered and re-applied on connect).
 
 Events: `Stats.Updated`, `Stream.StateChanged`, `Scene.ListChanged`, `Audio.LevelsUpdated` (peak and RMS in dB per channel, 20 Hz; synthetic signal in the simulated gateway, `obs_volmeter` in the libobs gateway, which is not compiled here).
@@ -161,21 +161,21 @@ Settings → Video → Preview scaling picks `Fill` (default, covers the whole p
 
 ## Linked accounts (Twitch, YouTube)
 
-Settings, Streaming shows an Account row for Twitch and YouTube destinations. Connect starts the OAuth device code flow: the app shows a code, opens the platform's activation page, and finishes when you approve. Once linked, the stream key and server are fetched automatically at Go Live, the title and category are pushed to the platform, and no key needs to be typed. Twitch categories are searched live in the Go Live dialog. For YouTube a stream and a broadcast (auto start, auto stop) are created and bound with the chosen visibility.
+Settings, Streaming shows an Account row for Twitch and YouTube destinations. Connect starts the sign-in: for Twitch an in-app window opens, for YouTube the Google page opens in your browser and the app picks up the answer on its own (nothing to type); if no Desktop client id is configured, YouTube falls back to the device code flow where the app shows a code to enter. Once linked, the stream key and server are fetched automatically at Go Live, the title and category are pushed to the platform, and no key needs to be typed. Twitch categories are searched live in the Go Live dialog. For YouTube a stream and a broadcast (auto start, auto stop) are created and bound with the chosen visibility.
 
 Release builds bundle your `oauth.local.json` as the default sign-in configuration (`bun run package` copies it into `resources/oauth.default.json`, git-ignored), so people who download the installer can press Connect without setting anything up. A file in the user data folder still wins, which lets anyone use their own client IDs. Anything inside a distributed app can be extracted, so only put client IDs there that are meant for public apps: the Twitch client must be a public client without a secret, and the Google secret is treated as non-confidential by Google for installed apps.
 
-Setup for development: copy `oauth.local.example.json` to `oauth.local.json` (git-ignored) next to this README and fill in the client IDs (Twitch needs only the client ID (its secret lives on the gateway), Google needs the client ID and secret). The file is looked up via `STREAMSTUDIO_OAUTH_FILE`, the user data folder, then the project folder. Tokens are stored encrypted with the OS (Electron safeStorage, DPAPI on Windows) in the user data folder and never reach the renderer.
+Setup for development: copy `oauth.local.example.json` to `oauth.local.json` (git-ignored) next to this README and fill in the client IDs (Twitch needs only the client ID, Google needs the `desktopClientId` for the browser sign-in and optionally the older `clientId`; the secrets live on the gateway, `clientSecret` is only for developing without it). The file is looked up via `STREAMSTUDIO_OAUTH_FILE`, the user data folder, then the project folder. Tokens are stored encrypted with the OS (Electron safeStorage, DPAPI on Windows) in the user data folder and never reach the renderer.
 
 ### Sign-in gateway
 
-Google only accepts the device sign-in with the client secret, and a secret inside an installer can be read by anyone. So the app ships only the public client ids. The YouTube token exchange and refresh go to `https://updates.strmstudio.hu/api/youtube/token` and `/refresh`, a small Node service (`Server/`, built with `bun run build` to `Server/Dist/Gateway.mjs`) that adds the secret and forwards the request to Google.
+Google needs the client secret for the code exchange and for refreshing, and a secret inside an installer can be read by anyone. So the app ships only the public client ids. The YouTube token exchange and refresh go to `https://updates.strmstudio.hu/api/youtube/token` and `/refresh` (device flow) and `/api/youtube/desktop/token` and `/desktop/refresh` (browser sign-in), a small Node service (`Server/`, built with `bun run build` to `Server/Dist/Gateway.mjs`) that adds the secret and forwards the request to Google.
 
 - It listens on 127.0.0.1 only; nginx proxies the two paths with a request limit per address. It accepts only JSON posts under 4 KB with a device code or refresh token in a strict format, and returns only the standard token fields. It logs the method, path and status, never a body.
 - The secret lives in `/etc/streamstudio/gateway.json` on the server (readable by root and the service user only). The service runs as the `ssgateway` system user with systemd sandboxing.
 - Device sign-in allows only the `youtube` scope; Google rejects `youtube.force-ssl` there.
 - Twitch works like OBS: the app opens Twitch's own sign-in page in an in-app window (separate throwaway session), the redirect to `http://localhost` is caught before it loads, and the code is exchanged at `/api/twitch/token` (refresh at `/api/twitch/refresh`). The Twitch app must be a Confidential client with `http://localhost` as its redirect URL; its secret sits in the `twitch` section of `gateway.json`, next to `youtube`.
-- YouTube still uses the device sign-in in the system browser, because Google refuses sign-in inside embedded windows.
+- YouTube signs in through the system browser, because Google refuses sign-in inside embedded windows. The app listens on a random `127.0.0.1` port (`LoopbackRedirect.ts`), sends the user to Google with a Desktop type client and PKCE, and the gateway adds the secret (`youtubeDesktop` section of `gateway.json`) on the code exchange and on refresh. The Desktop client id goes into `oauth.local.json` as `youtube.desktopClientId`. Without it the app uses the device code flow.
 - A client secret in `oauth.local.json` (developer machines) still works and is then used directly. `Frontend/Scripts/StageOauth.ts` never copies a secret into a build.
 
 ## Languages
@@ -239,9 +239,11 @@ The protocol handling follows the MIT licensed Greenlight project (github.com/un
 
 ## Getting libobs
 
-libobs is not on a package manager, and it is large, so it is not fetched automatically. Two ways to point the build at it:
+Nothing has to be installed or built by hand. By default `bun run setup` (and every build) runs `Scripts/ObsSdk.ts`, which downloads the official OBS Studio release (a pinned version, checked against a SHA-256, about 260 MB on the first run) and builds `ThirdParty/Obs` (git-ignored) from it: the runtime, the libobs headers, a minimal `obsconfig.h` and an `obs.lib` generated from the exports of `obs.dll`. The backend links that, and `Scripts/ObsRuntime.ts` stages the runtime into `Frontend/Resources/Backend`, so the installer carries every OBS file and the finished app needs no separate OBS. To change the OBS version, edit the version and both hashes in `ObsSdk.ts` and delete `ThirdParty`.
 
-1. **An OBS Studio checkout you built yourself** (what this project is developed against). Build OBS Studio as its docs describe into `build_x64`, then put its location in `obs.local.json` (git-ignored) next to `package.json`:
+Other ways to point the build at libobs:
+
+1. **An OBS Studio checkout you built yourself.** Build OBS Studio as its docs describe into `build_x64`, then put its location in `obs.local.json` (git-ignored) next to `package.json` (a path that does not exist is ignored and the bundled SDK is used):
    ```json
    { "obsDirectory": "C:/path/to/obs-studio" }
    ```
@@ -250,7 +252,7 @@ libobs is not on a package manager, and it is large, so it is not fetched automa
 
 `STREAMSTUDIO_LIBOBS_MODE` is `AUTO` (default: use libobs if found, otherwise warn and use the simulated gateway), `ON` (fail if missing) or `OFF`. Pass `--simulate-obs` at runtime to force the simulated gateway.
 
-The backend reports `obsAvailable` through `System.GetInfo`. Source property schemas come straight from libobs (`obs_source_properties`), with the transform, crop and blending controls added on top. The Browser source needs the CEF-based `obs-browser` plugin, which is not staged, so it reports as unavailable.
+The backend reports `obsAvailable` through `System.GetInfo`. Source property schemas come straight from libobs (`obs_source_properties`), with the transform, crop and blending controls added on top. The Browser source uses the CEF-based `obs-browser` plugin from the bundled OBS runtime, which is staged next to the other plugins.
 
 ## GPL v2 implications of linking libobs
 
