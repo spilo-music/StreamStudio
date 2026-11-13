@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { appendFileSync, existsSync } from 'node:fs'
+import { appendFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
@@ -234,8 +234,17 @@ async function openWindow(): Promise<void> {
   })
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   const renderer = join(here, '..', 'Renderer')
-  const index = ['Index.html', 'index.html'].find((name) => existsSync(join(renderer, name)))
-  await window.loadFile(join(renderer, index ?? 'Index.html'))
+  const names = ['index.html', 'Index.html']
+  let lastError: unknown = null
+  for (const name of names) {
+    try {
+      await window.loadFile(join(renderer, name))
+      return
+    } catch (error) {
+      lastError = error
+    }
+  }
+  throw lastError
 }
 
 async function runSilent(): Promise<number> {
