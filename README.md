@@ -49,7 +49,7 @@ The backend exe is written to `Frontend/Resources/Backend/StreamStudioBackend.ex
 
 ## Website
 
-`Website/` holds the landing page (Vue, Vite, TypeScript, Tailwind). `cd Website && bun install && bun run dev` serves it on port 5174, `bun run build` writes the prerendered page to `Website/Dist`. See `HANDOFF.md` for how it is put together.
+The landing page lives in its own repository, `spilo-music/streamstudio-website` (Vue, Vite, TypeScript, Tailwind). Its README explains the commands and how it is built.
 
 ## Layout
 
