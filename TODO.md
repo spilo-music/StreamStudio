@@ -173,9 +173,6 @@ open.
   and 3 above.
 - Output/Video configuration and the list of stream destinations are not part of the saved scene
   collection, so they don't survive a backend restart the way scenes/sources/audio do.
-- Enforce the same name-length/scene-count/sources-per-scene limits at `Scene.Create`/`Source.Add`
-  time that the collection validator already enforces at restore time (turns bug #5 into a normal
-  validation error instead of silent data loss).
 - The same path hardening `Recording.Start` now has (no UNC, no `..`, allow-listed extensions)
   for `Path`-type source properties (local media files, browser source local file).
 - Clean up or reuse a YouTube `liveBroadcast` from a previous attempt instead of creating a new one
