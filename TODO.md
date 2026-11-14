@@ -73,18 +73,17 @@ open.
 
 ### High
 
-8. **A downscale-filter-only change to the video settings is accepted but never actually applied.**
-   `Backend/Source/Obs/LibObsGateway.cpp:2040-2060` (`ConfigureVideo`) — the "nothing changed" fast
-   path compares width/height/fps but not the downscale filter, so changing only the filter stores
-   the new setting but skips `obs_reset_video`, leaving the live canvas using the old filter until
-   something else forces a real reset.
+8. **FIXED.** A downscale-filter-only change to the video settings was accepted but never actually
+   applied. `Backend/Source/Obs/LibObsGateway.cpp` (`ConfigureVideo`) — the "nothing changed" fast
+   path compared width/height/fps but not the downscale filter. Fixed by also comparing
+   `current.scale_type` against the requested filter in that check.
 
-9. **Two voice-filter defaults/ranges don't match the real OBS plugins they wrap** (medium
-   confidence — worth checking against the exact vendored libobs version).
-   `Backend/Source/Audio/AudioFilterCatalog.cpp:11-26` — Noise Gate's thresholds are clamped to
-   -60..0 dB where the real `noise_gate_filter` allows -96..0 (so a legitimate low threshold is
-   rejected as "out of range"); the Compressor's default ratio is 4.0 where the real
-   `compressor_filter` default is 10.0.
+9. **FIXED.** Two voice-filter defaults/ranges didn't match the real OBS plugins they wrap.
+   `Backend/Source/Audio/AudioFilterCatalog.cpp` — Noise Gate's thresholds were clamped to -60..0
+   dB where the real `noise_gate_filter` allows -96..0 (so a legitimate low threshold was
+   rejected as "out of range"); the Compressor's default ratio was 4.0 where the real
+   `compressor_filter` default is 10.0. Both corrected; covered by two new tests in
+   `AudioFilterTests.cpp`.
 
 10. **A staged update isn't re-checked for tampering right before it's applied.**
     `Frontend/Source/Main/Updates/ApplyUpdate.ps1` extracts a component zip based only on
@@ -101,11 +100,10 @@ open.
     capped at 15s, and the UI has no way to show "this isn't going to recover" versus normal
     startup jitter.
 
-12. **The volume slider can silently drift from what the backend actually has.**
-    `Frontend/Source/Renderer/Stores/AudioStore.ts` — `setVolume` is the one channel action that
-    updates state optimistically but never rolls back on a failed `Audio.SetVolume` request (every
-    sibling action — mute, monitoring, sync offset, device — does roll back). If the request fails,
-    the fader stays wherever the user dragged it with no resync.
+12. **FIXED.** The volume slider could silently drift from what the backend actually has.
+    `Frontend/Source/Renderer/Stores/AudioStore.ts` — `setVolume` was the one channel action that
+    updated state optimistically but never rolled back on a failed `Audio.SetVolume` request.
+    Fixed to capture and restore the previous value on error, matching every sibling action.
 
 13. **Every "Go Live" to YouTube leaves one more orphaned broadcast on the account** (already a
     known item in `HANDOFF.md`). `Frontend/Source/Main/Accounts/ProviderClients.ts:453-505` —

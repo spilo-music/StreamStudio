@@ -198,10 +198,12 @@ export const useAudioStore = defineStore('audio', {
       if (channel === undefined) {
         return
       }
+      const previous = channel.volume
       channel.volume = volume
       try {
         await this.services.ipcClient.request('Audio.SetVolume', { name, volume })
       } catch (error) {
+        channel.volume = previous
         useUiStore().reportError(error)
       }
     },

@@ -38,6 +38,22 @@ TEST(AudioFilterCatalogTests, DefaultsCoverEveryDeclaredSetting) {
     }
 }
 
+TEST(AudioFilterCatalogTests, NoiseGateAllowsTheRealPluginsFullThresholdRange) {
+    const AudioFilterDefinition* gate = AudioFilterCatalog::Find("noise_gate");
+    ASSERT_NE(gate, nullptr);
+    const auto deep = AudioFilterCatalog::Normalize(*gate, {{"open_threshold", -90}, {"close_threshold", -95}});
+    ASSERT_TRUE(deep.has_value());
+    EXPECT_EQ((*deep)["open_threshold"].get<double>(), -90.0);
+    EXPECT_EQ((*deep)["close_threshold"].get<double>(), -95.0);
+    EXPECT_FALSE(AudioFilterCatalog::Normalize(*gate, {{"open_threshold", -97}}).has_value());
+}
+
+TEST(AudioFilterCatalogTests, CompressorDefaultsToATenToOneRatio) {
+    const AudioFilterDefinition* compressor = AudioFilterCatalog::Find("compressor");
+    ASSERT_NE(compressor, nullptr);
+    EXPECT_EQ(AudioFilterCatalog::Defaults(*compressor)["ratio"].get<double>(), 10.0);
+}
+
 TEST(AudioFilterCatalogTests, NormalizeRejectsBadValues) {
     const AudioFilterDefinition* gate = AudioFilterCatalog::Find("noise_gate");
     ASSERT_NE(gate, nullptr);

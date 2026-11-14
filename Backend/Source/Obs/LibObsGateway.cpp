@@ -2094,7 +2094,8 @@ Result<Protocol::VideoConfigureResponse> LibObsGateway::ConfigureVideo(const Vid
     obs_get_video_info(&current);
     const bool unchanged = current.base_width == static_cast<std::uint32_t>(configuration.baseWidth) &&
                            current.base_height == static_cast<std::uint32_t>(configuration.baseHeight) &&
-                           current.fps_num == static_cast<std::uint32_t>(configuration.fps);
+                           current.fps_num == static_cast<std::uint32_t>(configuration.fps) &&
+                           current.scale_type == ToObsScale(configuration.downscaleFilter);
     if (unchanged) {
         {
             std::lock_guard lock(implementation_->mutex);
