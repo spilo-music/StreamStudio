@@ -64,7 +64,7 @@ Status SimulatedObsGateway::RemoveScene(const std::string& name) {
         });
     }
     if (activeScene_ == name) {
-        activeScene_ = sceneOrder_.empty() ? std::string() : sceneOrder_.front();
+        activeScene_.clear();
     }
     return {};
 }

@@ -235,6 +235,40 @@ describe('XboxService', () => {
     expect(service.hasSession()).toBe(false)
   })
 
+  test('cleans up the session when a poll fails unexpectedly', async () => {
+    const calls: string[] = []
+    let stateCalls = 0
+    const { fetcher } = recordingFetch((call) => {
+      calls.push(
+        `${call.method} ${call.url.replace('https://weu.gssv-play-prod.xboxlive.com', '')}`
+      )
+      if (call.url.endsWith('/play')) {
+        return json({ sessionPath: 'v5/sessions/home/s1' })
+      }
+      if (call.url.endsWith('/state')) {
+        stateCalls += 1
+        return stateCalls === 1 ? json({ state: 'Provisioning' }) : json({}, 500)
+      }
+      return json({})
+    })
+    const service = new XboxService({
+      api: new XboxApi(fetcher),
+      auth: fakeAuth(),
+      playerUrl: () => 'http://127.0.0.1:1/xbox/player',
+      onChange: () => undefined,
+      sleep: () => Promise.resolve(),
+      keepaliveMs: 5,
+      pollMs: 0
+    })
+    const failure = await service.openSession('F400', 1080).then(
+      () => null,
+      (error: unknown) => error
+    )
+    expect(failure).not.toBeNull()
+    expect(calls.some((entry) => entry.startsWith('DELETE'))).toBe(true)
+    expect(service.hasSession()).toBe(false)
+  })
+
   test('gives up when the console never becomes ready', async () => {
     const { service } = serviceWith(['Provisioning'], { provisionTimeoutMs: 0 })
     const failure = await service.openSession('F400', 1080).then(

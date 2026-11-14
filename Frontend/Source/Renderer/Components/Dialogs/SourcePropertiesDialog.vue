@@ -139,6 +139,8 @@ async function accept(): Promise<void> {
   }
 }
 
+let setValueToken = 0
+
 async function setValue(key: string, value: JsonValue): Promise<void> {
   draft.value = { ...draft.value, [key]: value }
   const definition = definitions.value.find((candidate) => candidate.key === key)
@@ -151,12 +153,17 @@ async function setValue(key: string, value: JsonValue): Promise<void> {
     values[promoted.key] = promoted.value
     draft.value = { ...draft.value, [promoted.key]: promoted.value }
   }
+  setValueToken += 1
+  const token = setValueToken
   try {
     const response = await connection.services.ipcClient.request('Source.SetProperties', {
       sceneName,
       sourceName,
       values
     })
+    if (token !== setValueToken) {
+      return
+    }
     const pendingOthers: Record<string, JsonValue> = {}
     for (const [draftKey, draftValue] of Object.entries(draft.value)) {
       if (!(draftKey in values) && !sameValue(draftValue, saved.value[draftKey])) {
@@ -167,7 +174,9 @@ async function setValue(key: string, value: JsonValue): Promise<void> {
     draft.value = { ...saved.value, ...pendingOthers }
     await reloadDefinitions()
   } catch (error) {
-    ui.reportError(error)
+    if (token === setValueToken) {
+      ui.reportError(error)
+    }
   }
 }
 

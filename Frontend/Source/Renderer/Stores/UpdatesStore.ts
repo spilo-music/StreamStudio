@@ -90,6 +90,10 @@ export const useUpdatesStore = defineStore('updates', {
       } catch (error) {
         useUiStore().reportError(error)
       }
+    },
+    dispose(): void {
+      this.subscription?.()
+      this.subscription = null
     }
   }
 })

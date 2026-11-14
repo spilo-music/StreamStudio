@@ -207,35 +207,39 @@ export class XboxService {
     const poll = this.options.pollMs ?? 1000
     const started = Date.now()
     let connected = false
-    for (;;) {
-      if (token !== this.openToken) {
-        await this.options.api.stopSession(host, quality, sessionPath).catch(() => undefined)
-        throw new XboxSessionError('The session was replaced by a newer one')
+    try {
+      for (;;) {
+        if (token !== this.openToken) {
+          throw new XboxSessionError('The session was replaced by a newer one')
+        }
+        const state = await this.options.api.sessionState(host, quality, sessionPath)
+        if (state === 'Provisioned') {
+          break
+        }
+        if (state === 'Failed') {
+          throw new XboxSessionError(
+            'The console could not start streaming. Is it on and set up for remote play?'
+          )
+        }
+        if (state === 'ReadyToConnect' && !connected) {
+          connected = true
+          await this.options.api.connectUser(
+            host,
+            quality,
+            sessionPath,
+            await this.options.auth.connectToken()
+          )
+        }
+        if (Date.now() - started > timeout) {
+          throw new XboxSessionError('The console took too long to answer')
+        }
+        await this.sleep(poll)
       }
-      const state = await this.options.api.sessionState(host, quality, sessionPath)
-      if (state === 'Provisioned') {
-        break
-      }
-      if (state === 'Failed') {
-        await this.options.api.stopSession(host, quality, sessionPath).catch(() => undefined)
-        throw new XboxSessionError(
-          'The console could not start streaming. Is it on and set up for remote play?'
-        )
-      }
-      if (state === 'ReadyToConnect' && !connected) {
-        connected = true
-        await this.options.api.connectUser(
-          host,
-          quality,
-          sessionPath,
-          await this.options.auth.connectToken()
-        )
-      }
-      if (Date.now() - started > timeout) {
-        await this.options.api.stopSession(host, quality, sessionPath).catch(() => undefined)
-        throw new XboxSessionError('The console took too long to answer')
-      }
-      await this.sleep(poll)
+    } catch (error) {
+      await this.options.api.stopSession(host, quality, sessionPath).catch(() => undefined)
+      throw error instanceof XboxSessionError
+        ? error
+        : new XboxSessionError(describeError(error, 'Could not reach the Xbox service'))
     }
     const keepalive = setInterval(() => {
       void this.options.api.keepalive(host, quality, sessionPath).catch(() => undefined)

@@ -228,6 +228,9 @@ onBeforeUnmount(() => {
   audio.dispose()
   output.dispose()
   connection.dispose()
+  accounts.dispose()
+  xbox.dispose()
+  updates.dispose()
 })
 </script>
 

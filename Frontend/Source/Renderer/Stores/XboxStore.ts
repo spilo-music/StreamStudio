@@ -55,6 +55,10 @@ export const useXboxStore = defineStore('xbox', {
     },
     sourceUrl(consoleId: string, quality: number, enhance: string): Promise<string> {
       return this.services.desktop.xboxSourceUrl(consoleId, quality, enhance)
+    },
+    dispose(): void {
+      this.subscription?.()
+      this.subscription = null
     }
   }
 })

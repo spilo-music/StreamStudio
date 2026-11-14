@@ -110,6 +110,10 @@ export const useAccountsStore = defineStore('accounts', {
       if (provider !== null) {
         await this.services.desktop.unlinkAccount(provider)
       }
+    },
+    dispose(): void {
+      this.subscription?.()
+      this.subscription = null
     }
   }
 })

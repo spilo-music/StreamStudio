@@ -9,8 +9,17 @@ import { t } from '@Renderer/Services/I18n'
 
 const sceneStore = useSceneStore()
 const ui = useUiStore()
-const name = ref(`Scene ${String(sceneStore.scenes.length + 1)}`)
+const name = ref(suggestedName())
 const submitting = ref(false)
+
+function suggestedName(): string {
+  const taken = new Set(sceneStore.scenes.map((scene) => scene.name))
+  let index = sceneStore.scenes.length + 1
+  while (taken.has(`Scene ${String(index)}`)) {
+    index += 1
+  }
+  return `Scene ${String(index)}`
+}
 
 async function submit(): Promise<void> {
   const trimmed = name.value.trim()

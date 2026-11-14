@@ -108,6 +108,15 @@ TEST_F(CommandDispatcherTests, KeepsTheActiveSceneWhenItIsRenamed) {
     }
 }
 
+TEST_F(CommandDispatcherTests, LeavesNoSceneActiveWhenTheActiveSceneIsRemoved) {
+    Send("Scene.Create", {{"name", "Gameplay"}});
+    Send("Scene.Activate", {{"name", "Gameplay"}});
+    Send("Scene.Remove", {{"name", "Gameplay"}});
+    for (const auto& scene : Send("Scene.List")["payload"]["scenes"]) {
+        EXPECT_FALSE(scene["isActive"].get<bool>());
+    }
+}
+
 TEST_F(CommandDispatcherTests, RejectsRenamingToAnExistingScene) {
     Send("Scene.Create", {{"name", "Gameplay"}});
     Send("Scene.Create", {{"name", "Chat"}});

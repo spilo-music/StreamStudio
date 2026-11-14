@@ -117,42 +117,49 @@ open.
 
 ### Medium
 
-14. Rapid changes to two dropdown ("List") fields in the Properties dialog can race and make an
-    earlier change appear to silently revert: no request-sequencing guard on
-    `Frontend/Source/Renderer/Components/Dialogs/SourcePropertiesDialog.vue`'s `setValue`, unlike
-    `StartStreamDialog.vue`'s category search, which already guards the same class of race with a
-    token. This is the exact code path recently touched for the camera-resolution fix.
+14. **FIXED.** Rapid changes to two dropdown ("List") fields in the Properties dialog could race
+    and make an earlier change appear to silently revert: no request-sequencing guard on
+    `Frontend/Source/Renderer/Components/Dialogs/SourcePropertiesDialog.vue`'s `setValue`. Fixed
+    with the same kind of token `StartStreamDialog.vue`'s category search already used: a stale
+    response (one whose request is no longer the latest) is now ignored instead of overwriting
+    `draft`/`saved` with outdated data.
 15. A fast disconnect-then-reconnect of the IPC or frame socket can leave a second, independent
     connection pending while the app thinks only the new one exists.
     `Frontend/Source/Renderer/Services/IpcClient.ts` / `FrameClient.ts` — `connect()`'s re-entry
     guard doesn't account for a still-pending async `open()` from a disconnect that happened a
-    moment earlier. Moderate confidence; a concrete real-world trigger wasn't nailed down.
-16. "Add Scene"'s suggested name can already exist (e.g. after deleting "Scene 2" from
-    1/2/3, the next default is "Scene 3", which still exists), and hitting Enter without editing
-    fails with a raw backend error. `Frontend/Source/Renderer/Components/Dialogs/AddSceneDialog.vue:12`
-    — contrast with `AddSourceDialog.vue`, which does scan for a free name.
-17. If starting an Xbox streaming session throws for any reason other than the three explicitly
-    handled ones, the console-side session is left running with no local handle to close it later.
-    `Frontend/Source/Main/Xbox/XboxService.ts:191-244`.
+    moment earlier. Moderate confidence; a concrete real-world trigger wasn't nailed down. Not
+    fixed.
+16. **FIXED.** "Add Scene"'s suggested name could already exist (e.g. after deleting "Scene 2" from
+    1/2/3, the next default was "Scene 3", which still existed), and hitting Enter without editing
+    failed with a raw backend error. `Frontend/Source/Renderer/Components/Dialogs/AddSceneDialog.vue`
+    now scans existing names and picks the next free "Scene N", matching `AddSourceDialog.vue`.
+17. **FIXED.** If starting an Xbox streaming session threw for any reason other than the three
+    explicitly handled ones, the console-side session was left running with no local handle to
+    close it later. `Frontend/Source/Main/Xbox/XboxService.ts` — the polling loop is now wrapped
+    in a single try/catch that always calls `stopSession` on any failure, not just the three it
+    checked before. Covered by a new test in `Tests/Xbox.test.ts`, confirmed to fail against the
+    old code.
 18. `Frontend/Source/Main/Diagnostics/Report.ts` redacts stream keys/tokens by pattern (rtmp URLs,
     32+ character strings); a short secret wouldn't be caught before the log tail is copied, despite
-    the report's own text claiming otherwise.
+    the report's own text claiming otherwise. Not fixed.
 19. `importPreviewSurface` (`Frontend/Source/Main/PreviewSurfaceHost.ts`, exposed through the
     preload bridge) imports renderer-supplied numeric handles as literal OS resource handles with
     no validation that they came from the backend. Only matters if the renderer's own JS is ever
     compromised, which this review did not check for, but it's a stronger-than-usual primitive to
-    expose across the context-isolation boundary.
-20. The simulated and real OBS gateways disagree on what happens when the active scene is removed
-    (`SimulatedObsGateway` auto-promotes another scene to active; `LibObsGateway` clears the active
-    scene to none) — code or tests written against one will not hold against the other.
-21. `ReconnectPolicy`'s backoff never actually grows: `Backend/Source/Streaming/OutputSettingsService.cpp:59-62`
-    sets `maxDelay` equal to `initialDelay`, so `DelayForAttempt`'s doubling loop
-    (`Backend/Source/Streaming/ReconnectPolicy.cpp:9-18`) exits before it can double. Currently
-    moot because of item 3 above, but a separate, real bug in the policy wiring.
-22. `Frontend/Source/Renderer/Views/StudioView.vue` disposes the scenes/audio/output/connection
+    expose across the context-isolation boundary. Not fixed.
+20. **FIXED.** The simulated and real OBS gateways disagreed on what happens when the active scene
+    is removed (`SimulatedObsGateway` auto-promoted another scene to active; `LibObsGateway` cleared
+    the active scene to none). Aligned the simulated gateway to match the real one — removing the
+    active scene now leaves no scene active, in both. Covered by a new test,
+    `CommandDispatcherTests.LeavesNoSceneActiveWhenTheActiveSceneIsRemoved`.
+21. **FIXED** (done incidentally while fixing item 3, since both touch the same reconnect wiring).
+    `ReconnectPolicy`'s backoff never actually grew: `Backend/Source/Streaming/OutputSettingsService.cpp`
+    set `maxDelay` equal to `initialDelay`. Fixed to `initialDelay * 8`, so the doubling loop in
+    `ReconnectPolicy::DelayForAttempt` now actually doubles before hitting the cap.
+22. **FIXED.** `Frontend/Source/Renderer/Views/StudioView.vue` disposed the scenes/audio/output/connection
     stores on unmount but never the accounts/Xbox/updates stores, which also subscribe to events in
-    their own `initialize()`. Not a live leak today (StudioView is never actually remounted), but a
-    real asymmetry that would start leaking duplicate subscriptions the day that changes.
+    their own `initialize()`. Added a `dispose()` to each of the three stores (unsubscribe and clear
+    the subscription) and wired them into `StudioView.vue`'s `onBeforeUnmount`.
 
 ### Low / cosmetic
 
