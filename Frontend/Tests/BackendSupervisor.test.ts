@@ -139,6 +139,26 @@ describe('BackendSupervisor', () => {
     await supervisor.stop()
   })
 
+  test('gives up and reports Failed after repeated crashes with no stable run', async () => {
+    const launcher = new FakeLauncher()
+    const supervisor = new BackendSupervisor(
+      { ...options, maxConsecutiveFailures: 2 },
+      launcher,
+      new FakeClient(launcher),
+      noDelay
+    )
+    supervisor.start()
+    await wait(30)
+    launcher.processes[0]?.exit(1)
+    await wait(30)
+    launcher.processes[1]?.exit(1)
+    await wait(30)
+    expect(supervisor.getStatus().state).toBe('Failed')
+    const processCountAtFailure = launcher.processes.length
+    await wait(60)
+    expect(launcher.processes.length).toBe(processCountAtFailure)
+  })
+
   test('requests a graceful shutdown on stop', async () => {
     const launcher = new FakeLauncher()
     const client = new FakeClient(launcher)

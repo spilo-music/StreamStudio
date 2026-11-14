@@ -85,30 +85,35 @@ open.
    `compressor_filter` default is 10.0. Both corrected; covered by two new tests in
    `AudioFilterTests.cpp`.
 
-10. **A staged update isn't re-checked for tampering right before it's applied.**
-    `Frontend/Source/Main/Updates/ApplyUpdate.ps1` extracts a component zip based only on
-    `Test-Path`; the Ed25519 signature and per-file SHA-512 are only checked once, at download
-    time, into `%LOCALAPPDATA%\StreamStudio-Updates` — a folder writable by anything else running
-    as the same Windows user. Between "update downloaded, waiting for Install" and the user
-    actually clicking it (which can span a restart), nothing stops that staged file from being
-    swapped.
+10. **FIXED.** A staged update wasn't re-checked for tampering right before it was applied.
+    `Frontend/Source/Main/Updates/ApplyUpdate.ps1` extracted a component zip based only on
+    `Test-Path`, trusting the one-time check done at download time into
+    `%LOCALAPPDATA%\StreamStudio-Updates` — a folder writable by anything else running as the same
+    Windows user. Fixed: `plan.json` now also carries each component's `size` and `sha512`
+    (`UpdateService.ts`), and `ApplyUpdate.ps1` re-checks both with `Get-FileHash` immediately
+    before extracting, failing (and rolling back, via the existing catch path) on a mismatch.
+    Covered by an extended assertion in `Updates.test.ts`; the `.ps1` was parse-checked with
+    PowerShell's own parser.
 
-11. **A backend that keeps crashing on every restart never tells the user it's unrecoverable.**
-    `Frontend/Source/Main/BackendSupervisor.ts` — `SupervisorState` has a `'Failed'` state in the
-    contract (`Source/Common/BridgeContract.ts:15`) but the supervisor never publishes it; a
-    crash-looping backend (corrupted install, missing DLL) just restarts forever with backoff
-    capped at 15s, and the UI has no way to show "this isn't going to recover" versus normal
-    startup jitter.
+11. **FIXED.** A backend that kept crashing on every restart never told the user it was
+    unrecoverable. `Frontend/Source/Main/BackendSupervisor.ts` — `SupervisorState` has a `'Failed'`
+    state in the contract but the supervisor never published it. Fixed: a new
+    `consecutiveFailures` counter (reset only once a run stays up for `stableUptimeMs`) now
+    publishes `'Failed'` and stops auto-restarting after `maxConsecutiveFailures` (default 5,
+    configurable) unstable runs in a row. Covered by a new test in `BackendSupervisor.test.ts`.
 
 12. **FIXED.** The volume slider could silently drift from what the backend actually has.
     `Frontend/Source/Renderer/Stores/AudioStore.ts` — `setVolume` was the one channel action that
     updated state optimistically but never rolled back on a failed `Audio.SetVolume` request.
     Fixed to capture and restore the previous value on error, matching every sibling action.
 
-13. **Every "Go Live" to YouTube leaves one more orphaned broadcast on the account** (already a
-    known item in `HANDOFF.md`). `Frontend/Source/Main/Accounts/ProviderClients.ts:453-505` —
-    `YouTubeClient.prepare()` always creates a new `liveBroadcast`, never reuses or cleans up one
-    from an earlier attempt.
+13. **FIXED.** Every "Go Live" to YouTube left one more orphaned broadcast on the account (already
+    a known item in `HANDOFF.md`). `Frontend/Source/Main/Accounts/ProviderClients.ts` —
+    `YouTubeClient.prepare()` always created a new `liveBroadcast`. Fixed: it now lists the
+    account's upcoming broadcasts first and reuses (updates via `PUT`) one that is still
+    `created`/`ready`/`testStarting`/`testing` instead of creating a new one every time; only
+    creates fresh when none is reusable. Covered by three new tests in
+    `Tests/YouTubeBroadcastReuse.test.ts`.
 
 ### Medium
 

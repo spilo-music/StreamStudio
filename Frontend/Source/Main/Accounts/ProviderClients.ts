@@ -450,6 +450,22 @@ export class YouTubeClient {
       : { live: false, detail: '' }
   }
 
+  private async findReusableBroadcast(token: string): Promise<string | null> {
+    const listed = await this.call(
+      token,
+      '/liveBroadcasts?part=status&broadcastStatus=upcoming&mine=true&maxResults=25'
+    )
+    const items = Array.isArray(listed['items'])
+      ? (listed['items'] as Array<Record<string, unknown>>)
+      : []
+    const reusableLifeCycles = ['created', 'ready', 'testStarting', 'testing']
+    const reusable = items.find((item) => {
+      const status = (item['status'] ?? {}) as Record<string, unknown>
+      return reusableLifeCycles.includes(text(status['lifeCycleStatus']))
+    })
+    return reusable === undefined ? null : text(reusable['id']) || null
+  }
+
   public async prepare(token: string, info: StreamInfoInput): Promise<StreamPreparation> {
     const listed = await this.call(token, '/liveStreams?part=snippet,cdn&mine=true&maxResults=25')
     const items = Array.isArray(listed['items'])
@@ -475,23 +491,29 @@ export class YouTubeClient {
     if (streamId === '' || address === '' || key === '') {
       throw new AccountError('YouTube did not return a stream key')
     }
-    const broadcast = await this.call(token, '/liveBroadcasts?part=snippet,status,contentDetails', {
-      method: 'POST',
-      body: JSON.stringify({
-        snippet: {
-          title: info.title.trim() === '' ? 'Live stream' : info.title.trim(),
-          description: info.description,
-          scheduledStartTime: new Date().toISOString()
-        },
-        status: { privacyStatus: info.privacy, selfDeclaredMadeForKids: false },
-        contentDetails: {
-          enableAutoStart: true,
-          enableAutoStop: true,
-          enableDvr: info.latency !== 'ultraLow',
-          latencyPreference: info.latency
-        }
-      })
-    })
+    const snippet = {
+      title: info.title.trim() === '' ? 'Live stream' : info.title.trim(),
+      description: info.description,
+      scheduledStartTime: new Date().toISOString()
+    }
+    const status = { privacyStatus: info.privacy, selfDeclaredMadeForKids: false }
+    const contentDetails = {
+      enableAutoStart: true,
+      enableAutoStop: true,
+      enableDvr: info.latency !== 'ultraLow',
+      latencyPreference: info.latency
+    }
+    const reusableId = await this.findReusableBroadcast(token)
+    const broadcast =
+      reusableId === null
+        ? await this.call(token, '/liveBroadcasts?part=snippet,status,contentDetails', {
+            method: 'POST',
+            body: JSON.stringify({ snippet, status, contentDetails })
+          })
+        : await this.call(token, '/liveBroadcasts?part=snippet,status,contentDetails', {
+            method: 'PUT',
+            body: JSON.stringify({ id: reusableId, snippet, status, contentDetails })
+          })
     const broadcastId = text(broadcast['id'])
     if (broadcastId === '') {
       throw new AccountError('YouTube did not create the broadcast')

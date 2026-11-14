@@ -195,7 +195,9 @@ export class UpdateService {
         version: manifest.version,
         components: needed.map((component) => ({
           file: component.file,
-          replace: component.replace
+          replace: component.replace,
+          size: component.size,
+          sha512: component.sha512
         }))
       })
     )

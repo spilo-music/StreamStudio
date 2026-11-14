@@ -19,7 +19,10 @@ export interface SupervisorOptions {
   healthFailureLimit: number
   shutdownGraceMs: number
   stableUptimeMs: number
+  maxConsecutiveFailures?: number
 }
+
+const DefaultMaxConsecutiveFailures = 5
 
 type StatusListener = (status: SupervisorStatus) => void
 
@@ -30,6 +33,8 @@ export class BackendSupervisor {
   private child: ManagedProcess | null = null
   private loop: Promise<void> | null = null
   private readonly sleepers = new Set<() => void>()
+  private consecutiveFailures = 0
+  private readonly maxConsecutiveFailures: number
 
   private get isActive(): boolean {
     return this.running
@@ -40,7 +45,9 @@ export class BackendSupervisor {
     private readonly launcher: IProcessLauncher,
     private readonly client: IBackendClient,
     private readonly backoff: IBackoffPolicy
-  ) {}
+  ) {
+    this.maxConsecutiveFailures = options.maxConsecutiveFailures ?? DefaultMaxConsecutiveFailures
+  }
 
   public processId(): number | null {
     return this.child?.pid ?? null
@@ -98,6 +105,10 @@ export class BackendSupervisor {
       if (!this.isActive) {
         break
       }
+      if (this.consecutiveFailures >= this.maxConsecutiveFailures) {
+        this.publish({ state: 'Failed', lastExitCode: exitCode })
+        return
+      }
       this.publish({
         state: 'Restarting',
         restartCount: this.status.restartCount + 1,
@@ -137,16 +148,19 @@ export class BackendSupervisor {
     const hasExited = (): boolean => exitCode !== undefined
 
     const healthy = await this.waitUntilHealthy(hasExited)
+    let stable = false
     if (healthy && this.running) {
       const runningSince = Date.now()
       this.publish({ state: 'Running' })
       await this.monitor(child, hasExited)
-      if (Date.now() - runningSince >= this.options.stableUptimeMs) {
+      stable = Date.now() - runningSince >= this.options.stableUptimeMs
+      if (stable) {
         this.backoff.reset()
       }
     } else if (!hasExited()) {
       child.kill()
     }
+    this.consecutiveFailures = stable ? 0 : this.consecutiveFailures + 1
     const code = await exited
     this.child = null
     return code

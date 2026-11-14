@@ -76,6 +76,16 @@ try {
     if (-not (Test-Path -LiteralPath $zip)) {
       throw ('The downloaded file ' + $component.file + ' is missing.')
     }
+    if ($component.sha512) {
+      $actualSize = (Get-Item -LiteralPath $zip).Length
+      if ($component.size -and $actualSize -ne [int64]$component.size) {
+        throw ('The staged file ' + $component.file + ' has the wrong size.')
+      }
+      $actualHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA512).Hash
+      if ($actualHash.ToLowerInvariant() -ne ([string]$component.sha512).ToLowerInvariant()) {
+        throw ('The staged file ' + $component.file + ' failed its integrity check.')
+      }
+    }
     $entry = @{ Targets = (New-Object System.Collections.ArrayList); Backups = (New-Object System.Collections.ArrayList) }
     [void]$applied.Add($entry)
     foreach ($relative in $component.replace) {

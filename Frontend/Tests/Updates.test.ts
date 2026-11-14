@@ -203,9 +203,11 @@ describe('update service', () => {
     expect(prepared?.stageDirectory).toBe(join(stageRoot, '1.1.0'))
     expect(readFileSync(join(stageRoot, '1.1.0', 'app-1.zip'))).toEqual(app)
     const plan = JSON.parse(readFileSync(join(stageRoot, '1.1.0', 'plan.json'), 'utf8')) as {
-      components: { file: string }[]
+      components: { file: string; size: number; sha512: string }[]
     }
     expect(plan.components[0]?.file).toBe('app-1.zip')
+    expect(plan.components[0]?.size).toBe(app.length)
+    expect(plan.components[0]?.sha512).toMatch(/^[0-9a-f]{128}$/)
     expect(existsSync(join(stageRoot, '1.1.0', 'state.json'))).toBe(true)
   })
 
