@@ -273,6 +273,23 @@ TEST(SecureFileStorageTests, MissingFilesAreNotAnError) {
     EXPECT_FALSE(read->has_value());
 }
 
+TEST(SecureFileStorageTests, FallsBackToTheBackupWhenThePrimaryIsMissing) {
+    const auto directory = TemporaryDirectory("missing-primary");
+    SecureFileStorage storage(directory, "test.sscollection");
+    ASSERT_TRUE(storage.Write("first").has_value());
+    ASSERT_TRUE(storage.Write("second").has_value());
+    ASSERT_TRUE(std::filesystem::exists(directory / "test.sscollection.bak"));
+
+    std::filesystem::remove(directory / "test.sscollection");
+    ASSERT_FALSE(std::filesystem::exists(directory / "test.sscollection"));
+
+    const auto read = storage.Read();
+    ASSERT_TRUE(read.has_value());
+    ASSERT_TRUE(read->has_value());
+    EXPECT_EQ(**read, "first");
+    std::filesystem::remove_all(directory);
+}
+
 TEST(SecureFileStorageTests, ForeignFilesAreRejected) {
     const auto directory = TemporaryDirectory("foreign");
     std::filesystem::create_directories(directory);

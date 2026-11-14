@@ -246,10 +246,7 @@ async function goLive(): Promise<void> {
               fluid
             />
           </label>
-          <label
-            v-if="destination.key.trim() === '' && !accounts.isLinked(destination.kind)"
-            class="flex flex-col gap-1"
-          >
+          <label v-if="!accounts.isLinked(destination.kind)" class="flex flex-col gap-1">
             <span class="text-2xs text-content-muted">{{
               t('Stream key (kept in memory only)')
             }}</span>

@@ -159,6 +159,24 @@ TEST_F(SourceServiceTests, UnknownKindIsRejectedAndNothingIsAdded) {
     EXPECT_TRUE(listed->empty());
 }
 
+TEST_F(SourceServiceTests, RejectsAnOverlyLongSourceName) {
+    const std::string tooLong(300, 'a');
+    EXPECT_EQ(sources.Add("Main Scene", tooLong, "color_source_v3").error().code,
+              Protocol::ErrorCode::InvalidPayload);
+    ASSERT_TRUE(sources.Add("Main Scene", "Screen", "color_source_v3").has_value());
+    EXPECT_EQ(sources.Rename("Main Scene", "Screen", tooLong).error().code, Protocol::ErrorCode::InvalidPayload);
+}
+
+TEST_F(SourceServiceTests, RejectsAddingPastTheMaximumSourcesPerScene) {
+    for (int index = 0; index < 500; ++index) {
+        ASSERT_TRUE(sources.Add("Main Scene", "Source " + std::to_string(index), "color_source_v3").has_value());
+    }
+    const auto status = sources.Add("Main Scene", "One Too Many", "color_source_v3");
+    ASSERT_FALSE(status.has_value());
+    EXPECT_EQ(status.error().code, Protocol::ErrorCode::InvalidPayload);
+    EXPECT_EQ(sources.List("Main Scene")->size(), 500u);
+}
+
 TEST_F(SourceServiceTests, NewestSourceIsListedFirst) {
     ASSERT_TRUE(sources.Add("Main Scene", "First", "color_source_v3").has_value());
     ASSERT_TRUE(sources.Add("Main Scene", "Second", "image_source").has_value());

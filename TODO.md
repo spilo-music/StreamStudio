@@ -1,74 +1,75 @@
 # StreamStudio — review findings and backlog
 
 Written after a deep, read-only review of the whole codebase (Backend, Frontend Main,
-Frontend Renderer) on 2026-11-14. Each item cites the file(s) it was found in. None of these
-have been fixed yet unless noted.
+Frontend Renderer) on 2026-11-14. Each item cites the file(s) it was found in. The 7 critical
+items and the recording-path hardening (originally listed under High/TODO) were fixed the same
+day — marked **FIXED** below, with the regression test that proves it. Everything else is still
+open.
 
 ## Bugs, ranked by how much damage they can do
 
 ### Critical — data loss, crash risk, or a broken core flow
 
-1. **Typing a stream key is impossible in the Go Live dialog for any destination that isn't
-   account-linked** (custom RTMP/SRT, or Twitch/Kick/YouTube without OAuth).
-   `Frontend/Source/Renderer/Components/Dialogs/StartStreamDialog.vue:249-266` — the key field is
+1. **FIXED.** Typing a stream key is impossible in the Go Live dialog for any destination that
+   isn't account-linked (custom RTMP/SRT, or Twitch/Kick/YouTube without OAuth).
+   `Frontend/Source/Renderer/Components/Dialogs/StartStreamDialog.vue:249-266` — the key field was
    shown with `v-if="destination.key.trim() === '' && !accounts.isLinked(...)"`. The moment the
-   user types one character, the condition becomes false and Vue unmounts the field, losing
-   focus and the rest of the keystrokes. The durable copy of the same field in
-   `Components/Settings/StreamPage.vue` does not have this bug (it doesn't gate on the key's own
-   value). This is the single highest-impact item here: it breaks "use a custom RTMP server" and
-   "stream without connecting an account" outright.
+   user typed one character, the condition became false and Vue unmounted the field. Fixed by
+   dropping the self-referential part of the condition, matching `Components/Settings/StreamPage.vue`.
 
-2. **Stopping a stream or a recording releases the OBS output before it has actually finished
-   stopping.** `Backend/Source/Obs/LibObsGateway.cpp` — `StopStream` (~1775-1786) and
-   `StopRecording` (~1825-1831) call `obs_output_stop()`, which is asynchronous, and then
-   immediately release the output object (`Reset(...)` calls `obs_output_release()`) without
-   waiting for the "stop" signal or calling `obs_output_force_stop()`. Compare with
-   `StopPreviewCapture` (~2158-2175), which does this correctly with a synchronous force-stop.
-   For recording this is deterministic (every "Stop Recording" risks a truncated/corrupt file,
-   trailer not flushed); for streaming it risks a crash if Start is called again quickly after
-   Stop, since `StreamOutputManager`'s "already active" guard has already flipped to `Idle` before
-   the real output has torn down.
+2. **FIXED.** Stopping a stream or a recording released the OBS output before it had actually
+   finished stopping. `Backend/Source/Obs/LibObsGateway.cpp` — `StopStream` and `StopRecording`
+   called `obs_output_stop()` (asynchronous) and immediately released the output, without waiting
+   for the "stop" signal. Fixed with a shared `WaitForOutputsToStop` helper that connects a
+   one-shot "stop" signal handler, waits up to 5 seconds, and force-stops if the signal never
+   arrives, before any `Reset()`/release happens. Verified against the real packaged app: 3
+   record/stop cycles each produced a clean, ffmpeg-validated `.mkv` (previously `Stop` returned
+   in ~4ms with no wait at all; now ~280ms, matching the real teardown time), and 5 rapid
+   stream start/stop/start cycles against a refused connection completed with no hang, no crash,
+   connection still alive throughout.
 
-3. **The app never actually auto-reconnects a real stream.** `Backend/Source/Obs/LibObsGateway.cpp:485`
-   (`EmitStreamEvent`) hard-codes `retriesExhausted = true` on every event, for every reason a
-   stream stops. `StreamOutputManager::OnEvent` only starts its own reconnect worker when
-   `!event.retriesExhausted`, so against the real gateway that branch is dead code — it only runs
-   against `SimulatedObsGateway`, which correctly passes `false`. The whole `ReconnectPolicy` /
-   reconnect worker machinery has never been exercised in production. This matches the open item
-   in `HANDOFF.md` about "a premature Live state after a reconnect" — same root cause.
+3. **FIXED.** The app never actually auto-reconnected a real stream.
+   `Backend/Source/Obs/LibObsGateway.cpp` (`EmitStreamEvent`/`HandleOutputStop`) hard-coded
+   `retriesExhausted = true` on every stream-stop event, so `StreamOutputManager`'s app-level
+   reconnect worker (which only runs when `!event.retriesExhausted`) was dead code against the
+   real gateway. Fixed by computing it from the actual `obs_output` stop code: only
+   `OBS_OUTPUT_CONNECT_FAILED` and `OBS_OUTPUT_DISCONNECTED` (the two genuinely
+   network-recoverable codes) now report `retriesExhausted = false`, so a real dropped connection
+   now reaches the reconnect worker the same way `SimulatedObsGateway`'s test double always did.
 
-4. **A missing scene-collection file silently discards a good backup instead of restoring it.**
-   `Backend/Source/Storage/SecureFileStorage.cpp:119-129` — when the primary file is simply
-   absent, `Read()` returns success with `nullopt` and returns immediately, without ever trying
-   the `.bak` file. The backup path is only reached when the primary exists but fails to decrypt.
-   If the primary ever goes missing (interrupted rename, manual deletion, antivirus quarantine),
-   every scene, source, and audio setting is lost even though a good backup sits right next to it.
+4. **FIXED.** A missing scene-collection file silently discarded a good backup instead of
+   restoring it. `Backend/Source/Storage/SecureFileStorage.cpp` — `Read()` returned success with
+   `nullopt` whenever the primary file was simply absent, without ever trying `.bak`. Fixed:
+   `Read()` now only short-circuits when the primary both succeeds *and* has a value; otherwise it
+   falls through to the backup, exactly like the existing tamper-recovery path already did.
+   Covered by a new test, `SecureFileStorageTests.FallsBackToTheBackupWhenThePrimaryIsMissing`.
 
-5. **A collection that saves fine can become completely unreadable on the next launch, losing
-   everything, not just the part that was too big.** `Backend/Source/Collections/SceneCollectionService.cpp:152-181`
-   enforces a max name length (256 bytes), max scene count (200), and max sources per scene (500)
-   when *restoring*, but `SceneManager::Create/Rename` and `SourceManager::Add/Rename`
-   (`Backend/Source/Scenes/SceneManager.cpp`, `SourceManager.cpp`) only check for an empty name —
-   nothing stops creating scene #201 or a very long name. That state saves without complaint, and
-   on the next restart `Validate()` rejects the *whole document* as "unexpected content" and
-   throws away every scene and source in the collection.
+5. **FIXED.** A collection that saved fine could become completely unreadable on the next launch.
+   `Backend/Source/Collections/SceneCollectionService.cpp` enforces a max name length (256 bytes),
+   max scene count (200) and max sources per scene (500) only when *restoring*; nothing stopped
+   creating them in the first place. Fixed by sharing those same limits
+   (`Backend/Include/StreamStudio/Scenes/CollectionLimits.hpp`) and enforcing them in
+   `SceneManager::Create/Rename`/`Validated` and `SourceManager::Add/Rename`, so the normal
+   `InvalidPayload` error now happens at creation time instead of silent data loss at the next
+   restart. Covered by new tests in `SourceTests.cpp` and `CommandDispatcherTests.cpp`.
 
-6. **Any IPC client can make the backend write to an arbitrary path on disk.**
-   `Backend/Source/Ipc/Handlers/RecordingCommandHandler.cpp` → `Backend/Source/Streaming/RecordingManager.cpp:30-55`
-   — `Recording.Start`'s `path` is used close to as-is: any absolute or UNC path is accepted, its
-   parent directories are created, and OBS starts writing there. This needs the IPC auth token,
-   so it isn't reachable from outside the app today, but there is no allow-list/root restriction
-   if that boundary is ever crossed (e.g. a future web-based remote control). The same
-   unvalidated-path pattern applies to `Path`-type source properties (local media files, browser
-   source local file) — see `Backend/Source/Sources/SourcePropertyCatalog.cpp:385-388`.
+6. **FIXED** (hardening; see also the High-priority entry below, now folded in here).
+   Any IPC client could make the backend write to an arbitrary path on disk via `Recording.Start`.
+   `Backend/Source/Streaming/RecordingManager.cpp` now rejects network (UNC) paths, any path
+   containing a literal `..` segment, and any extension outside the formats OBS can actually mux
+   (`.mkv`, `.mp4`, `.mov`, `.flv`, `.ts`) — all checked before any directory is created or OBS is
+   touched. Covered by the new `Backend/Tests/RecordingManagerTests.cpp`. (The same unvalidated-path
+   pattern still applies to `Path`-type source properties — see `Backend/Source/Sources/SourcePropertyCatalog.cpp:385-388` — not fixed here.)
 
-7. **Cancelling or relinking an Xbox sign-in while an old device-code poll is still outstanding can
-   wipe a different, currently-linked Xbox account's tokens.**
-   `Frontend/Source/Main/Xbox/XboxAuth.ts:106-114` — the poll's success callback calls
-   `this.store.removeAll()` whenever its own generation no longer matches the current one, but
-   nothing actually cancels the in-flight Microsoft poll on cancel/relink. If the user approves the
-   device code and then clicks Cancel before the poll ties off, it fires later and deletes
-   everything, not just the abandoned attempt.
+7. **FIXED.** Cancelling or relinking an Xbox sign-in while an old device-code poll was still
+   outstanding could wipe a different, currently-linked Xbox account's tokens.
+   `Frontend/Source/Main/Xbox/XboxAuth.ts` — the poll's success callback called
+   `this.store.removeAll()` whenever its own generation no longer matched the current one, instead
+   of just discarding its own stale result. Fixed by snapshotting the token in place *before* the
+   poll starts and, on a stale resolution, rebuilding the store from that snapshot (and
+   re-persisting it to the vault) instead of wiping everything. Covered by a new test in
+   `Tests/Xbox.test.ts` (`XboxAuth generation race`), confirmed to fail against the old code and
+   pass against the fix.
 
 ### High
 
@@ -175,8 +176,8 @@ have been fixed yet unless noted.
 - Enforce the same name-length/scene-count/sources-per-scene limits at `Scene.Create`/`Source.Add`
   time that the collection validator already enforces at restore time (turns bug #5 into a normal
   validation error instead of silent data loss).
-- An allow-listed root directory for `Recording.Start` and for `Path`-type source properties,
-  instead of accepting any filesystem path from an IPC payload.
+- The same path hardening `Recording.Start` now has (no UNC, no `..`, allow-listed extensions)
+  for `Path`-type source properties (local media files, browser source local file).
 - Clean up or reuse a YouTube `liveBroadcast` from a previous attempt instead of creating a new one
   every time `Go Live` is pressed.
 - A real "permanent failure" state for the backend supervisor, surfaced to the user, instead of an

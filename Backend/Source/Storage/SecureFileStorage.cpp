@@ -118,14 +118,17 @@ std::filesystem::path SecureFileStorage::Temporary() const {
 
 Result<std::optional<std::string>> SecureFileStorage::Read() {
     auto primary = ReadEncrypted(Primary());
-    if (primary) {
+    if (primary && primary->has_value()) {
         return primary;
     }
     auto backup = ReadEncrypted(Backup());
     if (backup && backup->has_value()) {
         return backup;
     }
-    return std::unexpected(primary.error());
+    if (!primary) {
+        return std::unexpected(primary.error());
+    }
+    return primary;
 }
 
 Status SecureFileStorage::Write(const std::string& contents) {
@@ -154,6 +157,7 @@ Status SecureFileStorage::Write(const std::string& contents) {
         std::filesystem::copy_file(Primary(), Backup(), std::filesystem::copy_options::overwrite_existing, error);
     }
     if (!MoveFileExW(Temporary().c_str(), Primary().c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        std::filesystem::remove(Temporary(), error);
         return Fail(Protocol::ErrorCode::Internal, "the scene collection could not be saved");
     }
     return {};

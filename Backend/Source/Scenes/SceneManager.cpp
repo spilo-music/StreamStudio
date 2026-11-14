@@ -1,5 +1,7 @@
 #include "StreamStudio/Scenes/SceneManager.hpp"
 
+#include "StreamStudio/Scenes/CollectionLimits.hpp"
+
 namespace StreamStudio {
 
 SceneManager::SceneManager(IObsGateway& gateway, IEventSink& events, SceneAudioProfiles* profiles)
@@ -8,6 +10,9 @@ SceneManager::SceneManager(IObsGateway& gateway, IEventSink& events, SceneAudioP
 Status SceneManager::Validated(const std::string& name) const {
     if (name.empty()) {
         return Fail(Protocol::ErrorCode::InvalidPayload, "scene name must not be empty");
+    }
+    if (name.size() > MaximumNameBytes) {
+        return Fail(Protocol::ErrorCode::InvalidPayload, "scene name is too long");
     }
     return {};
 }
@@ -23,6 +28,9 @@ Status SceneManager::PublishAfter(Status status) {
 Status SceneManager::Create(const std::string& name) {
     if (auto status = Validated(name); !status) {
         return status;
+    }
+    if (gateway_.ListScenes().size() >= MaximumScenes) {
+        return Fail(Protocol::ErrorCode::InvalidPayload, "too many scenes already exist");
     }
     auto status = gateway_.CreateScene(name);
     if (status && profiles_ != nullptr) {

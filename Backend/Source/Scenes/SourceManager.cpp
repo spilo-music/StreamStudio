@@ -2,6 +2,8 @@
 
 #include <cmath>
 
+#include "StreamStudio/Scenes/CollectionLimits.hpp"
+
 namespace StreamStudio {
 
 SourceManager::SourceManager(IObsGateway& gateway, const ISourcePropertyService& properties)
@@ -11,6 +13,16 @@ Status SourceManager::Add(const std::string& sceneName, const std::string& sourc
                           const std::string& kind) {
     if (sceneName.empty() || sourceName.empty() || kind.empty()) {
         return Fail(Protocol::ErrorCode::InvalidPayload, "scene, source and kind must not be empty");
+    }
+    if (sourceName.size() > MaximumNameBytes) {
+        return Fail(Protocol::ErrorCode::InvalidPayload, "source name is too long");
+    }
+    const auto existing = gateway_.ListSources(sceneName);
+    if (!existing) {
+        return std::unexpected(existing.error());
+    }
+    if (existing->size() >= MaximumSourcesPerScene) {
+        return Fail(Protocol::ErrorCode::InvalidPayload, "too many sources already exist in this scene");
     }
     const auto defaults = properties_.DefaultsFor(kind);
     if (!defaults) {
@@ -37,6 +49,9 @@ Status SourceManager::Rename(const std::string& sceneName, const std::string& so
                              const std::string& newName) {
     if (sceneName.empty() || sourceName.empty() || newName.empty()) {
         return Fail(Protocol::ErrorCode::InvalidPayload, "scene, source and new name must not be empty");
+    }
+    if (newName.size() > MaximumNameBytes) {
+        return Fail(Protocol::ErrorCode::InvalidPayload, "source name is too long");
     }
     return gateway_.RenameSource(sceneName, sourceName, newName);
 }

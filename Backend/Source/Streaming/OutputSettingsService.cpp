@@ -59,7 +59,7 @@ Status OutputSettingsService::ConfigureOutput(const Protocol::OutputConfigureReq
     ReconnectSettings reconnect;
     reconnect.maxAttempts = static_cast<int>(request.reconnectMaxAttempts);
     reconnect.initialDelay = std::chrono::seconds(request.reconnectDelaySeconds);
-    reconnect.maxDelay = std::chrono::seconds(request.reconnectDelaySeconds);
+    reconnect.maxDelay = reconnect.initialDelay * 8;
     stream_.SetReconnect(request.reconnectEnabled, reconnect);
     return {};
 }

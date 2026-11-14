@@ -1,8 +1,21 @@
 import { Msal, TokenStore } from 'xal-node'
 import UserTokenModule from 'xal-node/dist/lib/tokens/usertoken.js'
 import type { IUserToken } from 'xal-node/dist/lib/tokens/usertoken.js'
+import type { IDeviceCodeAuth, IDeviceCodeVerify } from 'xal-node/dist/msal.js'
+import type MsalToken from 'xal-node/dist/lib/tokens/msaltoken.js'
+import type StreamingToken from 'xal-node/dist/lib/tokens/streamingtoken.js'
+import type XstsToken from 'xal-node/dist/lib/tokens/xststoken.js'
 import type { XboxPendingLink } from '@Common/XboxContract'
 import type { StreamHost, WebToken } from './XboxApi'
+
+export interface XboxMsal {
+  doDeviceCodeAuth(): Promise<IDeviceCodeAuth>
+  doPollForDeviceCodeAuth(deviceCode: string, timeout?: number): Promise<IDeviceCodeVerify>
+  getWebToken(): Promise<XstsToken>
+  getGssvToken(): Promise<XstsToken>
+  getStreamToken(userToken: string, offering: string): Promise<StreamingToken>
+  getMsalToken(): Promise<MsalToken>
+}
 
 type UserTokenConstructor = new (data: IUserToken) => never
 
@@ -71,17 +84,18 @@ const HostPrefix = /^https:\/\//
 
 export class XboxAuth implements XboxTokenSource {
   private store: MemoryTokenStore
-  private msal: Msal
+  private msal: XboxMsal
   private linkGeneration = 0
   private home: { host: string; gsToken: string; validUntil: number } | null = null
 
   public constructor(
     private readonly vault: XboxTokenVault,
     initial: IUserToken | undefined,
-    private readonly now: () => number = Date.now
+    private readonly now: () => number = Date.now,
+    private readonly createMsal: (store: TokenStore) => XboxMsal = (store) => new Msal(store)
   ) {
     this.store = this.createStore(initial)
-    this.msal = new Msal(this.store)
+    this.msal = this.createMsal(this.store)
   }
 
   private createStore(initial: IUserToken | undefined): MemoryTokenStore {
@@ -97,6 +111,7 @@ export class XboxAuth implements XboxTokenSource {
   public async startLink(): Promise<LinkHandle> {
     this.linkGeneration += 1
     const generation = this.linkGeneration
+    const previousToken = this.store.getUserToken()?.data
     const code = await this.msal.doDeviceCodeAuth()
     const pending: XboxPendingLink = {
       userCode: code.user_code,
@@ -107,7 +122,9 @@ export class XboxAuth implements XboxTokenSource {
       .doPollForDeviceCodeAuth(code.device_code, code.expires_in * 1000)
       .then(() => {
         if (generation !== this.linkGeneration) {
-          this.store.removeAll()
+          this.store = this.createStore(previousToken)
+          this.msal = this.createMsal(this.store)
+          void this.vault.save(previousToken).catch(() => undefined)
           return
         }
         this.home = null

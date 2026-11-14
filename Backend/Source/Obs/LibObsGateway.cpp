@@ -9,6 +9,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -473,7 +474,8 @@ struct LibObsGateway::Implementation {
 
 namespace {
 
-void EmitStreamEvent(void* context, StreamEventKind kind, bool requested, const std::string& reason) {
+void EmitStreamEvent(void* context, StreamEventKind kind, bool requested, bool retriesExhausted,
+                     const std::string& reason) {
     auto* destination = static_cast<DestinationContext*>(context);
     auto* implementation = static_cast<LibObsGateway::Implementation*>(destination->implementation);
     StreamEventHandler handler;
@@ -482,12 +484,12 @@ void EmitStreamEvent(void* context, StreamEventKind kind, bool requested, const 
         handler = implementation->eventHandler;
     }
     if (handler) {
-        handler(StreamDestinationEvent{destination->id, kind, requested, true, reason});
+        handler(StreamDestinationEvent{destination->id, kind, requested, retriesExhausted, reason});
     }
 }
 
 void HandleOutputStart(void* context, calldata_t*) {
-    EmitStreamEvent(context, StreamEventKind::Started, false, "");
+    EmitStreamEvent(context, StreamEventKind::Started, false, true, "");
 }
 
 void HandleOutputStop(void* context, calldata_t* parameters) {
@@ -495,15 +497,17 @@ void HandleOutputStop(void* context, calldata_t* parameters) {
     auto* implementation = static_cast<LibObsGateway::Implementation*>(destination->implementation);
     const long long code = calldata_int(parameters, "code");
     const bool requested = implementation->stopRequested.load() || code == OBS_OUTPUT_SUCCESS;
-    EmitStreamEvent(context, StreamEventKind::Stopped, requested, "output stopped with code " + std::to_string(code));
+    const bool retriable = code == OBS_OUTPUT_CONNECT_FAILED || code == OBS_OUTPUT_DISCONNECTED;
+    EmitStreamEvent(context, StreamEventKind::Stopped, requested, !retriable,
+                   "output stopped with code " + std::to_string(code));
 }
 
 void HandleOutputReconnect(void* context, calldata_t*) {
-    EmitStreamEvent(context, StreamEventKind::Reconnecting, false, "");
+    EmitStreamEvent(context, StreamEventKind::Reconnecting, false, true, "");
 }
 
 void HandleOutputReconnectSuccess(void* context, calldata_t*) {
-    EmitStreamEvent(context, StreamEventKind::Reconnected, false, "");
+    EmitStreamEvent(context, StreamEventKind::Reconnected, false, true, "");
 }
 
 }
@@ -1772,6 +1776,43 @@ Status LibObsGateway::StartStream(const StreamTarget& target) {
     return last;
 }
 
+namespace {
+
+constexpr std::chrono::seconds OutputStopTimeout{5};
+
+void WaitForOutputsToStop(const std::vector<obs_output_t*>& outputs) {
+    struct Waiter {
+        obs_output_t* output;
+        signal_handler_t* signals;
+        std::promise<void> stopped;
+    };
+    auto onStop = [](void* data, calldata_t*) {
+        static_cast<Waiter*>(data)->stopped.set_value();
+    };
+    std::vector<std::unique_ptr<Waiter>> waiters;
+    waiters.reserve(outputs.size());
+    for (obs_output_t* output : outputs) {
+        if (output == nullptr) {
+            continue;
+        }
+        auto waiter = std::make_unique<Waiter>();
+        waiter->output = output;
+        waiter->signals = obs_output_get_signal_handler(output);
+        signal_handler_connect(waiter->signals, "stop", onStop, waiter.get());
+        obs_output_stop(output);
+        waiters.push_back(std::move(waiter));
+    }
+    for (auto& waiter : waiters) {
+        const auto status = waiter->stopped.get_future().wait_for(OutputStopTimeout);
+        signal_handler_disconnect(waiter->signals, "stop", onStop, waiter.get());
+        if (status != std::future_status::ready) {
+            obs_output_force_stop(waiter->output);
+        }
+    }
+}
+
+}
+
 Status LibObsGateway::StopStream() {
     std::lock_guard lock(implementation_->mutex);
     OutputPipeline& pipeline = implementation_->stream;
@@ -1779,9 +1820,12 @@ Status LibObsGateway::StopStream() {
         return {};
     }
     implementation_->stopRequested = true;
+    std::vector<obs_output_t*> outputs;
+    outputs.reserve(pipeline.destinations.size());
     for (auto& destination : pipeline.destinations) {
-        obs_output_stop(destination.output.get());
+        outputs.push_back(destination.output.get());
     }
+    WaitForOutputsToStop(outputs);
     return {};
 }
 
@@ -1825,7 +1869,7 @@ Status LibObsGateway::StartRecording(const std::filesystem::path& path) {
 Status LibObsGateway::StopRecording() {
     std::lock_guard lock(implementation_->mutex);
     if (implementation_->recording.output) {
-        obs_output_stop(implementation_->recording.output.get());
+        WaitForOutputsToStop({implementation_->recording.output.get()});
         implementation_->Reset(implementation_->recording);
     }
     return {};

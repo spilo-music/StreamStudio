@@ -171,6 +171,24 @@ TEST_F(CommandDispatcherTests, RejectsAnIncompleteOrDuplicatedOrUnknownOrder) {
     EXPECT_EQ(Send("Scene.SetOrder", {{"names", {"Gameplay", "Ghost"}}})["error"]["code"], "NotFound");
 }
 
+TEST_F(CommandDispatcherTests, RejectsAnOverlyLongSceneName) {
+    const std::string tooLong(300, 'a');
+    EXPECT_EQ(Send("Scene.Create", {{"name", tooLong}})["error"]["code"], "InvalidPayload");
+    Send("Scene.Create", {{"name", "Gameplay"}});
+    EXPECT_EQ(Send("Scene.Rename", {{"name", "Gameplay"}, {"newName", tooLong}})["error"]["code"],
+              "InvalidPayload");
+}
+
+TEST_F(CommandDispatcherTests, RejectsCreatingPastTheMaximumSceneCount) {
+    for (int index = 0; index < 199; ++index) {
+        ASSERT_TRUE(Send("Scene.Create", {{"name", "Scene " + std::to_string(index)}})["ok"].get<bool>());
+    }
+    const auto response = Send("Scene.Create", {{"name", "One Too Many"}});
+    EXPECT_FALSE(response["ok"].get<bool>());
+    EXPECT_EQ(response["error"]["code"], "InvalidPayload");
+    EXPECT_EQ(Send("Scene.List")["payload"]["scenes"].size(), 200u);
+}
+
 TEST_F(CommandDispatcherTests, RejectsInvalidPayload) {
     const auto response = Send("Scene.Create", {{"wrong", 1}});
     EXPECT_EQ(response["error"]["code"], "InvalidPayload");

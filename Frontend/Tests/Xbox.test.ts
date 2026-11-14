@@ -596,3 +596,78 @@ describe('video enhancement settings', () => {
     expect(fitRect(0, 0, 640, 360)).toEqual({ x: 0, y: 0, width: 640, height: 360 })
   })
 })
+
+describe('XboxAuth generation race', () => {
+  test('a stale sign-in does not wipe a different, already-linked account', async () => {
+    const { XboxAuth } = await import('../Source/Main/Xbox/XboxAuth')
+    const { default: UserTokenCtor } = await import('xal-node/dist/lib/tokens/usertoken.js')
+    type UserTokenData = ConstructorParameters<typeof UserTokenCtor>[0]
+    const validToken: UserTokenData = {
+      token_type: 'bearer',
+      expires_in: 3600,
+      scope: 's',
+      access_token: 'VALID',
+      refresh_token: 'VALIDR'
+    }
+    const staleToken: UserTokenData = {
+      token_type: 'bearer',
+      expires_in: 3600,
+      scope: 's',
+      access_token: 'STALE',
+      refresh_token: 'STALER'
+    }
+    let saved: UserTokenData | undefined
+    const vault = {
+      load: () => Promise.resolve(undefined),
+      save: (token: UserTokenData | undefined) => {
+        saved = token
+        return Promise.resolve()
+      }
+    }
+    let resolvePoll: (() => void) | undefined
+    const pending = new Promise<void>((resolve) => {
+      resolvePoll = resolve
+    })
+    function createMsal(store: { setUserToken: (token: unknown) => void; save: () => void }) {
+      return {
+        doDeviceCodeAuth: () =>
+          Promise.resolve({
+            user_code: 'ABC',
+            device_code: 'DEV',
+            verification_uri: 'https://example.com',
+            expires_in: 600,
+            interval: 5,
+            message: ''
+          }),
+        doPollForDeviceCodeAuth: () =>
+          pending.then(() => {
+            store.setUserToken(new UserTokenCtor(staleToken))
+            store.save()
+            return {
+              access_token: 'STALE',
+              expires_in: 3600,
+              ext_expires_in: 3600,
+              id_token: '',
+              refresh_token: 'STALER',
+              scope: 's',
+              token_type: 'bearer'
+            }
+          }),
+        getWebToken: () => Promise.reject(new Error('unused')),
+        getGssvToken: () => Promise.reject(new Error('unused')),
+        getStreamToken: () => Promise.reject(new Error('unused')),
+        getMsalToken: () => Promise.reject(new Error('unused'))
+      }
+    }
+    const auth = new XboxAuth(vault, validToken, Date.now, createMsal as never)
+    expect(auth.isLinked()).toBe(true)
+
+    const handle = await auth.startLink()
+    auth.cancelLink()
+    resolvePoll?.()
+    await handle.completed
+
+    expect(auth.isLinked()).toBe(true)
+    expect(saved?.access_token).toBe('VALID')
+  })
+})

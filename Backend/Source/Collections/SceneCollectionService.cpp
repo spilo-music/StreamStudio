@@ -5,6 +5,7 @@
 #include <set>
 
 #include "StreamStudio/Audio/AudioFilterCatalog.hpp"
+#include "StreamStudio/Scenes/CollectionLimits.hpp"
 
 namespace StreamStudio {
 
@@ -12,9 +13,6 @@ namespace {
 
 constexpr int FormatVersion = 1;
 constexpr int AudioSchema = 2;
-constexpr std::size_t MaximumScenes = 200;
-constexpr std::size_t MaximumSourcesPerScene = 500;
-constexpr std::size_t MaximumNameBytes = 256;
 
 constexpr std::array<std::string_view, 19> MutatingCommands = {
     "Scene.Create",       "Scene.Remove",        "Scene.Activate",   "Scene.Rename",     "Scene.SetOrder",
