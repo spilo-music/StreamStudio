@@ -76,19 +76,17 @@ function handleChange(value: number | number[]): void {
       >{{ statusLabel }}</span
     >
     <div class="mixer-strip-divider" />
-    <div class="flex min-h-0 flex-1 items-stretch gap-1 py-1.5">
-      <div class="mixer-rail relative w-3 shrink-0">
-        <AudioLevelMeter vertical :peak-db="peakDb" :rms-db="rmsDb" />
-        <Slider
-          class="mixer-fader"
-          orientation="vertical"
-          :model-value="percent"
-          :min="0"
-          :max="100"
-          :aria-label="t('{name} volume', { name: props.channel.name })"
-          @update:model-value="handleChange"
-        />
-      </div>
+    <div class="flex min-h-0 flex-1 items-stretch gap-1.5 py-1.5">
+      <Slider
+        class="mixer-fader"
+        orientation="vertical"
+        :model-value="percent"
+        :min="0"
+        :max="100"
+        :aria-label="t('{name} volume', { name: props.channel.name })"
+        @update:model-value="handleChange"
+      />
+      <AudioLevelMeter vertical class="w-2.5" :peak-db="peakDb" :rms-db="rmsDb" />
       <div class="relative w-5 shrink-0 text-[7px] leading-none text-content-muted">
         <span
           v-for="tick in ScaleTicks"

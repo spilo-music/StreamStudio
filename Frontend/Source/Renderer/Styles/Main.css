@@ -184,39 +184,14 @@
   background: rgb(255 255 255 / 0.06);
 }
 
-.mixer-rail {
-  min-height: 0;
-}
-
-.mixer-rail > * {
-  position: absolute;
-  inset: 0;
-}
-
 .mixer-fader.p-slider-vertical {
-  width: 100%;
+  width: 0.625rem;
   min-height: 0;
   height: 100%;
-  background: transparent;
 }
 
 .mixer-fader.p-slider-vertical .p-slider-range {
-  background: transparent;
-}
-
-.mixer-fader.p-slider-vertical .p-slider-handle {
-  left: 0 !important;
-  width: 100% !important;
-  height: 3px !important;
-  margin: 0 !important;
-  border-radius: 1px !important;
-  transform: translateY(50%);
-  background: #ffffff !important;
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.65) !important;
-}
-
-.mixer-fader.p-slider-vertical .p-slider-handle::before {
-  display: none;
+  border-radius: 999px;
 }
 
 .mixer-select.p-select {
