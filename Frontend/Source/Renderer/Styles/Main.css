@@ -171,10 +171,6 @@
   opacity: 0.55;
 }
 
-.mixer-strip.is-tuned {
-  box-shadow: 0 0 0 1px rgb(83 252 24 / 0.35);
-}
-
 .mixer-strip-divider {
   height: 1px;
   width: 100%;

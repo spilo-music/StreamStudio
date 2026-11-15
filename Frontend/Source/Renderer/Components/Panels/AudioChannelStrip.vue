@@ -60,7 +60,7 @@ function handleChange(value: number | number[]): void {
 <template>
   <div
     class="mixer-strip flex h-full w-24 shrink-0 flex-col items-center gap-1 rounded-lg bg-surface-raised px-2 pb-2 pt-1.5"
-    :class="[props.channel.muted ? 'is-muted' : '', props.tuned ? 'is-tuned' : '']"
+    :class="props.channel.muted ? 'is-muted' : ''"
   >
     <div class="flex w-full items-baseline justify-between gap-1">
       <span class="truncate text-[11px] font-semibold" :title="props.channel.name">{{
