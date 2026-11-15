@@ -155,7 +155,7 @@
 }
 
 .mixer-strip {
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+  box-shadow: none;
   transition:
     transform 0.15s ease,
     box-shadow 0.15s ease,
@@ -172,9 +172,7 @@
 }
 
 .mixer-strip.is-tuned {
-  box-shadow:
-    0 1px 2px rgb(0 0 0 / 0.3),
-    0 0 0 1px rgb(83 252 24 / 0.35);
+  box-shadow: 0 0 0 1px rgb(83 252 24 / 0.35);
 }
 
 .mixer-strip-divider {
