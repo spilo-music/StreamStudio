@@ -194,6 +194,18 @@
   border-radius: 999px;
 }
 
+.mixer-fader.p-slider-vertical .p-slider-handle {
+  width: 1.125rem !important;
+  height: 0.625rem !important;
+  border-radius: 3px !important;
+}
+
+.mixer-fader.p-slider-vertical .p-slider-handle::before {
+  width: 1.125rem !important;
+  height: 0.625rem !important;
+  border-radius: 3px !important;
+}
+
 .mixer-select.p-select {
   min-height: 0;
   font-size: 12px;
