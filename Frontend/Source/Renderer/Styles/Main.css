@@ -150,28 +150,6 @@
   overflow-y: hidden;
 }
 
-@media (min-aspect-ratio: 16/10) {
-  .studio-grid {
-    grid-template-columns: minmax(0, 1fr) clamp(19rem, 24vw, 27rem);
-    grid-template-rows: minmax(7rem, 1fr) minmax(7rem, 1fr) fit-content(21rem);
-    grid-template-areas:
-      'preview scenes'
-      'preview sources'
-      'preview mixer';
-  }
-
-  .mixer-strips {
-    flex-direction: column;
-    align-items: stretch;
-    overflow-x: hidden;
-    overflow-y: auto;
-  }
-
-  .mixer-strips > * {
-    flex: none;
-  }
-}
-
 .mixer-select.p-select {
   min-height: 0;
   font-size: 12px;

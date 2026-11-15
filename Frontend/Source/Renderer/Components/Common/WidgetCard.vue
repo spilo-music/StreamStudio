@@ -13,7 +13,7 @@ defineProps<{ title: string; icon?: Component }>()
       <h2 class="flex-1 truncate text-[13px] font-semibold">{{ title }}</h2>
       <slot name="actions" />
     </header>
-    <div class="flex min-h-0 flex-1 flex-col overflow-y-auto"><slot /></div>
+    <div class="flex min-h-0 flex-1 flex-col overflow-hidden"><slot /></div>
     <footer v-if="$slots.footer" class="flex h-10 shrink-0 items-center gap-0.5 px-2">
       <slot name="footer" />
     </footer>
