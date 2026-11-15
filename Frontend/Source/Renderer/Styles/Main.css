@@ -155,18 +155,15 @@
 }
 
 .mixer-strip {
-  border: 1px solid rgb(255 255 255 / 0.05);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
   transition:
     transform 0.15s ease,
     box-shadow 0.15s ease,
-    border-color 0.15s ease,
     opacity 0.15s ease;
 }
 
 .mixer-strip:hover {
   transform: translateY(-1px);
-  border-color: rgb(255 255 255 / 0.12);
   box-shadow: 0 6px 14px rgb(0 0 0 / 0.35);
 }
 
@@ -175,7 +172,9 @@
 }
 
 .mixer-strip.is-tuned {
-  border-color: rgb(83 252 24 / 0.35);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.3),
+    0 0 0 1px rgb(83 252 24 / 0.35);
 }
 
 .mixer-strip-divider {
@@ -195,15 +194,15 @@
 }
 
 .mixer-fader.p-slider-vertical .p-slider-handle {
-  width: 1.125rem !important;
-  height: 0.625rem !important;
-  border-radius: 3px !important;
+  width: 0.875rem !important;
+  height: 0.5rem !important;
+  border-radius: 2px !important;
 }
 
 .mixer-fader.p-slider-vertical .p-slider-handle::before {
-  width: 1.125rem !important;
-  height: 0.625rem !important;
-  border-radius: 3px !important;
+  width: 0.875rem !important;
+  height: 0.5rem !important;
+  border-radius: 2px !important;
 }
 
 .mixer-select.p-select {

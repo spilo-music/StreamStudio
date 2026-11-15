@@ -76,7 +76,7 @@ function handleChange(value: number | number[]): void {
       >{{ statusLabel }}</span
     >
     <div class="mixer-strip-divider" />
-    <div class="flex min-h-0 flex-1 items-stretch gap-1.5 py-1.5">
+    <div class="flex min-h-0 flex-1 items-stretch gap-2.5 py-1.5">
       <Slider
         class="mixer-fader"
         orientation="vertical"
