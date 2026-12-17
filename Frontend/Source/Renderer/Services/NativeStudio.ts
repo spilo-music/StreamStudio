@@ -1,3 +1,4 @@
+import { sceneLayers } from './SceneLayers'
 import { invoke } from '@tauri-apps/api/core'
 import type { DesktopBridge } from '@Common/BridgeContract'
 import type {
@@ -11,7 +12,7 @@ import type {
 import type { ConnectionState, IIpcClient } from './IIpcClient'
 import type { ServiceContainer } from './ServiceContainer'
 import { ref } from 'vue'
-import { SceneCollection, DisplayKind, CameraKind, layerRect } from './SceneCollection'
+import { SceneCollection, DisplayKind, WindowKind, CameraKind, layerRect } from './SceneCollection'
 export const collection = new SceneCollection(
   typeof window === 'undefined' ? undefined : window.localStorage
 )
@@ -91,6 +92,7 @@ export const capture = {
   stop: unavailable as () => Promise<void>,
   active: ref(false),
   recording: ref(false),
+  paused: ref(false),
   display: collection.display,
   busy: ref(false),
   enabled: new Set<string>()
@@ -173,15 +175,51 @@ const commands: Commands = {
   'Audio.SetMuted': (p) => adjust(p.name, { muted: p.muted }),
   'Audio.SetSyncOffset': (p) => adjust(p.name, { syncOffsetMs: p.offsetMs }),
   'Scene.List': () => ({ scenes: collection.list() }),
-  'Scene.GetTransition': () => ({ kind: 'cut', durationMs: 0 }),
+  'Scene.GetTransition': () => collection.transition(),
+  'Scene.SetTransition': (p) => {
+    collection.setTransition(p.kind, p.durationMs)
+    return {}
+  },
   'Scene.Create': (p) =>
     updateScenes(() => {
       collection.create(p.name)
     }),
-  'Scene.Activate': (p) =>
-    updateScenes(() => {
+  'Scene.Activate': async (p) => {
+    if (!capture.active.value)
+      return updateScenes(() => {
+        collection.activate(p.name)
+      })
+    if (capture.busy.value) throw new Error('Capture busy')
+    if (p.name === collection.current.value.name) return {}
+    const scene = collection.scene(p.name)
+    const screen = scene.layers.find(
+      (l) => l.visible && [DisplayKind, WindowKind].includes(l.kind)
+    )?.kind
+    if (
+      screen !== collection.video.value ||
+      screen === WindowKind ||
+      (screen === DisplayKind && scene.display !== collection.current.value.display)
+    )
+      throw new Error('Stop capture to change screen or window')
+    const transition = collection.transition()
+    capture.busy.value = true
+    try {
+      await invoke('scene_action', {
+        action: {
+          kind: 'Switch',
+          layers: sceneLayers(scene),
+          transition: transition.kind,
+          duration: transition.durationMs
+        }
+      })
       collection.activate(p.name)
-    }),
+      capture.paused.value = false
+      publish('Scene.ListChanged', { scenes: collection.list() })
+      return {}
+    } finally {
+      capture.busy.value = false
+    }
+  },
   'Scene.Remove': (p) =>
     updateScenes(() => {
       collection.remove(p.name)

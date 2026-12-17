@@ -44,6 +44,8 @@ impl Rect {
 }
 #[derive(Clone, Copy, Debug, serde::Deserialize)]
 pub struct Effects {
+    #[serde(flatten)]
+    color: crate::color_effects::Color,
     rotation: f64,
     opacity: f64,
     left: f64,
@@ -54,6 +56,7 @@ pub struct Effects {
 impl Default for Effects {
     fn default() -> Self {
         Self {
+            color: Default::default(),
             rotation: 0.,
             opacity: 100.,
             left: 0.,
@@ -65,7 +68,8 @@ impl Default for Effects {
 }
 impl Effects {
     fn valid(self) -> bool {
-        self.rotation.abs() <= 180.
+        self.color.valid()
+            && self.rotation.abs() <= 180.
             && (0.0..=100.).contains(&self.opacity)
             && [self.left, self.right, self.top, self.bottom]
                 .iter()
@@ -126,6 +130,7 @@ pub struct Layer {
     pub rect: Rect,
 }
 struct Node {
+    filters: std::cell::RefCell<crate::color_effects::Filters>,
     dirty: bool,
     spec: Layer,
     source: Source,
@@ -178,6 +183,7 @@ impl Node {
             }
         };
         Ok(Self {
+            filters: Default::default(),
             dirty: true,
             spec,
             source,
@@ -215,7 +221,206 @@ impl Node {
         Ok(())
     }
 }
+#[derive(serde::Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum Transition {
+    Cut,
+    Fade,
+    Slide,
+    Swipe,
+}
+#[derive(serde::Deserialize)]
+#[serde(tag = "kind")]
+pub enum Action {
+    Pause,
+    Play,
+    Restart,
+    Switch {
+        layers: Vec<Layer>,
+        transition: Transition,
+        duration: u32,
+    },
+}
+struct Blend {
+    old: Retained<CIImage>,
+    style: Transition,
+    start: f64,
+    duration: f64,
+}
+impl Blend {
+    fn apply(&self, current: Retained<CIImage>, t: f64) -> Retained<CIImage> {
+        let p = ((t - self.start) / self.duration).clamp(0., 1.);
+        let shift = |tx| CGAffineTransform {
+            a: 1.,
+            b: 0.,
+            c: 0.,
+            d: 1.,
+            tx,
+            ty: 0.,
+        };
+        // SAFETY: images are retained on the scene worker, and the transforms are finite.
+        unsafe {
+            match self.style {
+                Transition::Cut => current,
+                Transition::Fade => {
+                    let alpha = CIVector::vectorWithX_Y_Z_W(0., 0., 0., 1. - p);
+                    let params = NSDictionary::from_slices(
+                        &[&*NSString::from_str("inputAVector")],
+                        &[&*alpha as &objc2::runtime::AnyObject],
+                    );
+                    self.old
+                        .imageByApplyingFilter_withInputParameters(
+                            &NSString::from_str("CIColorMatrix"),
+                            &params,
+                        )
+                        .imageByCompositingOverImage(&current)
+                }
+                Transition::Slide => current
+                    .imageByCroppingToRect(CGRect::new(
+                        CGPoint::new(0., 0.),
+                        CGSize::new(1920., 1080.),
+                    ))
+                    .imageByApplyingTransform(shift(1920. * (1. - p)))
+                    .imageByCompositingOverImage(
+                        &self.old.imageByApplyingTransform(shift(-1920. * p)),
+                    ),
+                Transition::Swipe => self
+                    .old
+                    .imageByCroppingToRect(CGRect::new(
+                        CGPoint::new(1920. * p, 0.),
+                        CGSize::new(1920. * (1. - p), 1080.),
+                    ))
+                    .imageByCompositingOverImage(&current),
+            }
+        }
+    }
+}
+#[derive(Default)]
+struct Timeline {
+    offset: f64,
+    paused: Option<f64>,
+}
+impl Timeline {
+    fn position(&self, t: f64) -> f64 {
+        self.paused.unwrap_or(t) - self.offset
+    }
+    fn pause(&mut self, t: f64, paused: bool) {
+        if paused {
+            self.paused.get_or_insert(t);
+        } else if let Some(start) = self.paused.take() {
+            self.offset += t - start;
+        }
+    }
+}
+type Reply = mpsc::Sender<Result<()>>;
+impl Graph {
+    fn change(&mut self, action: Action, t: f64) -> Result<crate::movie_audio::Change> {
+        use crate::movie_audio::Change;
+        match action {
+            Action::Pause | Action::Play => {
+                let pause = matches!(action, Action::Pause);
+                self.timeline.pause(t, pause);
+                return Ok(Change::Pause(pause));
+            }
+            Action::Restart => {
+                let movies = self
+                    .nodes
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, n)| matches!(n.source, Source::Movie(_)))
+                    .map(|(i, n)| Movie::open(&n.spec.value).map(|movie| (i, movie)))
+                    .collect::<Result<Vec<_>>>()?;
+                for (i, movie) in movies {
+                    self.nodes[i].source = Source::Movie(movie);
+                    self.nodes[i].image = None;
+                    self.nodes[i].dirty = true;
+                }
+            }
+            Action::Switch {
+                layers,
+                transition,
+                duration,
+            } => {
+                if layers.is_empty() || layers.len() > 16 || duration > 5000 {
+                    return Err("Invalid scene or transition length".into());
+                }
+                let old_camera = self
+                    .nodes
+                    .iter()
+                    .position(|n| matches!(n.source, Source::Camera(_)));
+                let old_screen = self
+                    .nodes
+                    .iter()
+                    .position(|n| matches!(n.source, Source::Screen));
+                let mut camera = None;
+                let mut screen = None;
+                let mut next = Vec::new();
+                for mut layer in layers {
+                    match layer.kind {
+                        Kind::Camera => {
+                            if camera.is_some()
+                                || old_camera
+                                    .is_none_or(|i| self.nodes[i].spec.value != layer.value)
+                            {
+                                return Err("Stop capture to change camera".into());
+                            }
+                            camera = Some(next.len());
+                            // Temporary placeholder until the entire destination scene has validated.
+                            layer.kind = Kind::Screen;
+                        }
+                        Kind::Screen => {
+                            if screen.is_some() || old_screen.is_none() {
+                                return Err("Stop capture to change screen input".into());
+                            }
+                            screen = Some(next.len());
+                        }
+                        _ => {}
+                    }
+                    next.push(Node::new(layer, &next)?);
+                }
+                if old_camera.is_some() != camera.is_some()
+                    || old_screen.is_some() != screen.is_some()
+                {
+                    return Err("Keep the same live inputs when switching scenes".into());
+                }
+                if let (Some(i), Some(j)) = (old_camera, camera) {
+                    std::mem::swap(&mut self.nodes[i].source, &mut next[j].source);
+                    next[j].spec.kind = Kind::Camera;
+                    next[j].image = self.nodes[i].image.take();
+                }
+                if let (Some(i), Some(j)) = (old_screen, screen) {
+                    next[j].image = self.nodes[i].image.take();
+                }
+                self.blend = if matches!(transition, Transition::Cut) || duration == 0 {
+                    None
+                } else {
+                    self.cached.as_ref().map(|frame| Blend {
+                        old: image(frame),
+                        style: transition,
+                        start: t,
+                        duration: duration as f64 / 1000.,
+                    })
+                };
+                self.nodes = next;
+            }
+        }
+        self.timeline = Timeline {
+            offset: t,
+            paused: None,
+        };
+        Ok(Change::Reset(
+            self.nodes
+                .iter()
+                .filter(|n| matches!(n.spec.kind, Kind::Movie))
+                .map(|n| (n.spec.value.clone(), n.spec.gain.unwrap_or(1.)))
+                .collect(),
+        ))
+    }
+}
+
 struct Graph {
+    timeline: Timeline,
+    blend: Option<Blend>,
     cached: Option<CVPixelBuffer>,
     renders: u64,
     reuses: u64,
@@ -245,6 +450,8 @@ impl Graph {
                 .count()
         );
         Ok(Self {
+            timeline: Default::default(),
+            blend: None,
             cached: None,
             renders: 0,
             reuses: 0,
@@ -254,9 +461,23 @@ impl Graph {
         })
     }
     fn draw(&mut self, screen: &Slot, elapsed: f64) -> Result<CVPixelBuffer> {
-        let mut changed = false;
+        let mut changed = self.blend.is_some();
+        if self
+            .blend
+            .as_ref()
+            .is_some_and(|b| elapsed >= b.start + b.duration)
+        {
+            self.blend = None;
+        }
         for node in &mut self.nodes {
-            node.update(screen, elapsed)?;
+            node.update(
+                screen,
+                if matches!(node.source, Source::Movie(_)) {
+                    self.timeline.position(elapsed)
+                } else {
+                    elapsed
+                },
+            )?;
             changed |= std::mem::take(&mut node.dirty);
         }
         if !changed && let Some(last) = &self.cached {
@@ -295,6 +516,7 @@ impl Graph {
                 let mut layer = img
                     .imageByCroppingToRect(extent)
                     .imageByApplyingTransform(fx.transform(r, extent, fit));
+                layer = node.filters.borrow_mut().apply(fx.color, layer);
                 if fx.opacity < 100. {
                     let alpha = CIVector::vectorWithX_Y_Z_W(0., 0., 0., fx.opacity / 100.);
                     let params = NSDictionary::from_slices(
@@ -308,6 +530,9 @@ impl Graph {
                 }
                 canvas = layer.imageByCompositingOverImage(&canvas);
             }
+            if let Some(blend) = &self.blend {
+                canvas = blend.apply(canvas, elapsed)
+            }
             self.context.render_toCVPixelBuffer(
                 &canvas.imageByCroppingToRect(bounds),
                 &*target.as_ptr().cast(),
@@ -320,6 +545,7 @@ impl Graph {
     }
 }
 pub struct Renderer {
+    actions: mpsc::SyncSender<(Action, Reply)>,
     running: Arc<AtomicBool>,
     updates: mpsc::Sender<(String, Rect, Option<Effects>)>,
     worker: Option<thread::JoinHandle<()>>,
@@ -335,6 +561,7 @@ impl Renderer {
         let running = Arc::new(AtomicBool::new(true));
         let active = running.clone();
         let (updates, rx) = mpsc::channel::<(String, Rect, Option<Effects>)>();
+        let (actions, commands) = mpsc::sync_channel::<(Action, Reply)>(8);
         let (ready, wait) = mpsc::channel();
         let worker = thread::Builder::new()
             .name("StudioScene".into())
@@ -401,6 +628,15 @@ impl Renderer {
                     } else {
                         (epoch.add(CMTime::new(n as i64, 60)), n as f64 / 60.)
                     };
+                    for (action, reply) in commands.try_iter() {
+                        let result =
+                            autoreleasepool(|_| graph.change(action, elapsed)).map(|change| {
+                                if let Some(v) = &video {
+                                    let _ = v.changes.send((pts, change));
+                                }
+                            });
+                        let _ = reply.send(result);
+                    }
                     let frame = autoreleasepool(|_| graph.draw(&screen, elapsed));
                     match frame {
                         Err(e) => {
@@ -433,10 +669,18 @@ impl Renderer {
             .map_err(|e| e.to_string())?;
         wait.recv().map_err(|_| "Scene worker failed")??;
         Ok(Self {
+            actions,
             running,
             updates,
             worker: Some(worker),
         })
+    }
+    pub fn action(&self, action: Action) -> Result<mpsc::Receiver<Result<()>>> {
+        let (reply, rx) = mpsc::channel();
+        self.actions
+            .try_send((action, reply))
+            .map_err(|_| "Scene command unavailable")?;
+        Ok(rx)
     }
     pub fn move_layer(&self, name: String, rect: Rect, effects: Option<Effects>) -> Result<()> {
         if !rect.valid() || effects.is_some_and(|fx| !fx.valid()) {
@@ -574,8 +818,30 @@ fn transformed_pixels() -> std::result::Result<(), Box<dyn std::error::Error>> {
             "Opacity 50% {half:?} renders={} cache hits={}",
             graph.renders, graph.reuses
         );
+        graph.nodes[0].spec.effects.opacity = 100.;
+        graph.nodes[0].spec.effects.color.key = 2;
+        graph.nodes[0].spec.effects.color.strength = 95.;
+        graph.nodes[0].dirty = true;
+        let keyed = graph.draw(&slot, 0.)?;
+        assert!(read(&keyed, 960, 615)[0] < 20);
+        assert!(read(&keyed, 960, 465)[2] > 130);
+        graph.nodes[0].spec.effects.color.saturation = 0.;
+        graph.nodes[0].dirty = true;
+        let mono = read(&graph.draw(&slot, 0.)?, 960, 465);
+        println!("Blue removed, desaturated red {mono:?}");
+        assert!(mono[0].abs_diff(mono[2]) < 5 && mono[0] > 25);
         Ok(())
     })?;
     std::fs::remove_file(path)?;
     Ok(())
+}
+
+#[test]
+fn media_pause_does_not_advance_the_playhead() {
+    let mut clock = Timeline::default();
+    clock.pause(1., true);
+    clock.pause(2., true);
+    assert_eq!(clock.position(4.), 1.);
+    clock.pause(5., false);
+    assert_eq!(clock.position(6.), 2.);
 }

@@ -11,12 +11,24 @@ export const ImageKind = 'image_source'
 export const CameraKind = 'dshow_input'
 export const MovieKind = 'ffmpeg_source'
 const kinds = [CameraKind, MovieKind, DisplayKind, WindowKind, TextKind, ColorKind, ImageKind]
-export const defaultEffects = { rotation: 0, opacity: 100, left: 0, right: 0, top: 0, bottom: 0 }
+export const defaultEffects = {
+  key: 0,
+  strength: 50,
+  brightness: 0,
+  contrast: 100,
+  saturation: 100,
+  rotation: 0,
+  opacity: 100,
+  left: 0,
+  right: 0,
+  top: 0,
+  bottom: 0
+}
 export type Effects = typeof defaultEffects
 export interface Layer extends SourceInfo {
   value: string
   rect?: Rect
-  effects?: Effects
+  effects?: Partial<Effects>
   volume?: number
 }
 export function layerRect(l: Layer): Rect {
@@ -68,7 +80,31 @@ function validate(data: Collection) {
         'Supported sources: Display Capture, Window Capture, Camera, Media, Text, Image and Color Source.'
       )
       if (l.effects !== undefined) {
-        const { rotation, opacity, left, right, top, bottom } = l.effects
+        const {
+          rotation,
+          opacity,
+          left,
+          right,
+          top,
+          bottom,
+          key,
+          strength,
+          brightness,
+          contrast,
+          saturation
+        } = { ...defaultEffects, ...l.effects }
+        check(
+          [0, 1, 2].includes(key) &&
+            [strength, brightness, contrast, saturation].every(Number.isFinite) &&
+            strength >= 0 &&
+            strength <= 100 &&
+            Math.abs(brightness) <= 100 &&
+            contrast >= 0 &&
+            contrast <= 200 &&
+            saturation >= 0 &&
+            saturation <= 200,
+          'Invalid color settings'
+        )
         check(
           [rotation, opacity, left, right, top, bottom].every(Number.isFinite) &&
             Math.abs(rotation) <= 180 &&
@@ -233,6 +269,22 @@ export class SceneCollection {
       d.scenes.push({ name, isActive: false, layers: [], display: null, title: '' })
     )
   }
+  public transition() {
+    const raw = this.storage?.getItem('streamstudio.transition.v1')
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as { kind: string; durationMs: number }
+        if (validTransition(parsed.kind, parsed.durationMs)) return parsed
+      } catch {
+        /* Ignore an unreadable transition preference. */
+      }
+    }
+    return { kind: 'cut', durationMs: 300 }
+  }
+  public setTransition(kind: string, durationMs: number) {
+    check(validTransition(kind, durationMs), 'Invalid transition')
+    this.storage?.setItem('streamstudio.transition.v1', JSON.stringify({ kind, durationMs }))
+  }
   public activate(name: string) {
     this.change((d) => {
       for (const scene of d.scenes) scene.isActive = scene.name === name
@@ -285,7 +337,7 @@ export class SceneCollection {
       Object.assign(layer, patch)
     })
   }
-  public transform(name: string, effects: Effects) {
+  public transform(name: string, effects: Partial<Effects>) {
     this.edit((s) => {
       const layer = s.layers.find((l) => l.name === name)
       check(layer, 'Source missing')
@@ -386,4 +438,13 @@ export class SceneCollection {
     })
     return { values: this.properties(name).values }
   }
+}
+
+function validTransition(kind: string, ms: number) {
+  return (
+    ['cut', 'fade', 'slide', 'swipe'].includes(kind) &&
+    Number.isInteger(ms) &&
+    ms >= 50 &&
+    ms <= 5000
+  )
 }

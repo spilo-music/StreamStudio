@@ -1,4 +1,7 @@
 #[cfg(target_os = "macos")]
+#[path = "../../../Platforms/MacOS/ColorEffects.rs"]
+mod color_effects;
+#[cfg(target_os = "macos")]
 #[path = "../../../Platforms/MacOS/MovieAudio.rs"]
 mod movie_audio;
 #[cfg(target_os = "macos")]
@@ -138,6 +141,14 @@ fn layer_probe() -> bool {
     cfg!(debug_assertions) && std::env::args().any(|a| a == "--live-layer-test")
 }
 #[tauri::command]
+fn studio_probe_port() -> Option<u16> {
+    if layer_probe() {
+        std::env::var("STREAMSTUDIO_TEST_PORT").ok()?.parse().ok()
+    } else {
+        None
+    }
+}
+#[tauri::command]
 fn live_probe() -> u32 {
     if !probe_mode() {
         return 0;
@@ -240,6 +251,50 @@ async fn displays() -> Result<Vec<capture::Display>> {
 }
 
 #[tauri::command]
+async fn scene_action(state: State<'_, Active>, action: scene_renderer::Action) -> Result<()> {
+    let response = state
+        .lock()
+        .map_err(|_| "Capture unavailable")?
+        .as_ref()
+        .and_then(|s| s.renderer.as_ref())
+        .ok_or("Scene inactive")?
+        .action(action)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        response
+            .recv()
+            .map_err(|_| "Renderer stopped".to_string())?
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+fn monitor_pcm(state: State<'_, Active>, enabled: bool) -> Result<tauri::ipc::Response> {
+    let slot = state.lock().map_err(|_| "Capture unavailable")?;
+    let recording = slot
+        .as_ref()
+        .and_then(|s| s.recording.as_ref())
+        .ok_or("Recording inactive")?;
+    recording
+        .listening
+        .store(enabled, std::sync::atomic::Ordering::Release);
+    let mut bytes = Vec::new();
+    for block in recording.monitor.try_iter().take(6) {
+        if enabled {
+            bytes.extend_from_slice(&block)
+        }
+    }
+    Ok(tauri::ipc::Response::new(bytes))
+}
+#[tauri::command]
+fn stream_failed(state: State<'_, Active>) -> Result<bool> {
+    Ok(state
+        .lock()
+        .map_err(|_| "Capture unavailable")?
+        .as_ref()
+        .and_then(|s| s.recording.as_ref())
+        .is_some_and(|r| r.stream_failed.load(std::sync::atomic::Ordering::Acquire)))
+}
+#[tauri::command]
 async fn move_layer(
     state: State<'_, Active>,
     name: String,
@@ -254,16 +309,25 @@ async fn move_layer(
         .ok_or("Scene inactive")?
         .move_layer(name, rect, effects)
 }
+#[derive(serde::Deserialize)]
+struct OutputSettings {
+    record: bool,
+    port: Option<u16>,
+}
 #[tauri::command]
 async fn start(
     app: tauri::AppHandle,
     state: State<'_, Active>,
     target: capture::Target,
-    record: bool,
+    output: OutputSettings,
     gains: [Option<f32>; 2],
     delays: [u32; 2],
     layers: Vec<scene_renderer::Layer>,
 ) -> Result<()> {
+    let OutputSettings { record, port } = output;
+    if port.is_some_and(|p| p < 1024 || !record) {
+        return Err("Use a local recording port from 1024 to 65535".into());
+    }
     let mut slot = state.lock().map_err(|_| "Capture unavailable")?;
     if slot.is_some() {
         return Err("Stop the current capture first".into());
@@ -280,6 +344,7 @@ async fn start(
             target,
             path,
             live_recorder::Inputs {
+                port,
                 system: gains[0],
                 mic: gains[1],
                 delays,
@@ -379,6 +444,7 @@ fn main() -> tauri::Result<()> {
             gpu_frame,
             clear_preview,
             live_probe,
+            studio_probe_port,
             layer_fixture,
             probe_done,
             start_probe,
@@ -389,6 +455,9 @@ fn main() -> tauri::Result<()> {
             displays,
             start,
             move_layer,
+            scene_action,
+            monitor_pcm,
+            stream_failed,
             frame,
             stop
         ])

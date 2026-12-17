@@ -61,3 +61,6 @@ pub use latest_frame::LatestFrame;
 
 #[path = "AudioEngine.rs"]
 pub mod audio;
+
+#[path = "Stream.rs"]
+pub mod stream;

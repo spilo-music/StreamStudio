@@ -138,3 +138,49 @@ impl Track {
         Ok(())
     }
 }
+
+// Commands are applied at the corresponding output block, including the writer's
+// delay for late microphone packets. Pending decoder samples stay on a private clock.
+pub enum Change {
+    Pause(bool),
+    Reset(Vec<(String, f32)>),
+}
+#[derive(Default)]
+pub struct Playback {
+    tracks: Vec<Track>,
+    mixer: Mixer,
+    block: i64,
+    paused: bool,
+}
+impl Playback {
+    pub fn open(files: &[(String, f32)]) -> Result<Self> {
+        let mut result = Self::default();
+        for (path, gain) in files {
+            if let Some(track) = Track::open(path, *gain)? {
+                result.tracks.push(track)
+            }
+        }
+        Ok(result)
+    }
+    pub fn change(&mut self, change: Change) -> Result<()> {
+        match change {
+            Change::Pause(on) => self.paused = on,
+            Change::Reset(files) => *self = Self::open(&files)?,
+        }
+        Ok(())
+    }
+    pub fn render(&mut self, output: &mut Mixer, pts: i64) -> Result<()> {
+        use studio_engine::audio::BLOCK;
+        if self.paused || self.tracks.is_empty() {
+            return Ok(());
+        }
+        self.block += 1;
+        for track in &mut self.tracks {
+            track.mix_until(&mut self.mixer, self.block * BLOCK as i64)?
+        }
+        let mut samples = [[0.; 2]; BLOCK];
+        self.mixer.drain(&mut samples);
+        output.mix(pts, RATE as u32, 1., &samples);
+        Ok(())
+    }
+}

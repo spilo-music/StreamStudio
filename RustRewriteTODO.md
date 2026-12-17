@@ -12,8 +12,8 @@
 | 1 · [Mac prototípus](#p1) | 🟡 Folyamatban | Valódi előnézet és lejátszható, szinkronos felvétel készült |
 | 2 · [Motor](#p2) | 🟡 Folyamatban | A közös motor determinisztikus teszteken átmegy |
 | 3 · [Stúdiófelület](#p3) | 🟡 Folyamatban | A meglévő Vue munkafolyamatok Tauri alatt működnek |
-| 4 · [Adás és felvétel](#p4) | ⚪ Tervezett | Ellenőrzött próbaadás és párhuzamos felvétel sikeres |
-| 5 · [Haladó funkciók](#p5) | ⚪ Tervezett | A funkcióleltár minden tételéhez van teszt vagy indokolt eltérés |
+| 4 · [Adás és felvétel](#p4) | 🟡 Folyamatban | Ellenőrzött próbaadás és párhuzamos felvétel sikeres |
+| 5 · [Haladó funkciók](#p5) | 🟡 Folyamatban | A funkcióleltár minden tételéhez van teszt vagy indokolt eltérés |
 | 6 · [Szerver és kiadás](#p6) | ⚪ Tervezett | Aláírt, ellenőrzött Mac-csomag telepíthető és frissíthető |
 | 7 · [További rendszerek](#p7) | ⚪ Tervezett | Windows és Linux alatt is teljesülnek a közös tesztek |
 
@@ -91,7 +91,8 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [x] Nem blokkoló hangátadás, időbélyeg szerinti illesztés és videóképenként 800 sztereó mintapár a közös AAC-sávon.
 - [x] Bemenetenkénti óraigazítás, 0–2000 ms késleltetés és csúcs/RMS kijelzés felvétel közben. A teszt két órairány eltérését ellenőrzi egy órányi szimulált időbélyegen.
 - [x] Monó PCM16 USB-mikrofon, sztereó tömörítetlen PCM24 beépített bemenet és Float32 rendszerhang dekódolása. A 250 ms-os puffer a későn érkező csomagokra vár, az időbélyegek megmaradnak.
-- [ ] Hosszú fizikai óraeltérés mérése, monitorozás és külön hangsávok.
+- [x] [A végső mix monitorozása](Frontend/Source/Renderer/Services/AudioMonitor.ts) felvétel közben. A kapcsoló alapból kikapcsolt. A 48 kHz-es PCM a Web Audio kimenetre kerül 25%-os erősítéssel, külön a felvételi hangerőtől.
+- [ ] Fejhallgatós késés, hosszú fizikai óraeltérés, csatornánkénti monitorozás és külön hangsávok mérése.
 - [ ] Források, jelenetgyűjtemények, egymásba ágyazás és ciklusvédelem.
 - [ ] Serde, SQLite, migrációk, strukturált hibák, naplózás és diagnosztika.
 
@@ -114,15 +115,19 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [x] Változatlan képkockák újrafelhasználása. Ugyanazon fájl egyszerre induló rétegei közös videódekódert használnak.
 - [x] Öt másodperces, képet nem mentő kamerateszt név szerinti eszközválasztással.
 - [ ] Fizikai kamera élő képe, engedélymegtagadás és lecsatlakozás ellenőrzése. Jelenleg nincs csatlakoztatott fizikai kamera.
-- [ ] Médiahang monitorozása, lejátszásvezérlés, élő hangerőszabályzás és hosszú GPU-terhelés.
+- [x] A jelenet videófájljainak közös szüneteltetése, folytatása és újraindítása. A szünet a média képét és saját hangját érinti. A felvétel és az élő bemenetek folytatódnak.
+- [x] A régi Scenes panel Cut, Fade, Slide és Swipe átmenetei. Az időtartam 50–5000 ms, a választás megmarad újraindításkor. Az előző kép kimerevedik az átmenet idejére, a médiahang azonnal vált.
+- [ ] Forrásonkénti lejátszás, keresés, élő média-hangerő, hangátúsztatás és hosszú GPU-terhelés.
+- [ ] Eltérő kamerák és kijelzők közötti élő váltás, ablakos jelenetek cseréje. Jelenleg ezekhez le kell állítani a rögzítést.
 - [ ] Böngésző, dokkolható panelek, régi kimeneti profilok, csoportosítás, másolás és visszavonás.
 - [ ] Beállítások, gyorsbillentyűk, fordítások, sötét téma, Retina és akadálymentesség. WKWebView regressziós tesztek.
 
 <a id="p4"></a>
 ## 4. Adás és felvétel
 
+- [x] [Helyi Rust-kimenet](Crates/StudioEngine/Source/Stream.rs) és [tesztfogadó](Crates/StudioEngine/Examples/Receiver.rs). A felvétellel közös H.264 kódoló, 48 kHz-es sztereó PCM, időbélyegzett TCP-csomagok, külön küldőszál és 48 csomagos sor. Csak 127.0.0.1, alapból kikapcsolva.
 - [ ] Saját kimenetkezelés, H.264/AAC, megosztott vagy külön kódoló és eltérő minőségi profilok.
-- [ ] RTMP, RTMPS, majd SRT. Helyi tesztfogadó, hálózati hibák, újracsatlakozás, dinamikus bitráta és statisztikák.
+- [ ] RTMP, RTMPS, majd SRT. Hálózati hibák, újracsatlakozás, dinamikus bitráta és statisztikák.
 - [ ] MKV, MP4, MOV, többsávos hang, fájldarabolás, biztonságos lezárás és helyreállítás.
 - [ ] Párhuzamos adás és felvétel, több cél és felbontás, célonkénti hibakezelés. Külső próbaadás csak egyeztetve.
 
@@ -131,7 +136,8 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 
 - [ ] Elkülönített böngészőforrás és a kamera hardveres ellenőrzése. Xbox-lehetőségek vizsgálata.
 - [ ] Több hangeszköz, alkalmazásonkénti hang, gain, pan, delay, EQ, gate, expander, kompresszor, limiter és zajcsökkentés.
-- [ ] Chroma key, színkorrekció, GPU-effektek, átmenetek, később HDR.
+- [x] [Zöld és kék háttér kivágása](Platforms/MacOS/ColorEffects.rs) állítható erősséggel, fényerő, kontraszt és telítettség. A rétegenként mentett értékek a Metal kompozitorban érvényesülnek.
+- [ ] Színmintavétel, színvisszaverődés csökkentése, további GPU-effektek és HDR.
 - [ ] Studio Mode, Preview/Program, Replay Buffer, Twitch, YouTube és Kick.
 
 <a id="p6"></a>
@@ -175,11 +181,15 @@ A [Tauri prototípus](https://github.com/spilo-music/StreamStudio/commit/ef3c352
 | Ellenőrzés | Állapot | Megjegyzés |
 | --- | --- | --- |
 | Tauri 2 és Vue build | 🟢 Kész | macOS 15+ cél, Intel debug csomag. A folyamat elindult. |
-| Rust | 🟢 Kész | 27 egységteszt sikeres. A négy külön indítható hardverteszt közül most a layered_movie és a transformed_pixels futott. A rustfmt és a Clippy rendben. |
-| Vue és TypeScript | 🟢 Kész | 225 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
+| Rust | 🟢 Kész | 29 egységteszt sikeres. A külön indítható hardvertesztek közül most a transformed_pixels futott. A rustfmt és a Clippy rendben. |
+| Vue és TypeScript | 🟢 Kész | 226 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
 | StudioView | 🟢 Betöltve | A csomagolt alkalmazás ellenőrizte a négy fő panelt, a két keverőcsatornát és a Beállítások ablak hét menüpontját. |
 | Médiahang és kép | 🟢 Rövid próba kész | 604 dekódolt kép, 483 200 sztereó mintapár, 10 villanás és 10 hangjel. A legnagyobb eltérés 0,042 ms. |
 | GPU és rétegeffektek | 🟢 Rövid próba kész | 90°-os forgatás és 50%-os bal oldali vágás után a piros és kék sávok mért helye megfelelt az elvárásnak. 100%, 50% és 0% fedettséghez három renderelés kellett, 60 változatlan képhez egy sem. |
+| Lejátszás és átmenetek | 🟢 Rövid próba kész | Szünet, folytatás, újraindítás, majd mind a négy átmenet ugyanazon MP4-en. A dekóder 7 villanást és 7 hangjelet talált. |
+| Chroma key és színek | 🟢 Rövid próba kész | A hardverteszt eltávolította a kék sávot, a pirosat megtartotta. Nulla telítettségnél a piros minta RGB-értéke 96, 96, 96 lett. A mentett képen a zöld háttér is eltűnt. |
+| Hangmonitor | 🟡 Részben ellenőrizve | A Vue a monitor adatfolyamában nem néma PCM-mintákat kapott. Fejhallgatós visszahallgatás és tényleges késésmérés még szükséges. A keverő 250 ms-ot pufferel. |
+| Helyi stream és MP4 | 🟢 Rövid próba kész | A Rust-fogadó 479 videóképet és 479 hangblokkot kapott. A párhuzamos fájl 479 képe 60 FPS-es időbélyegekkel, ismétlés és sorvesztés nélkül készült. |
 | Elrendezés | 🟢 Alapfunkciók | A mentés, újratöltés, zárolás, sorrend és láthatóság tesztelt. A csomagolt próbában a 480 × 270-es videó a bal felső sarokból a jobb alsóba került, 960 × 540-es méretben. |
 | Kamera | 🟡 Hardvertesztre vár | Az Intel Mac egy választható virtuális eszközt jelzett. Az üres azonosítót az adapter elutasította. A hiányzó névvel indított kamerateszt 1-es kóddal, eszköz megnyitása nélkül leállt. Fizikai kameraképet még nem ellenőriztünk. |
 | Videófájlok és Metal | 🟢 Rövid próba kész | Két ismétlődő H.264-videó, szöveg és színes háttér. A videók hangja a felvételbe kerül. Az előnézetben nincs hangmonitorozás. |
@@ -234,6 +244,10 @@ A `--live-sync-test` a képernyőről érkező fehér jel eredeti időbélyegén
 
 A Metal számláló a leállításig visszaigazolt megjelenítéseket mutatja. A rögzítés külön ágon fut. Egy korábbi csomagolt próbán nulla megjelenítés érkezett. Az ismétlésekhez a tesztmód előtérben tartja a két ablakot. Normál használatban takaráskor az előnézet szünetel, a rögzítés folytatódik.
 
+**Helyi adás és egyidejű MP4** · A [leírt próba](README.md#local-stream-prototype) generált forrásokat használ. A 479 képkockás fájlban 383 200 sztereó mintapár volt, a hét jel legnagyobb eltérése 0,042 ms. Egy külön fogadó a H.264 paramétereket, NAL-hosszakat és az időbélyegeket is ellenőrizte. Ezen a terheltebb próbán 485 kimeneti képből 25 ismétlődött és 4 beérkező kép kimaradt. A helyi protokoll nem alkalmas közvetlen Twitch- vagy YouTube-adásra.
+
+**Megszakított kapcsolat** · A fogadó az SSP1 fejléc után bontotta a kapcsolatot. A felület jelezte a megszakadást. A felvétel mind a 479 képe visszaolvasható volt, hét hangjellel és nulla időbélyeghibával.
+
 **Médiahang és rétegeffektek az Intel Macen** · A teszt ugyanazt a két másodperces fájlt két rétegben, egy videódekóderrel, hangsávonként 50%-os hangerővel játssza le. A kimeneti fájlt külön AVAssetReader ellenőrzi. A hangelemzés a villanást az első 1000 feletti abszolút PCM16 mintához hasonlítja.
 
 A korábbi, terhelés alatti 364 képkockás próbában 88 ismétlés és 7 videosor-túlcsordulás mellett a hat hangjelből egyhez hiányzott a villanás. Az ismételt tíz másodperces futásban tízből tíz jel megvolt. Emiatt a fájlalapú jelenetek a kimeneti képkocka sorszámával időzítenek, és rövid lemaradásnál legfeljebb négy képkockát pótolhatnak. Élő kameránál és képernyőnél a gép órája marad az alap.
@@ -250,6 +264,7 @@ A korábbi, kizárólag saját tesztablakot rögzítő `--live-sync-test` külö
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-17 | Monitorozás, médiavezérlés, négy jelenetátmenet, chroma key, színkorrekció és párhuzamos helyi stream. | Fejhallgatós mérés, tartós terhelés, RTMP és RTMPS. |
 | 2026-12-17 | Médiahang, közös videódekóder, GPU-kép újrafelhasználása, élő forgatás, vágás és fedettség. | Fizikai kamera, hangmonitorozás és hosszú terhelés. |
 | 2026-12-17 | A C++ backend, az OBS buildszkriptek és a Windows-telepítő kikerültek a Rust-ágról. Az eredetiek a main ágon elérhetők. | A még tesztelt TypeScript-szolgáltatások migrációja. |
 | 2026-12-17 | Rétegszerkesztő, kameraadapter, ismétlődő videók és közös Metal-kimenet. | Fizikai kamera, médiahang és tartós többforrásos terhelés. |

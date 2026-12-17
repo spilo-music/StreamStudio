@@ -168,5 +168,26 @@ test('invalid and locked transforms preserve the saved scene', () => {
   expect(() => {
     scene.transform('Display Capture', fx)
   }).toThrow('Unlock')
-  expect(sceneLayers(scene.current.value)[0]?.effects).toEqual(fx)
+  expect(sceneLayers(scene.current.value)[0]?.effects).toMatchObject(fx)
+})
+
+test('transition and chroma controls survive restart with bounded values', () => {
+  const storage = memory()
+  const scenes = new SceneCollection(storage)
+  scenes.setTransition('fade', 550)
+  scenes.transform('Display Capture', { key: 2, strength: 70, saturation: 120 })
+  const restored = new SceneCollection(storage)
+  expect(restored.transition()).toEqual({ kind: 'fade', durationMs: 550 })
+  expect(sceneLayers(restored.current.value)[0]?.effects).toMatchObject({
+    key: 2,
+    strength: 70,
+    opacity: 100,
+    saturation: 120
+  })
+  expect(() => {
+    restored.setTransition('invalid', 500)
+  }).toThrow()
+  expect(() => {
+    restored.transform('Display Capture', { contrast: -5 })
+  }).toThrow()
 })

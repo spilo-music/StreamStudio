@@ -158,6 +158,7 @@ impl Session {
         if layers.len() > 16 {
             return Err("Too many visible layers".into());
         }
+        inputs.studio = true;
         inputs.movies = layers
             .iter()
             .filter(|l| matches!(l.kind, Kind::Movie))

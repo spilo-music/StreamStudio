@@ -1,3 +1,4 @@
+use crate::movie_audio::{Change, Playback};
 use apple_cf::{
     cm::{CMClock, CMSampleBuffer, CMTime},
     cv::{CVPixelBuffer, CVPixelBufferLockFlags},
@@ -16,6 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 use studio_engine::audio::{BLOCK, InputClock, Mixer, RATE, levels};
+use studio_engine::stream::Stream;
 use videotoolbox::prelude::{Codec, CompressionSession, FrameProperties, HardwareAcceleration};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -26,6 +28,8 @@ const TICKS: i64 = BLOCK as i64;
 
 #[derive(Clone, Default)]
 pub struct Inputs {
+    pub port: Option<u16>,
+    pub studio: bool,
     pub movies: Vec<(String, f32)>,
     pub title: Option<Arc<[u8]>>,
     pub delays: [u32; 2],
@@ -92,6 +96,7 @@ impl SCStreamOutputTrait for SoundHandler {
 }
 
 pub struct VideoHandler {
+    pub changes: mpsc::Sender<(CMTime, Change)>,
     tx: mpsc::SyncSender<(CVPixelBuffer, CMTime)>,
     drops: Arc<AtomicU64>,
 }
@@ -104,6 +109,10 @@ impl VideoHandler {
 }
 
 pub struct Recording {
+    pub stream_failed: Arc<AtomicBool>,
+    pub listening: Arc<AtomicBool>,
+    pub monitor: mpsc::Receiver<[u8; BLOCK * 4]>,
+
     channels: Arc<[Channel; 2]>,
     enabled: [bool; 2],
     stop: Arc<AtomicBool>,
@@ -157,7 +166,15 @@ impl Recording {
             }
         }
         let stop = Arc::<AtomicBool>::default();
+        let (changes, events) = mpsc::channel();
+        let (speaker, monitor) = mpsc::sync_channel(6);
+        let listening = Arc::<AtomicBool>::default();
+        let stream_failed = Arc::<AtomicBool>::default();
         let recorder = Recorder {
+            events,
+            speaker,
+            listening: listening.clone(),
+            stream_failed: stream_failed.clone(),
             bus: Bus {
                 channels: channels.clone(),
                 clocks: Default::default(),
@@ -189,12 +206,19 @@ impl Recording {
         Ok((
             Self {
                 channels,
+                monitor,
+                listening,
+                stream_failed,
                 enabled: [inputs.system.is_some(), inputs.mic.is_some()],
                 stop,
                 cutoff,
                 worker: Some(worker),
             },
-            VideoHandler { tx: video, drops },
+            VideoHandler {
+                tx: video,
+                drops,
+                changes,
+            },
         ))
     }
     pub fn adjust(&self, index: usize, gain: f32, delay: u32) -> std::result::Result<(), String> {
@@ -244,6 +268,11 @@ fn append(mut write: impl FnMut() -> std::result::Result<(), AVWriterError>) -> 
 }
 
 struct Recorder {
+    events: mpsc::Receiver<(CMTime, Change)>,
+    speaker: mpsc::SyncSender<[u8; BLOCK * 4]>,
+    listening: Arc<AtomicBool>,
+    stream_failed: Arc<AtomicBool>,
+
     bus: Bus,
     frames: mpsc::Receiver<(CVPixelBuffer, CMTime)>,
     sound: mpsc::Receiver<Audio>,
@@ -255,7 +284,11 @@ struct Recorder {
 }
 
 struct Output {
-    tracks: Vec<crate::movie_audio::Track>,
+    playback: Playback,
+    pending: std::collections::VecDeque<(i64, Change)>,
+    speaker: mpsc::SyncSender<[u8; BLOCK * 4]>,
+    listening: Arc<AtomicBool>,
+    stream: Option<Stream>,
     composite: Option<crate::compositor::Composite>,
     test_channel: Arc<[Channel; 2]>,
     encoder: CompressionSession,
@@ -274,14 +307,28 @@ impl Output {
     fn sound_until(&mut self, end: i64) -> Result<()> {
         if let Some(track) = self.audio {
             while self.sound_blocks < end {
-                for track in &mut self.tracks {
-                    objc2::rc::autoreleasepool(|_| {
-                        track.mix_until(&mut self.mixer, (self.sound_blocks + 1) * TICKS)
-                    })?;
-                }
+                let position = self.sound_blocks * TICKS;
+                objc2::rc::autoreleasepool(|_| -> std::result::Result<(), String> {
+                    while self
+                        .pending
+                        .front()
+                        .is_some_and(|(at, _)| *at <= position + TICKS / 2)
+                    {
+                        if let Some((_, change)) = self.pending.pop_front() {
+                            self.playback.change(change)?;
+                        }
+                    }
+                    self.playback.render(&mut self.mixer, position)
+                })?;
                 let mut pcm = [0; BLOCK * 4];
                 let pts = CMTime::new(self.mixer.render(&mut pcm), RATE as i32);
                 append(|| self.writer.append_audio_pcm(track, &pcm, BLOCK, pts))?;
+                if self.listening.load(Ordering::Acquire) {
+                    let _ = self.speaker.try_send(pcm);
+                }
+                if let Some(stream) = &self.stream {
+                    stream.send(b'A', position, &pcm);
+                }
                 self.sound_blocks += 1;
             }
         }
@@ -302,6 +349,9 @@ impl Output {
         )?;
         let sample = encoded.cm_sample_buffer().ok_or("Missing H.264 sample")?;
         append(|| self.writer.append_sample(self.video, sample))?;
+        if let Some(stream) = &self.stream {
+            stream.send(b'V', self.next * TICKS, &encoded.data);
+        }
         self.next += 1;
         self.sound_until(self.next - DELAY)
     }
@@ -361,14 +411,12 @@ impl Recorder {
         (w, h): (u32, u32),
         ready: mpsc::Sender<()>,
     ) -> Result<PathBuf> {
-        let mut tracks = Vec::new();
-        for (path, gain) in &self.inputs.movies {
-            if let Some(track) =
-                objc2::rc::autoreleasepool(|_| crate::movie_audio::Track::open(path, *gain))?
-            {
-                tracks.push(track)
-            }
-        }
+        let playback = objc2::rc::autoreleasepool(|_| Playback::open(&self.inputs.movies))?;
+        let stream = self
+            .inputs
+            .port
+            .map(|port| Stream::connect(port, self.stream_failed.clone()))
+            .transpose()?;
         let writer = Writer::create(&path, FileType::Mp4)?;
         let make_encoder = |mode| {
             CompressionSession::builder(w as i32, h as i32, Codec::H264)
@@ -403,9 +451,25 @@ impl Recorder {
         let warm = encoder.encode(warmup, CMTime::new(-1, FPS))?;
         let video = writer
             .add_video_input_from_sample(warm.cm_sample_buffer().ok_or("Missing H.264 format")?)?;
+        if let Some(stream) = &stream {
+            let desc = warm
+                .cm_sample_buffer()
+                .and_then(|b| b.format_description())
+                .ok_or("Missing video format")?;
+            let config = desc
+                .video_parameter_sets()
+                .map_err(|_| "Missing H.264 parameter sets")?;
+            let mut data = vec![config.nal_unit_header_length as u8];
+            for set in config.parameter_sets {
+                data.extend_from_slice(&(set.len() as u32).to_be_bytes());
+                data.extend_from_slice(&set);
+            }
+            stream.send(b'C', 0, &data);
+        }
         drop(warm);
         drop(surface);
-        let audio = if !tracks.is_empty()
+        let audio = if self.inputs.studio
+            || !self.inputs.movies.is_empty()
             || self.inputs.system.is_some()
             || self.inputs.mic.is_some()
             || self.inputs.sync_test
@@ -417,7 +481,11 @@ impl Recorder {
         writer.start_session(CMTime::new(0, FPS))?;
         ready.send(())?;
         let mut out = Output {
-            tracks,
+            playback,
+            stream,
+            pending: Default::default(),
+            speaker: self.speaker,
+            listening: self.listening,
             composite,
             test_channel: self.bus.channels.clone(),
             encoder,
@@ -448,6 +516,9 @@ impl Recorder {
                     continue;
                 }
                 let epoch = *base.get_or_insert(time);
+                for (pts, change) in self.events.try_iter() {
+                    out.pending.push_back((ticks(pts)? - epoch, change));
+                }
                 max_delay = max_delay.max(ticks(clock.time())? - time);
                 let delta = time - epoch;
                 let index = frame_index(delta, out.next);

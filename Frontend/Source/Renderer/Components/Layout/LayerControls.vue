@@ -10,7 +10,8 @@ const sources = useSourceStore()
 const ui = useUiStore()
 const visible = computed(() => collection.current.value.layers.filter((l) => l.visible))
 const layer = computed(() => visible.value.find((l) => l.name === sources.selectedName))
-const effects = computed(() => layer.value?.effects ?? defaultEffects)
+const effects = computed(() => ({ ...defaultEffects, ...layer.value?.effects }))
+const colors = ['brightness', 'contrast', 'saturation'] as const
 const opposite = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' } as const
 const edges = ['left', 'top', 'right', 'bottom'] as const
 async function apply(next: Effects) {
@@ -80,6 +81,38 @@ function select(event: Event) {
           :max="99 - effects[opposite[edge]]"
           :value="effects[edge]"
           @change="change(edge, $event)"
+      /></label>
+      <label
+        >Key
+        <select
+          class="rounded bg-surface-field p-1"
+          :value="effects.key"
+          @change="apply({ ...effects, key: Number(($event.target as HTMLSelectElement).value) })"
+        >
+          <option value="0">Off</option>
+          <option value="1">Green</option>
+          <option value="2">Blue</option>
+        </select></label
+      >
+      <label v-if="effects.key"
+        >Strength
+        <input
+          type="range"
+          min="0"
+          max="100"
+          class="w-16"
+          :value="effects.strength"
+          @input="change('strength', $event)"
+      /></label>
+      <label v-for="field in colors" :key="field" class="capitalize"
+        >{{ field }}
+        <input
+          type="number"
+          class="w-16 rounded bg-surface-field p-1"
+          :min="field === 'brightness' ? -100 : 0"
+          :max="field === 'brightness' ? 100 : 200"
+          :value="effects[field]"
+          @change="change(field, $event)"
       /></label>
       <button class="rounded bg-surface-hover px-2 py-1" @click="apply(defaultEffects)">
         Reset effects

@@ -2,7 +2,7 @@
 
 [Migration checklist and status](RustRewriteTODO.md) · [Windows baseline](https://github.com/spilo-music/StreamStudio/tree/main)
 
-This branch is a Rust and Tauri 2 prototype. The original Vue StudioView from main loads at startup, including the scene and source panels, mixer, preview, settings and dialogs. NativeStudio connects the Pinia stores to Tauri. Scene edits persist in the local WebView profile. The Metal compositor mixes screen, camera, movie and bitmap layers at 1920 × 1080. Streaming, accounts, updates, global hotkeys, audio monitoring, filters and custom encoder profiles still need native services. The original Windows backend and installer remain on main. TypeScript migration tests still use selected legacy services.
+This branch is a Rust and Tauri 2 prototype. The original Vue StudioView from main loads at startup, including the scene and source panels, mixer, preview, settings and dialogs. NativeStudio connects the Pinia stores to Tauri. Scene edits persist in the local WebView profile. The Metal compositor mixes screen, camera, movie and bitmap layers at 1920 × 1080. Public streaming, accounts, updates, global hotkeys, audio filters and custom encoder profiles still need native services. The original Windows backend and installer remain on main. TypeScript migration tests still use selected legacy services.
 
 ## Local development
 
@@ -30,6 +30,21 @@ Use the original Scenes and Sources panels to add, rename, reorder and remove it
 The first source in the list appears on top. Drag rows while stopped to change the stacking order. A scene supports multiple movies and one of each other type. Display and Window Capture are mutually exclusive. Hide both to work with just the other sources. Keep at most 16 visible layers including the optional title.
 
 During preview or recording, choose **Edit layout**. Drag an unlocked source or use its resize handles. Hold Shift to stretch or Option to bypass snapping. Geometry is saved in 1920 × 1080 coordinates. Editing shows a scaled canvas while the GPU continues rendering the full recording. Select a layer in the edit bar to rotate it around its center (±180°), change opacity or crop each edge by percentage. Cropping scales the retained area into the layer rectangle. **Reset effects** keeps position and size. Choose **Done** to return to the native preview.
+
+## Live controls
+
+- **Pause media**, **Resume media** and **Restart media** affect all movie layers together. Pausing holds the picture and silences movie tracks. Live sources and recording continue.
+- In **Edit layout**, set **Key** to Green or Blue and adjust strength. Brightness, contrast and saturation apply after keying. **Reset effects** also clears the key and color controls.
+- Choose Cut, Fade, Slide or Swipe in Scenes. Timed transitions use 50–5000 ms and blend from the last outgoing frame. Incoming movies restart and their audio cuts over at the start. Keep the same display and camera for live changes. Stop capture to change devices or switch window scenes.
+- During recording, **Monitor · headphones** plays the stereo mix at quarter gain on the default output. Use headphones to prevent feedback. Monitoring starts off and stops with recording. The monitoring path includes the 250 ms mix buffer plus Web Audio scheduling latency.
+
+## Local stream prototype
+
+Start `cargo run -p studio-engine --example Receiver -- 19420` in a separate terminal. Enter 19420 under **Local stream** and start recording. Leave the field empty to disable it. Only use a trusted listener on this Mac. A failed initial connection cancels startup. Later disconnection or queue overflow stops transmission while recording continues.
+
+The local TCP protocol starts with `SSP1`. Each packet carries a one-byte kind, signed 64-bit timestamp at 48 kHz, unsigned 32-bit payload length and payload. Header integers are big-endian. The initial C packet contains the NAL length field width and H.264 parameter sets prefixed by four-byte lengths. V carries AVCC video. A carries 800 stereo PCM16 frames in little-endian order. Timestamps advance independently per track. Public RTMP, RTMPS and SRT publishing are pending.
+
+With the listener running, use `STREAMSTUDIO_TEST_PORT=19420 STREAMSTUDIO_TEST_SECONDS=10 cargo run --locked -- --live-layer-test` to exercise playback commands, all scene transitions, monitor PCM delivery and simultaneous local transmission. This check uses generated media and leaves the speakers silent.
 
 ## Audio and recording
 

@@ -65,6 +65,15 @@ impl Mixer {
         }
     }
 
+    /// Transfer an interval to a second bus before final clipping or quantization.
+    pub fn drain(&mut self, samples: &mut [Stereo]) {
+        for pair in samples {
+            let idx = self.cursor as usize % self.ring.len();
+            *pair = std::mem::take(&mut self.ring[idx]);
+            self.cursor += 1;
+        }
+    }
+
     /// Convert one video interval to interleaved little-endian PCM16 and clear consumed slots.
     pub fn render(&mut self, bytes: &mut [u8; BLOCK * 4]) -> i64 {
         let start = self.cursor;

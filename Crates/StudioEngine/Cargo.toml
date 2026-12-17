@@ -6,3 +6,7 @@ publish = false
 
 [lib]
 path = "Source/Lib.rs"
+
+[[example]]
+name = "Receiver"
+path = "Examples/Receiver.rs"

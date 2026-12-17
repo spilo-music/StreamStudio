@@ -2,6 +2,7 @@
 import LayerControls from '../Components/Layout/LayerControls.vue'
 import PreviewOverlay from '../Components/Layout/PreviewOverlay.vue'
 import { sceneLayers } from '../Services/SceneLayers'
+import { AudioMonitor } from '../Services/AudioMonitor'
 import { invoke } from '@tauri-apps/api/core'
 import { capture, channels, collection, publish } from '../Services/NativeStudio'
 import {
@@ -122,6 +123,10 @@ let readings = 0
 let hidden = false
 async function meters(token: number) {
   try {
+    if (streaming.value && (await invoke<boolean>('stream_failed'))) {
+      streaming.value = false
+      error.value = 'Local stream disconnected. Recording continues.'
+    }
     const levels = await invoke<[number, number][]>('audio_levels')
     if (token !== generation) return
     if (levels.some(([peak]) => peak > -90)) readings++
@@ -242,7 +247,44 @@ async function calibrate() {
   }
 }
 
+const listening = ref(false)
+const monitor = new AudioMonitor()
+const port = ref<number | null>(null)
+const streaming = ref(false)
+const hasMovies = computed(() =>
+  collection.current.value.layers.some((l) => l.kind === MovieKind && l.visible)
+)
+async function playback(kind: 'Pause' | 'Play' | 'Restart') {
+  try {
+    await invoke('scene_action', { action: { kind } })
+    capture.paused.value = kind === 'Pause'
+  } catch (e) {
+    ui.reportError(e)
+  }
+}
+function closeMonitor() {
+  listening.value = false
+  monitor.stop()
+}
+async function toggleMonitor() {
+  if (listening.value) {
+    closeMonitor()
+    return
+  }
+  listening.value = true
+  try {
+    await monitor.start((e) => {
+      listening.value = false
+      ui.reportError(e)
+    })
+  } catch (e) {
+    closeMonitor()
+    ui.reportError(e)
+  }
+}
 let layerTest = false
+let probePort: number | null = null
+let probeScene: SceneCollection | undefined
 async function start(record: boolean, probe = false) {
   busy.value = true
   error.value = ''
@@ -254,7 +296,9 @@ async function start(record: boolean, probe = false) {
     fallbackReason = ''
     if (!probe && !ready.value) throw new Error('Choose a visible display or window first.')
     const fixture = probe ? await invoke<string | null>('layer_fixture') : null
+    capture.paused.value = false
     if (fixture) {
+      probePort = await invoke<number | null>('studio_probe_port')
       layerTest = true
       const scene = new SceneCollection()
       scene.removeLayer('Display Capture')
@@ -265,8 +309,9 @@ async function start(record: boolean, probe = false) {
       scene.geometry('Inset', { x: 0, y: 0, width: 480, height: 270 })
       scene.add(ColorKind, 'Background')
       scene.add(TextKind, 'Studio Layers')
+      probeScene = scene
       await invoke('start', {
-        record: true,
+        output: { record: true, port: probePort },
         target: { kind: 'Studio' },
         layers: sceneLayers(scene.current.value),
         gains: [null, null],
@@ -281,10 +326,11 @@ async function start(record: boolean, probe = false) {
             ? { kind: 'Window', id: picked.value?.id, pid: picked.value?.pid }
             : { kind: 'Display', id: selected.value },
         layers: sceneLayers(collection.current.value),
-        record,
+        output: { record, port: record && port.value ? port.value : null },
         gains: channels.map((c) => (c.muted ? null : c.volume)),
         delays: channels.map((c) => c.syncOffsetMs)
       })
+    streaming.value = record && !!(probePort ?? port.value)
     active.value = record ? 'recording' : 'preview'
     capture.active.value = true
     capture.recording.value = record
@@ -302,6 +348,8 @@ async function start(record: boolean, probe = false) {
 }
 
 async function stop() {
+  closeMonitor()
+  streaming.value = false
   generation++
   clearTimeout(timer)
   clearTimeout(meterTimer)
@@ -354,7 +402,37 @@ onMounted(async () => {
   } else await start(true, true)
   if (active.value) {
     const token = generation
-    if (layerTest) {
+    if (probePort && probeScene) {
+      await invoke('monitor_pcm', { enabled: true })
+      let signal = false
+      for (let i = 0; i < 24; i++) {
+        await pause(40)
+        const mix = new Int16Array(await invoke<ArrayBuffer>('monitor_pcm', { enabled: true }))
+        if (mix.some((sample) => Math.abs(sample) > 1000)) signal = true
+      }
+      await invoke('monitor_pcm', { enabled: false })
+      if (!signal) error.value = 'Missing monitor signal'
+      await invoke('scene_action', { action: { kind: 'Pause' } })
+      await pause(800)
+      await invoke('scene_action', { action: { kind: 'Play' } })
+      await pause(1100)
+      await invoke('scene_action', { action: { kind: 'Restart' } })
+      await pause(950)
+      probeScene.transform('Base', { key: 1, strength: 60, saturation: 40, brightness: 5 })
+      probeScene.update('Studio Layers', { value: 'Studio Effects' })
+      for (const transition of ['fade', 'slide', 'swipe', 'cut']) {
+        probeScene.update('Background', { value: transition === 'slide' ? '#ff0000' : '#008080' })
+        await invoke('scene_action', {
+          action: {
+            kind: 'Switch',
+            transition,
+            duration: 450,
+            layers: sceneLayers(probeScene.current.value)
+          }
+        })
+        await pause(960)
+      }
+    } else if (layerTest) {
       await pause(1500)
       await toggleLayout()
       await pause(500)
@@ -383,6 +461,7 @@ onMounted(async () => {
   })
 })
 onBeforeUnmount(() => {
+  closeMonitor()
   generation++
   clearTimeout(timer)
   clearTimeout(meterTimer)
@@ -453,12 +532,41 @@ onBeforeUnmount(() => {
           aria-label="Lower third"
           placeholder="Lower third · optional title"
         />
+        <label class="flex items-center gap-2"
+          >Local stream · 127.0.0.1
+          <input
+            class="w-24 rounded bg-surface-field p-1"
+            :value="port ?? ''"
+            type="number"
+            placeholder="Off"
+            min="1024"
+            max="65535"
+            :disabled="busy"
+            @change="port = Number(($event.target as HTMLInputElement).value) || null"
+        /></label>
         <span>H.264 · 60 FPS · Movies/StreamStudio · Unmute inputs before recording</span>
       </div>
     </div>
     <LayerControls v-if="active && editing && !layerTest" />
-    <div v-if="active" class="flex shrink-0 items-center gap-3 p-1 text-xs">
+    <div
+      v-if="active"
+      class="flex flex-wrap shrink-0 items-center justify-center gap-3 p-1 text-xs"
+    >
       {{ active === 'preview' ? 'Preview' : 'Recording' }} ·
+      <span v-if="streaming" class="text-green-400">Local stream</span>
+      <button
+        v-if="active === 'recording'"
+        title="Use headphones to avoid microphone feedback"
+        @click="toggleMonitor"
+      >
+        {{ listening ? 'Stop monitor' : 'Monitor · headphones' }}
+      </button>
+      <template v-if="hasMovies">
+        <button @click="playback(capture.paused.value ? 'Play' : 'Pause')">
+          {{ capture.paused.value ? 'Resume media' : 'Pause media' }}
+        </button>
+        <button @click="playback('Restart')">Restart media</button>
+      </template>
       <button class="rounded bg-surface-hover px-2 py-1" @click="toggleLayout">
         {{ editing ? 'Done' : 'Edit layout' }}
       </button>

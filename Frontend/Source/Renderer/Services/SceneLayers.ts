@@ -48,7 +48,7 @@ export function sceneLayers(scene: { layers: Layer[]; title: string }) {
     return {
       name: l.name,
       rect: layerRect(l),
-      effects: l.effects ?? defaultEffects,
+      effects: { ...defaultEffects, ...l.effects },
       ...(kind === 'Movie' ? { gain: (l.volume ?? 100) / 100 } : {}),
       kind,
       value: kind === 'Bitmap' ? bitmap(l) : l.value
