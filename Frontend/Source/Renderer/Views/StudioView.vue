@@ -120,7 +120,9 @@ const protectWindow = computed(() =>
 watch(
   protectWindow,
   (hidden) => {
-    void window.desktop.setCaptureProtection(hidden)
+    void window.desktop.setCaptureProtection(hidden).catch((e: unknown) => {
+      ui.reportError(e)
+    })
   },
   { immediate: true }
 )

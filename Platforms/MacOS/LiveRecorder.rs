@@ -9,13 +9,13 @@ use std::{
     path::PathBuf,
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering},
         mpsc,
     },
     thread,
     time::{Duration, Instant},
 };
-use studio_engine::audio::{BLOCK, Mixer, RATE};
+use studio_engine::audio::{BLOCK, InputClock, Mixer, RATE, levels};
 use videotoolbox::prelude::{Codec, CompressionSession, FrameProperties, HardwareAcceleration};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -23,22 +23,67 @@ const FPS: i32 = 60;
 const DELAY: i64 = 6;
 const TICKS: i64 = BLOCK as i64;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Default)]
 pub struct Inputs {
+    pub title: Option<Arc<[u8]>>,
+    pub delays: [u32; 2],
     pub system: Option<f32>,
     pub mic: Option<f32>,
     pub sync_test: bool,
 }
 
-struct Audio(CMSampleBuffer, f32);
+#[derive(Default)]
+pub struct Channel {
+    gain: AtomicU32,
+    delay: AtomicU32,
+    meter: AtomicU64,
+}
+impl Channel {
+    fn set(&self, gain: f32, delay: u32) {
+        self.gain
+            .store(gain.clamp(0., 2.).to_bits(), Ordering::Relaxed);
+        self.delay.store(delay.min(2000), Ordering::Relaxed);
+    }
+    fn measure(&self, samples: &[[f32; 2]], gain: f32) {
+        let [peak, rms] = levels(samples, gain);
+        let pair = (u64::from(peak.to_bits()) << 32) | u64::from(rms.to_bits());
+        let pair = if pair == 0 {
+            u64::from((-0.0f32).to_bits())
+        } else {
+            pair
+        };
+        self.meter
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |prev| {
+                (prev == 0 || peak > f32::from_bits((prev >> 32) as u32)).then_some(pair)
+            })
+            .ok();
+    }
+    fn read(&self) -> [f32; 2] {
+        let pair = self.meter.swap(0, Ordering::Relaxed);
+        if pair == 0 {
+            [-100.; 2]
+        } else {
+            [
+                f32::from_bits((pair >> 32) as u32),
+                f32::from_bits(pair as u32),
+            ]
+        }
+    }
+}
+struct Audio(CMSampleBuffer, usize);
+struct Bus {
+    channels: Arc<[Channel; 2]>,
+    clocks: [InputClock; 2],
+}
+
 struct SoundHandler {
     tx: mpsc::SyncSender<Audio>,
-    gain: f32,
+    index: usize,
     drops: Arc<AtomicU64>,
 }
 impl SCStreamOutputTrait for SoundHandler {
     fn did_output_sample_buffer(&self, sample: CMSampleBuffer, _: SCStreamOutputType) {
-        if self.tx.try_send(Audio(sample, self.gain)).is_err() {
+        if self.tx.try_send(Audio(sample, self.index)).is_err() {
             self.drops.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -57,6 +102,8 @@ impl VideoHandler {
 }
 
 pub struct Recording {
+    channels: Arc<[Channel; 2]>,
+    enabled: [bool; 2],
     stop: Arc<AtomicBool>,
     cutoff: Arc<AtomicI64>,
     worker: Option<thread::JoinHandle<std::result::Result<PathBuf, String>>>,
@@ -80,19 +127,24 @@ impl Recording {
             return Err("Recording already exists".into());
         }
         let cutoff = Arc::new(AtomicI64::new(i64::MAX));
-        let (video, frames) = mpsc::sync_channel(5);
+        let (video, frames) = mpsc::sync_channel(7);
         let (audio, sound) = mpsc::sync_channel(64);
         let drops = Arc::<AtomicU64>::default();
         let audio_drops = Arc::<AtomicU64>::default();
-        for (gain, kind) in [
+        let channels = Arc::<[Channel; 2]>::default();
+        for (index, (gain, kind)) in [
             (inputs.system, SCStreamOutputType::Audio),
             (inputs.mic, SCStreamOutputType::Microphone),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             if let Some(gain) = gain {
+                channels[index].set(gain, inputs.delays[index]);
                 stream.add_output_handler(
                     SoundHandler {
                         tx: audio.clone(),
-                        gain,
+                        index,
                         drops: audio_drops.clone(),
                     },
                     kind,
@@ -101,12 +153,16 @@ impl Recording {
         }
         let stop = Arc::<AtomicBool>::default();
         let recorder = Recorder {
+            bus: Bus {
+                channels: channels.clone(),
+                clocks: Default::default(),
+            },
             frames,
             sound,
             stop: stop.clone(),
             cutoff: cutoff.clone(),
             drops: drops.clone(),
-            inputs,
+            inputs: inputs.clone(),
             audio_drops,
         };
         let (ready, wait) = mpsc::channel();
@@ -127,12 +183,24 @@ impl Recording {
         }
         Ok((
             Self {
+                channels,
+                enabled: [inputs.system.is_some(), inputs.mic.is_some()],
                 stop,
                 cutoff,
                 worker: Some(worker),
             },
             VideoHandler { tx: video, drops },
         ))
+    }
+    pub fn adjust(&self, index: usize, gain: f32, delay: u32) -> std::result::Result<(), String> {
+        if self.enabled.get(index) != Some(&true) {
+            return Err("Enable the input before starting a recording".into());
+        }
+        self.channels[index].set(gain, delay);
+        Ok(())
+    }
+    pub fn meters(&self) -> [[f32; 2]; 2] {
+        self.channels.each_ref().map(Channel::read)
     }
     pub fn mark_end(&self) {
         if let Ok(end) = ticks(CMClock::host_time_clock().time()) {
@@ -171,6 +239,7 @@ fn append(mut write: impl FnMut() -> std::result::Result<(), AVWriterError>) -> 
 }
 
 struct Recorder {
+    bus: Bus,
     frames: mpsc::Receiver<CMSampleBuffer>,
     sound: mpsc::Receiver<Audio>,
     stop: Arc<AtomicBool>,
@@ -181,6 +250,8 @@ struct Recorder {
 }
 
 struct Output {
+    composite: Option<crate::compositor::Composite>,
+    test_channel: Arc<[Channel; 2]>,
     encoder: CompressionSession,
     writer: Writer,
     video: InputId,
@@ -209,8 +280,12 @@ impl Output {
     fn emit(&mut self, buffer: &CVPixelBuffer) -> Result<()> {
         let pts = CMTime::new(self.next, FPS);
         let surface = buffer.io_surface().ok_or("Missing video surface")?;
+        let image = match self.composite.as_mut() {
+            Some(compositor) => compositor.render(&surface)?,
+            None => &surface,
+        };
         let encoded = self.encoder.encode_with_properties(
-            &surface,
+            image,
             pts,
             FrameProperties::new().with_force_key_frame(self.next == 0),
         )?;
@@ -250,6 +325,7 @@ impl Output {
                 *pair = [0.12 * (i as f32 * std::f32::consts::TAU / 48.).sin(); 2];
             }
             self.mixer.mix(pts, 48000, 1., &tone);
+            self.test_channel[0].measure(&tone, 1.);
         }
         self.flashed = white;
         Ok(())
@@ -268,7 +344,12 @@ fn frame_index(delta: i64, next: i64) -> i64 {
 }
 
 impl Recorder {
-    fn run(self, path: PathBuf, (w, h): (u32, u32), ready: mpsc::Sender<()>) -> Result<PathBuf> {
+    fn run(
+        mut self,
+        path: PathBuf,
+        (w, h): (u32, u32),
+        ready: mpsc::Sender<()>,
+    ) -> Result<PathBuf> {
         let writer = Writer::create(&path, FileType::Mp4)?;
         let make_encoder = |mode| {
             CompressionSession::builder(w as i32, h as i32, Codec::H264)
@@ -290,7 +371,17 @@ impl Recorder {
         // Warm up VideoToolbox before the stream starts. Only the format enters the writer.
         let surface = IOSurface::create(w as usize, h as usize, u32::from_be_bytes(*b"BGRA"), 4)
             .ok_or("Cannot allocate warmup surface")?;
-        let warm = encoder.encode(&surface, CMTime::new(-1, FPS))?;
+        let mut composite = self
+            .inputs
+            .title
+            .as_deref()
+            .map(|pixels| crate::compositor::Composite::new(w as usize, h as usize, pixels))
+            .transpose()?;
+        let warmup = match composite.as_mut() {
+            Some(compositor) => compositor.render(&surface)?,
+            None => &surface,
+        };
+        let warm = encoder.encode(warmup, CMTime::new(-1, FPS))?;
         let video = writer
             .add_video_input_from_sample(warm.cm_sample_buffer().ok_or("Missing H.264 format")?)?;
         drop(warm);
@@ -304,6 +395,8 @@ impl Recorder {
         writer.start_session(CMTime::new(0, FPS))?;
         ready.send(())?;
         let mut out = Output {
+            composite,
+            test_channel: self.bus.channels.clone(),
             encoder,
             writer,
             video,
@@ -316,6 +409,7 @@ impl Recorder {
             sync_test: self.inputs.sync_test,
         };
         let mut previous = None;
+        let mut spare = None;
         let mut base = None;
         let clock = CMClock::host_time_clock();
         let mut received = 0u64;
@@ -338,7 +432,18 @@ impl Recorder {
                 let delta = time - epoch;
                 let index = frame_index(delta, out.next);
                 received += 1;
-                if index >= out.next {
+                if index < out.next {
+                    // Save an unused oversampled image for a gap in the next slot.
+                    spare = Some((buffer, delta));
+                } else {
+                    if let Some((candidate, pts)) = spare.take()
+                        && index > out.next
+                        && (out.next * TICKS - pts).abs() <= TICKS
+                    {
+                        out.test_pulse(&candidate, pts)?;
+                        out.emit(&candidate)?;
+                        previous = Some(candidate);
+                    }
                     if let Some(ref last) = previous {
                         out.hold_until(last, index)?;
                     }
@@ -351,18 +456,18 @@ impl Recorder {
             }
             if let Some(epoch) = base {
                 for packet in self.sound.try_iter().take(64) {
-                    mix_packet(&mut out.mixer, packet, epoch, &mut scratch)?;
+                    mix_packet(&mut self.bus, &mut out.mixer, packet, epoch, &mut scratch)?;
                 }
                 if idle && let Some(ref last) = previous {
                     let wall =
                         ticks(clock.time())?.min(self.cutoff.load(Ordering::Acquire)) - epoch;
-                    out.hold_until(last, wall.div_euclid(TICKS) - 3)?;
+                    out.hold_until(last, wall.div_euclid(TICKS) - 6)?;
                 }
             }
         }
         let epoch = base.ok_or("Recording stopped before the first video frame")?;
         for packet in self.sound.try_iter() {
-            mix_packet(&mut out.mixer, packet, epoch, &mut scratch)?
+            mix_packet(&mut self.bus, &mut out.mixer, packet, epoch, &mut scratch)?
         }
         if let Some(ref last) = previous {
             out.hold_until(
@@ -393,8 +498,9 @@ impl Recorder {
 }
 
 fn mix_packet(
+    bus: &mut Bus,
     mixer: &mut Mixer,
-    Audio(sample, gain): Audio,
+    Audio(sample, index): Audio,
     base: i64,
     scratch: &mut Vec<[f32; 2]>,
 ) -> Result<()> {
@@ -420,8 +526,13 @@ fn mix_packet(
     let second = list.get(1).map(|p| p.data());
     let frames = usize::try_from(sample.num_samples())?;
     decode_float_pcm(channels, frames, first, second, scratch)?;
-    mixer.mix(
-        ticks(sample.presentation_timestamp())? - base,
+    let channel = &bus.channels[index];
+    let gain = f32::from_bits(channel.gain.load(Ordering::Relaxed));
+    let offset = i64::from(channel.delay.load(Ordering::Relaxed)) * 48;
+    channel.measure(scratch, gain);
+    bus.clocks[index].mix(
+        mixer,
+        ticks(sample.presentation_timestamp())? - base + offset,
         rate,
         gain,
         scratch,
@@ -458,6 +569,17 @@ fn decode_float_pcm(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn holds_the_loudest_packet_until_polled_and_bounds_controls() {
+        let c = Channel::default();
+        c.set(3., 2500);
+        assert_eq!(f32::from_bits(c.gain.load(Ordering::Relaxed)), 2.);
+        assert_eq!(c.delay.load(Ordering::Relaxed), 2000);
+        c.measure(&[[1., 1.]], 1.);
+        c.measure(&[[0.25, 0.25]], 1.);
+        assert_eq!(c.read(), [0., 0.]);
+        assert_eq!(c.read(), [-100.; 2]);
+    }
     #[test]
     fn corrects_small_jitter_without_skipping_real_gaps() {
         assert_eq!(frame_index(0, 0), 0);

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { invoke } from '@tauri-apps/api/core'
-import { Monitor, SlidersHorizontal, Video, Square, ScreenShare } from 'lucide-vue-next'
+import { capture, channels, hasDisplay, publish } from '../Services/NativeStudio'
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import WidgetCard from '../Components/Common/WidgetCard.vue'
+import { useUiStore } from '../Stores/UiStore'
+import { useAudioStore } from '../Stores/AudioStore'
 import { drawFrame, formatElapsed } from '../Services/CapturePreview'
 
 interface Display {
@@ -11,12 +12,54 @@ interface Display {
   height: number
 }
 const displays = ref<Display[]>([])
-const selected = ref<number>()
-const audio = ref(false)
-const microphone = ref(false)
-const systemGain = ref(100)
-const micGain = ref(100)
-const busy = ref(false)
+const selected = capture.display
+const title = ref('')
+function titleBitmap(text: string) {
+  if (!text.trim()) return null
+  const bitmap = document.createElement('canvas')
+  bitmap.width = 384
+  bitmap.height = 48
+  const ctx = bitmap.getContext('2d')
+  if (!ctx) throw new Error('Title renderer unavailable')
+  ctx.fillStyle = '#111827'
+  ctx.fillRect(0, 0, 384, 48)
+  ctx.fillStyle = '#34d399'
+  ctx.fillRect(0, 0, 8, 48)
+  ctx.font = '600 22px system-ui'
+  ctx.fillStyle = 'white'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(text.trim(), 20, 24, 352)
+  const bytes = ctx.getImageData(0, 0, 384, 48).data
+  for (let i = 0; i < bytes.length; i += 4) {
+    const red = bytes[i] ?? 0
+    bytes[i] = bytes[i + 2] ?? 0
+    bytes[i + 2] = red
+  }
+  return Array.from(bytes)
+}
+const busy = capture.busy
+const ui = useUiStore()
+const audio = useAudioStore()
+let meterTimer = 0
+let readings = 0
+let hidden = false
+async function meters(token: number) {
+  try {
+    const levels = await invoke<[number, number][]>('audio_levels')
+    if (token !== generation) return
+    if (levels.some(([peak]) => peak > -90)) readings++
+    publish('Audio.LevelsUpdated', {
+      levels: channels.map((c, i) => ({
+        name: c.name,
+        peakDb: levels[i]?.[0] ?? -100,
+        rmsDb: levels[i]?.[1] ?? -100
+      }))
+    })
+  } catch (e) {
+    if (token === generation) ui.reportError(e)
+  }
+  if (token === generation) meterTimer = window.setTimeout(() => void meters(token), 50)
+}
 const active = ref<'preview' | 'recording' | null>(null)
 const error = ref('')
 const saved = ref('')
@@ -50,6 +93,15 @@ async function preview(token: number) {
     if (token !== generation || !canvas.value) return
     const now = performance.now()
     if (now - started - elapsed.value >= 200) elapsed.value = now - started
+    if (ui.dialog !== null) {
+      if (!hidden) {
+        hidden = true
+        await invoke('clear_preview')
+      }
+      if (token === generation) timer = window.setTimeout(() => void preview(token), 100)
+      return
+    }
+    hidden = false
     if (metal.value) {
       const { x, y, width, height } = canvas.value.getBoundingClientRect()
       try {
@@ -106,19 +158,27 @@ async function start(record: boolean, probe = false) {
     metal.value = true
     submitted = 0
     fallbackReason = ''
-    if (probe) await invoke('start_probe')
+    if (!probe && !hasDisplay())
+      throw new Error('Add a visible Display Capture to the active scene.')
+    if (!probe && !selected.value) throw new Error('Choose a display first.')
+    if (probe) await invoke('start_probe', { title: titleBitmap('StreamStudio · Metal') })
     else
       await invoke('start', {
         id: selected.value,
+        title: titleBitmap(title.value),
         record,
-        audio: audio.value ? systemGain.value / 100 : null,
-        microphone: microphone.value ? micGain.value / 100 : null
+        gains: channels.map((c) => (c.muted ? null : c.volume)),
+        delays: channels.map((c) => c.syncOffsetMs)
       })
     active.value = record ? 'recording' : 'preview'
+    capture.active.value = true
+    capture.recording.value = record
+    capture.enabled = new Set(channels.filter((c) => !c.muted).map((c) => c.name))
     started = performance.now()
     elapsed.value = 0
     await nextTick()
     void preview(++generation)
+    if (record) void meters(generation)
   } catch (e) {
     error.value = String(e)
   } finally {
@@ -129,6 +189,7 @@ async function start(record: boolean, probe = false) {
 async function stop() {
   generation++
   clearTimeout(timer)
+  clearTimeout(meterTimer)
   busy.value = true
   try {
     presented = await invoke<number>('clear_preview').catch(() => 0)
@@ -136,18 +197,40 @@ async function stop() {
   } catch (e) {
     error.value = [error.value, String(e)].filter(Boolean).join(' · ')
   } finally {
+    capture.active.value = false
+    capture.recording.value = false
+    audio.clearLevels()
     active.value = null
     busy.value = false
   }
 }
 
 onMounted(async () => {
+  capture.start = async () => {
+    if (busy.value || capture.recording.value) return
+    if (active.value) await stop()
+    if (!selected.value) await refresh()
+    if (!selected.value) return
+    await start(true)
+  }
+  capture.stop = stop
   await stop()
   const duration = await invoke<number>('live_probe')
   if (!duration) return
   const pause = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms))
-  await pause(900)
-  await start(true, true)
+  await pause(600)
+  ui.openDialog('Settings')
+  await pause(300)
+  const settingsReady = document.querySelectorAll('[role="dialog"] nav button').length === 7
+  ui.closeDialog()
+  await pause(350)
+  if (
+    document.querySelectorAll('.studio-grid .widget-card').length !== 4 ||
+    !settingsReady ||
+    audio.channels.length !== 2
+  ) {
+    error.value = 'Studio panels, settings or mixer missing'
+  } else await start(true, true)
   if (active.value) {
     const token = generation
     await pause(duration)
@@ -157,148 +240,67 @@ onMounted(async () => {
     frames: submitted,
     presented,
     success: !error.value && !fallbackReason,
+    readings,
     message: [fallbackReason, error.value, saved.value].filter(Boolean).join(' ')
   })
 })
 onBeforeUnmount(() => {
   generation++
   clearTimeout(timer)
+  clearTimeout(meterTimer)
 })
 </script>
 <template>
-  <main class="flex h-full flex-col gap-3 p-4">
-    <header class="flex items-center gap-3 py-1">
-      <Video class="text-primary" :size="22" />
-      <h1 class="text-base font-semibold">StreamStudio</h1>
-      <span class="text-content-muted">2.0 · macOS</span>
-      <span class="ml-auto flex items-center gap-2" role="status">
-        <span
-          class="h-2 w-2 rounded-full"
-          :class="
-            active === 'recording' ? 'bg-status-live' : active ? 'bg-primary' : 'bg-content-muted'
-          "
+  <div class="flex min-h-0 flex-1 flex-col items-center bg-surface-preview">
+    <div class="flex min-h-0 w-full flex-1 items-center justify-center">
+      <canvas v-if="active" ref="canvas" class="h-full w-full object-contain" />
+      <div v-else class="flex flex-col items-center gap-2 text-xs text-content-secondary">
+        <div class="flex items-center gap-2">
+          <button :disabled="busy" class="rounded bg-surface-hover px-3 py-2" @click="refresh">
+            {{ displays.length ? 'Refresh displays' : 'Find displays' }}
+          </button>
+          <select
+            v-if="displays.length"
+            v-model="selected"
+            :disabled="busy"
+            class="rounded bg-surface-field p-2"
+            aria-label="Display"
+          >
+            <option v-for="(d, i) in displays" :key="d.id" :value="d.id">
+              Display {{ i + 1 }} · {{ d.width }} × {{ d.height }}
+            </option>
+          </select>
+          <button
+            v-if="selected"
+            :disabled="busy"
+            class="rounded bg-surface-hover px-3 py-2"
+            @click="start(false)"
+          >
+            Preview
+          </button>
+          <button :disabled="busy" class="rounded bg-surface-hover px-3 py-2" @click="calibrate">
+            {{ calibrating ? 'Encoding…' : 'Create test clip' }}
+          </button>
+        </div>
+        <input
+          v-model="title"
+          type="text"
+          maxlength="48"
+          :disabled="busy"
+          class="w-72 rounded bg-surface-field px-3 py-1 text-content-primary"
+          aria-label="Lower third"
+          placeholder="Lower third · optional title"
         />
-        {{
-          busy
-            ? calibrating
-              ? 'Encoding test clip…'
-              : 'Working…'
-            : active === 'recording'
-              ? 'Recording'
-              : active
-                ? 'Preview only'
-                : 'Idle'
-        }}
-        <span v-if="active" class="text-content-secondary">{{
-          metal ? 'Metal' : 'Canvas fallback'
-        }}</span>
-        <span v-if="active" class="font-mono tabular-nums">{{ formatElapsed(elapsed) }}</span>
-      </span>
-    </header>
-    <div class="grid min-h-0 flex-1 grid-cols-[1fr_272px] gap-3">
-      <WidgetCard title="Preview" :icon="Monitor">
-        <div class="flex min-h-0 flex-1 items-center justify-center bg-surface-preview">
-          <canvas v-if="active" ref="canvas" class="h-full w-full object-contain" />
-          <div v-else class="flex flex-col items-center gap-3 text-content-secondary">
-            <ScreenShare :size="40" :stroke-width="1.25" class="text-content-muted" />
-            {{ selected ? 'Start preview or record this display' : 'Select a display to begin' }}
-          </div>
-        </div>
-      </WidgetCard>
-      <WidgetCard title="Capture" :icon="SlidersHorizontal">
-        <div class="flex flex-1 flex-col gap-4 overflow-auto p-4">
-          <fieldset :disabled="busy || !!active" class="flex flex-col gap-4 disabled:opacity-60">
-            <button class="rounded-md bg-surface-hover p-2" @click="refresh">
-              {{ displays.length ? 'Refresh displays' : 'Find displays' }}
-            </button>
-            <select
-              v-if="displays.length"
-              v-model="selected"
-              aria-label="Display"
-              class="rounded-md bg-surface-field p-2"
-            >
-              <option v-for="(d, i) in displays" :key="d.id" :value="d.id">
-                Display {{ i + 1 }} · {{ d.width }} × {{ d.height }}
-              </option>
-            </select>
-            <p class="text-xs leading-5 text-content-muted">
-              Allow screen recording in macOS Privacy &amp; Security. Preview is silent.
-            </p>
-            <label class="flex gap-2"
-              ><input v-model="audio" type="checkbox" class="accent-primary" />Record system
-              audio</label
-            >
-            <label v-if="audio" class="grid gap-1"
-              >System level · {{ systemGain }}%
-              <input
-                v-model.number="systemGain"
-                type="range"
-                min="0"
-                max="200"
-                class="w-full accent-primary"
-              />
-            </label>
-            <label class="flex gap-2"
-              ><input v-model="microphone" type="checkbox" class="accent-primary" />Record
-              microphone</label
-            >
-            <label v-if="microphone" class="grid gap-1"
-              >Microphone level · {{ micGain }}%
-              <input
-                v-model.number="micGain"
-                type="range"
-                min="0"
-                max="200"
-                class="w-full accent-primary"
-              />
-            </label>
-          </fieldset>
-          <div v-if="!active" class="rounded-md bg-surface-raised p-3">
-            <button
-              class="w-full rounded-md bg-surface-hover p-2 font-semibold disabled:opacity-40"
-              :disabled="busy"
-              @click="calibrate"
-            >
-              Create test clip
-            </button>
-            <p class="mt-2 text-xs leading-5 text-content-secondary">
-              2 s · 1080p60 · H.264 + AAC<br />Color bars and tone only. No screen or microphone
-              access.
-            </p>
-          </div>
-          <div class="mt-auto flex flex-col gap-2">
-            <p class="pb-2 text-xs leading-5 text-content-secondary">
-              H.264 · MP4 · 60 FPS target<br />Movies / StreamStudio
-            </p>
-            <button
-              v-if="active"
-              :disabled="busy"
-              class="flex items-center justify-center gap-2 rounded-md bg-status-danger p-3 font-semibold"
-              @click="stop"
-            >
-              <Square :size="14" />Stop {{ active }}
-            </button>
-            <template v-else>
-              <button
-                :disabled="busy || !selected"
-                class="rounded-md bg-surface-hover p-3 disabled:opacity-40"
-                @click="start(false)"
-              >
-                Start preview
-              </button>
-              <button
-                :disabled="busy || !selected"
-                class="rounded-md bg-primary p-3 font-semibold text-black disabled:opacity-40"
-                @click="start(true)"
-              >
-                Start recording
-              </button>
-            </template>
-          </div>
-        </div>
-      </WidgetCard>
+        <span>H.264 · 60 FPS · Movies/StreamStudio · Unmute inputs before recording</span>
+      </div>
     </div>
-    <p v-if="error" role="alert" class="select-text break-all text-status-warning">{{ error }}</p>
-    <p v-if="saved" class="select-text break-all">Saved to {{ saved }}</p>
-  </main>
+    <div v-if="active" class="flex shrink-0 items-center gap-3 p-1 text-xs">
+      {{ active === 'preview' ? 'Preview' : 'Recording' }} ·
+      {{ metal ? 'Metal' : 'Canvas fallback' }} · {{ formatElapsed(elapsed) }}
+      <button v-if="active === 'preview'" :disabled="busy" @click="stop">Stop preview</button>
+    </div>
+    <p v-if="error || saved" class="max-w-full truncate p-1 text-xs" :title="error || saved">
+      {{ error || saved }}
+    </p>
+  </div>
 </template>

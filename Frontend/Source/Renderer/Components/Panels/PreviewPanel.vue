@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Monitor } from 'lucide-vue-next'
 import WidgetCard from '@Renderer/Components/Common/WidgetCard.vue'
-import PreviewCanvas from '@Renderer/Components/Layout/PreviewCanvas.vue'
+import PreviewCanvas from '@Renderer/Views/CaptureView.vue'
 import SessionInfoPanel from '@Renderer/Components/Panels/SessionInfoPanel.vue'
 import { t } from '@Renderer/Services/I18n'
 </script>

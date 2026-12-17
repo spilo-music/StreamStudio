@@ -1,10 +1,10 @@
+use crate::compositor::{self, Title};
 use apple_cf::cv::CVPixelBuffer;
 use block2::RcBlock;
 use core::{cell::RefCell, ptr::NonNull};
 use objc2::{MainThreadMarker, rc::Retained, runtime::ProtocolObject};
 use objc2_app_kit::NSView;
 use objc2_foundation::{NSPoint, NSRect, NSSize};
-use objc2_io_surface::IOSurfaceRef;
 use objc2_metal::*;
 use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer, CATransaction};
 use std::sync::{
@@ -52,6 +52,7 @@ impl Bounds {
 }
 
 struct Preview {
+    title: Option<Title>,
     view: Retained<NSView>,
     layer: Retained<CAMetalLayer>,
     device: Retained<ProtocolObject<dyn MTLDevice>>,
@@ -69,8 +70,13 @@ const PENDING: u8 = 1;
 const FAILED: u8 = 2;
 
 impl Preview {
-    fn new(parent: &NSView, mtm: MainThreadMarker) -> Result<Self, &'static str> {
+    fn new(
+        parent: &NSView,
+        mtm: MainThreadMarker,
+        pixels: Option<&[u8]>,
+    ) -> Result<Self, &'static str> {
         let device = MTLCreateSystemDefaultDevice().ok_or("Metal unavailable")?;
+        let title = pixels.map(|p| Title::new(&device, p)).transpose()?;
         let queue = device.newCommandQueue().ok_or("No Metal command queue")?;
         let layer = CAMetalLayer::new();
         layer.setDevice(Some(&device));
@@ -82,6 +88,7 @@ impl Preview {
         view.setHidden(true);
         parent.addSubview(&view);
         Ok(Self {
+            title,
             view,
             layer,
             device,
@@ -147,26 +154,7 @@ impl Preview {
             self.hits += 1;
             cached.clone()
         } else {
-            // SAFETY: the retained, single-plane BGRA buffer owns this IOSurface through GPU completion.
-            let source = unsafe { &*surface.as_ptr().cast::<IOSurfaceRef>() };
-            // SAFETY: dimensions come directly from the validated non-empty pixel buffer.
-            let descriptor = unsafe {
-                MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
-                    MTLPixelFormat::BGRA8Unorm,
-                    width,
-                    height,
-                    false,
-                )
-            };
-            descriptor.setStorageMode(if self.device.hasUnifiedMemory() {
-                MTLStorageMode::Shared
-            } else {
-                MTLStorageMode::Managed
-            });
-            let texture = self
-                .device
-                .newTextureWithDescriptor_iosurface_plane(&descriptor, source, 0)
-                .ok_or("Cannot import IOSurface")?;
+            let texture = compositor::import(&self.device, &surface)?;
             // The texture retains its IOSurface, keeping the surface ID unique until eviction.
             self.imports += 1;
             if self.textures.len() == 8 {
@@ -185,11 +173,7 @@ impl Preview {
             .commandBuffer()
             .ok_or("Metal buffer unavailable")?;
         let blit = cmd.blitCommandEncoder().ok_or("Metal blit unavailable")?;
-        let zero = MTLOrigin { x: 0, y: 0, z: 0 };
-        // SAFETY: both BGRA textures have identical dimensions, one slice and one mip level.
-        unsafe {
-            blit.copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(&texture,0,0,zero,MTLSize{width,height,depth:1},&output,0,0,zero)
-        }
+        compositor::compose(&blit, &texture, &output, self.title.as_ref())?;
         blit.endEncoding();
         let presented = self.presented.clone();
         let on_present = RcBlock::new(move |item: NonNull<ProtocolObject<dyn MTLDrawable>>| {
@@ -221,6 +205,7 @@ impl Preview {
 pub fn render(
     window: &tauri::WebviewWindow,
     bounds: Bounds,
+    pixels: Option<&[u8]>,
     frame: impl FnOnce() -> Option<CVPixelBuffer>,
 ) -> Result<bool, &'static str> {
     let mtm = MainThreadMarker::new().ok_or("Metal requires AppKit main thread")?;
@@ -235,7 +220,7 @@ pub fn render(
     }
     PREVIEW.with_borrow_mut(|slot| {
         if slot.is_none() {
-            *slot = Some(Preview::new(parent, mtm)?)
+            *slot = Some(Preview::new(parent, mtm, pixels)?)
         }
         let preview = slot.as_mut().ok_or("Missing Metal layer")?;
         if preview.status.load(Ordering::Acquire) == PENDING {

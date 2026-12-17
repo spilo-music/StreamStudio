@@ -82,7 +82,7 @@ function handleChange(value: number | number[]): void {
         orientation="vertical"
         :model-value="percent"
         :min="0"
-        :max="100"
+        :max="200"
         :aria-label="t('{name} volume', { name: props.channel.name })"
         @update:model-value="handleChange"
       />

@@ -11,7 +11,7 @@
 | 0 · [Migráció](#p0) | 🟡 Folyamatban | A funkciók, adatok és függőségek leltára ellenőrzött |
 | 1 · [Mac prototípus](#p1) | 🟡 Folyamatban | Valódi előnézet és lejátszható, szinkronos felvétel készült |
 | 2 · [Motor](#p2) | 🟡 Folyamatban | A közös motor determinisztikus teszteken átmegy |
-| 3 · [Stúdiófelület](#p3) | ⚪ Tervezett | A meglévő Vue munkafolyamatok Tauri alatt működnek |
+| 3 · [Stúdiófelület](#p3) | 🟡 Folyamatban | A meglévő Vue munkafolyamatok Tauri alatt működnek |
 | 4 · [Adás és felvétel](#p4) | ⚪ Tervezett | Ellenőrzött próbaadás és párhuzamos felvétel sikeres |
 | 5 · [Haladó funkciók](#p5) | ⚪ Tervezett | A funkcióleltár minden tételéhez van teszt vagy indokolt eltérés |
 | 6 · [Szerver és kiadás](#p6) | ⚪ Tervezett | Aláírt, ellenőrzött Mac-csomag telepíthető és frissíthető |
@@ -40,12 +40,12 @@ A [protokoll](Shared/Protocol/Protocol.json) 42 parancsa és 5 eseménye szolgá
 | Terület | Régi műveletek | Ellenőrzés |
 | --- | --- | --- |
 | System | Ping, GetInfo, Shutdown | ⚪ Nyitott |
-| Scene | List, Create, Remove, Activate, Rename, SetOrder, GetTransition, SetTransition | ⚪ Nyitott |
-| Source | Add, Rename, Remove, List, GetProperties, SetProperties, SetFlags, GetLayout, SetGeometry, SetOrder | ⚪ Nyitott |
+| Scene | List, Create, Remove, Activate, Rename, SetOrder, GetTransition, SetTransition | 🟡 Munkameneten belüli jelenetkezelés |
+| Source | Add, Rename, Remove, List, GetProperties, SetProperties, SetFlags, GetLayout, SetGeometry, SetOrder | 🟡 Jelenetenként egy kijelzőforrás |
 | Stream | Start, Stop, StartMulti | ⚪ Nyitott |
-| Recording | Start, Stop | ⚪ Nyitott |
-| Audio | List, SetVolume, SetMuted, ListDevices, SetDevice, SetMonitoring, GetFilters, SetFilter, SetSyncOffset | ⚪ Nyitott |
-| Preview | GetInfo, Start, Stop, StartShared, StopShared | ⚪ Nyitott |
+| Recording | Start, Stop | 🟡 A felső sáv a Tauri rögzítőt vezérli |
+| Audio | List, SetVolume, SetMuted, ListDevices, SetDevice, SetMonitoring, GetFilters, SetFilter, SetSyncOffset | 🟡 Hangerő, némítás, késleltetés, szintmérők |
+| Preview | GetInfo, Start, Stop, StartShared, StopShared | 🟡 Metal és Canvas |
 | Output | Configure | ⚪ Nyitott |
 | Video | Configure | ⚪ Nyitott |
 
@@ -88,7 +88,8 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [ ] wgpu kompozitor, rétegek, vágás, forgatás, átméretezés, átlátszóság és színkezelés.
 - [x] [Rust hangkeverő](Crates/StudioEngine/Source/AudioEngine.rs) 48 kHz-es sztereó f32 pufferrel, lineáris újramintavételezéssel, bemenetenkénti erősítéssel, csúcsszintméréssel és kimeneti korlátozással.
 - [x] Nem blokkoló hangátadás, időbélyeg szerinti illesztés és videóképenként 800 sztereó mintapár a közös AAC-sávon.
-- [ ] Független eszközórák tartós eltérésének kompenzálása, élő szintkijelzés, monitorozás és külön hangsávok.
+- [x] Bemenetenkénti óraigazítás, 0–2000 ms késleltetés és csúcs/RMS kijelzés felvétel közben. A teszt két órairány eltérését ellenőrzi egy órányi szimulált időbélyegen.
+- [ ] Fizikai bemenetek együttes mérése, monitorozás és külön hangsávok.
 - [ ] Források, jelenetgyűjtemények, egymásba ágyazás és ciklusvédelem.
 - [ ] Serde, SQLite, migrációk, strukturált hibák, naplózás és diagnosztika.
 
@@ -96,7 +97,10 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 ## 3. Meglévő Vue stúdió
 
 - [ ] Electron Main és Preload szolgáltatásainak kiváltása típusos, szűk jogosultságú Tauri parancsokkal és eseményekkel.
-- [ ] StudioView, dokkolható panelek, jelenetek, források, mixer és előnézet összekötése a motorral.
+- [x] A main ágról átvett [StudioView](Frontend/Source/Renderer/Views/StudioView.vue), felső sáv, négy panel, régi párbeszédablakok és hét beállítási oldal betöltése.
+- [x] [Tauri-adapter](Frontend/Source/Renderer/Services/NativeStudio.ts), kijelzőválasztás, Record gomb, élő hangerő, némítás és csatornakésleltetés. Felvétel előtt a kívánt bemeneteket engedélyezni kell.
+- [x] [Metal kompozitor](Platforms/MacOS/MetalCompositor.rs) első változata. Egy kijelző fölé 384 × 48 pixeles, átlátszatlan felirat kerül az előnézeten és a mentett fájlban.
+- [ ] Jelenetek tartós mentése, további forrástípusok, szabadon dokkolható panelek és a többi háttérszolgáltatás. A régi kimeneti profilok még nem vezérlik a rögzítőt.
 - [ ] Kijelölés, csoportosítás, zárolás, sorrend, segédvonalak, másolás, visszavonás és ismétlés.
 - [ ] Beállítások, gyorsbillentyűk, fordítások, sötét téma, Retina és akadálymentesség. WKWebView regressziós tesztek.
 
@@ -141,9 +145,9 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 
 | Mérés | Cél | Eredmény |
 | --- | --- | --- |
-| 1080p60 és UI | 16,67 ms képkockánként, 60 FPS | 60,13 s, 3608 szabályos időbélyeg, 21 ismétlés. A folyamatosan friss kép még ellenőrzés alatt. |
-| Kép és hang eltérése | 20 ms alatt | Szintetikus tesztjel 0,063 ms. Élő képpel és generált hanggal legfeljebb 12,17 ms. A fizikai bemenet mérése nyitott. |
-| Motor miatti képkockavesztés | 0,1% alatt | 1 eldobott bemenet 4926-ból (0,020%) az egyperces próbán. A rövid próbákon 0–1, a tartós terhelés nyitott. |
+| 1080p60 és UI | 16,67 ms képkockánként, 60 FPS | 60,07 s, 3604 szabályos időbélyeg, 7 ismétlés. A folyamatosan friss kép még ellenőrzés alatt. |
+| Kép és hang eltérése | 20 ms alatt | Szintetikus tesztjel 0,063 ms. Élő képpel és generált hanggal legfeljebb 8,81 ms. A fizikai bemenet mérése nyitott. |
+| Motor miatti képkockavesztés | 0,1% alatt | Az egyperces próbán 5054 beérkezett kép, 0 túlcsordulás. A tartós terhelés nyitott. |
 | 8 órás terhelés | Stabil memória, CPU/GPU/RAM napló | Mérésre vár |
 | További profilok | 1440p60, később 4K60 | Mérésre vár |
 
@@ -152,19 +156,22 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 
 ## Helyi ellenőrzés · 2026-12-17
 
-A [Tauri prototípus](https://github.com/spilo-music/StreamStudio/commit/ef3c352) a GitHubon is elérhető a `rust-rewrite` ágon. A teljes StudioView visszakötése a 3. fázis része.
+A [Tauri prototípus](https://github.com/spilo-music/StreamStudio/commit/ef3c352) a GitHubon is elérhető a `rust-rewrite` ágon. A StudioView az alapértelmezett nézet.
 
 | Ellenőrzés | Állapot | Megjegyzés |
 | --- | --- | --- |
 | Tauri 2 és Vue build | 🟢 Kész | macOS 15+ cél, Intel debug csomag. A folyamat elindult. |
-| Rust | 🟢 Kész | 18 egységteszt és 1 külön futtatott hardverteszt sikeres, rustfmt és Clippy rendben |
-| Vue és TypeScript | 🟢 Kész | 214 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
+| Rust | 🟢 Kész | 23 egységteszt és 1 külön futtatott hardverteszt sikeres, rustfmt és Clippy rendben |
+| Vue és TypeScript | 🟢 Kész | 217 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
+| StudioView | 🟢 Betöltve | A csomagolt alkalmazás ellenőrizte a négy fő panelt, a két keverőcsatornát és a Beállítások ablak hét menüpontját. |
+| Metal feliratsáv | 🟢 Kész | A dekóder 3604/3604 képen azonosította a feliratsáv színes szélét és hátterét. |
+| Hangmérők | 🟡 Folyamatban | A tesztjel 60 leolvasásban jelent meg. A fizikai jelutat még mérni kell. |
 | [Metal-előnézet](Platforms/MacOS/MetalPreview.rs) | 🟢 Kész | Intel Macen a GPU visszaigazolta a képkockák megjelenítését. A Canvas a tartalék útvonal. |
 | [Élő MP4](Platforms/MacOS/LiveRecorder.rs) | 🟢 Kész | A négy Intel debug próba minden képkockája dekódolható volt. A H.264 időbélyegek végig az n/60 s ütemet követték. |
-| Stabil élő 1080p60 | 🟡 Folyamatban | A kimenet 60 FPS. Az egyperces próbán 3587 friss és 21 ismételt kép volt. A teljes kijelző és a tartós terhelés még nyitott. |
+| Stabil élő 1080p60 | 🟡 Folyamatban | A kimenet 60 FPS. Az egyperces próbán 3597 friss és 7 ismételt kép volt. A teljes kijelző és a tartós terhelés még nyitott. |
 | VideoToolbox | 🟡 Folyamatban | Intel Macen a kötelező hardveres munkamenet az élő teszteken is elindult. Apple Silicon és szoftveres tartalékút még tesztelendő. |
 | [Hangkeverő](Crates/StudioEngine/Source/AudioEngine.rs) | 🟢 Alapfunkciók | Két kapcsolható bemenet, 0–200% erősítés. Monó, síkonkénti és összefűzött sztereó PCM tesztelve. |
-| Élő kép és teszthang | 🟢 Kész | 60 villanás, 60 hangjel, 2 886 400 dekódolt sztereó mintapár. A legnagyobb eltérés 12,17 ms. |
+| Élő kép és teszthang | 🟢 Kész | 60 villanás, 60 hangjel, 2 883 200 dekódolt sztereó mintapár. A legnagyobb eltérés 8,81 ms. |
 | [Tesztklip](Platforms/MacOS/Calibration.rs) | 🟢 Kész | Két sikeres mentés és független AVAssetReader visszaolvasás. Mindkét fájl 2 s, 120 képkocka, 96 000 sztereó mintapár. |
 | Teljes asztal és hang | ⚪ Tesztre vár | A kijelzőtesztbe csak a saját tesztablak került be. A teljes asztal, a saját ablak kizárása és a valódi rendszerhang és mikrofon késleltetésének ellenőrzése nyitott. |
 
@@ -174,12 +181,16 @@ A [tesztmódok](README.md#native-preview-and-live-recording-checks) csak a sajá
 
 | Próba | Idő | MP4 képek | FPS | Ismétlés | Videósor vesztesége | Metal beküldve / megjelent |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1080p szinkron | 60,133 s | 3608 | 60 | 21 | 1 | 3843 / 3841 |
+| StudioView + felirat + hang | 60,067 s | 3604 | 60 | 7 | 0 | 3878 / 3876 |
+| StudioView 1080p néma | 4,067 s | 244 | 60 | 2 | 0 | 253 / 252 |
+| StudioView 540p ablak | 4,050 s | 243 | 60 | 0 | 0 | 254 / 252 |
+| StudioView 1080p szinkron | 4,067 s | 244 | 60 | 1 | 0 | 255 / 253 |
+| Korábbi 1080p szinkron | 60,133 s | 3608 | 60 | 21 | 1 | 3843 / 3841 |
 | 1080p néma | 4,100 s | 246 | 60 | 3 | 1 | 256 / 254 |
 | 540p ablak | 4,033 s | 242 | 60 | 2 | 1 | 252 / 250 |
 | 1080p szinkron | 4,083 s | 245 | 60 | 11 | 0 | 242 / 240 |
 
-Az egyperces próbán a Metal 7 textúrát importált és 3836 alkalommal használt újra textúrát. A rögzítő legfeljebb 120 bemeneti képet kér másodpercenként. A 60 FPS-es ütem üres helyeire az előző képet írja. Az ismétlések aránya 0,58% volt. A bemeneti sor túlcsordulását külön mérjük.
+A StudioView egyperces próbáján a Metal-előnézet 7 textúrát importált és 3871 alkalommal használt újra textúrát. A kompozitor a rögzítés indulása előtt bemelegszik. Rövid kimaradáskor a rögzítő felhasználhat egy legfeljebb egy képkockányi eltéréssel érkezett, még fel nem használt képet. A rögzítő legfeljebb 120 bemeneti képet kér másodpercenként. A 60 FPS-es ütem üres helyeire az előző képet írja. A két egyperces mérés között az ismétlések aránya 0,58%-ról 0,19%-ra csökkent. Az alsó négy sor a korábbi felület méréseit őrzi. A bemeneti sor túlcsordulását külön mérjük.
 
 A `--live-sync-test` a képernyőről érkező fehér jel eredeti időbélyegén 50 ms-os, 1 kHz-es hangot kever be. A kész fájlban az első fehér kép és az 1000-es abszolút PCM16 szintet átlépő első hangminta időpontját hasonlítjuk össze. Ez a keverést, a kódolást és az MP4 időzítését ellenőrzi. A mikrofon és a rendszerhang a tesztek alatt ki volt kapcsolva.
 
@@ -191,6 +202,7 @@ A Metal számláló a leállításig visszaigazolt megjelenítéseket mutatja. A
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-17 | Az eredeti StudioView visszakötése, élő csatornaszintek, bemeneti óraigazítás, Metal feliratsáv és ritkább képkockaismétlés. | Valódi mikrofon és rendszerhang közös mérése, további rétegek, jelenetek tartós mentése. |
 | 2026-12-17 | Hardveres 60 FPS-es rögzítő, Metal-textúrák újrafelhasználása, saját Rust hangkeverő, egyperces kép-hang próba. | Képkockaismétlések csökkentése, eszközök késleltetése és tartós terhelés. |
 | 2026-12-17 | Natív Metal-előnézet, két élő tesztmód, a fekete képszélek javítása. | Stabil képkockasebesség és hangszinkron mérése. |
 | 2026-12-17 | Közös médiaóra, előnézeti puffer, időmérő és hardveres MP4 tesztjel. Az Intel Macen mért eredmények fent láthatók. | Élő forrás ellenőrzése és közvetlen GPU-előnézet |

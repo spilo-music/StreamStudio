@@ -90,9 +90,10 @@ fn pack(bytes: &[u8], w: usize, h: usize, stride: usize) -> Option<Vec<u8>> {
 }
 
 pub struct Session {
+    title: Option<Arc<[u8]>>,
     stream: SCStream,
     latest: Latest,
-    recording: Option<Recording>,
+    pub recording: Option<Recording>,
     errors: mpsc::Receiver<String>,
 }
 
@@ -109,6 +110,8 @@ impl Session {
         path: Option<PathBuf>,
         audio: Option<f32>,
         microphone: Option<f32>,
+        delays: [u32; 2],
+        title: Option<Vec<u8>>,
     ) -> Result<Self> {
         let content = SCShareableContent::get()?;
         let display = content
@@ -126,10 +129,28 @@ impl Session {
             .with_excluding_applications(&excluded, &[])
             .build()?;
         let (w, h) = dimensions(display.width(), display.height(), 1920);
-        Self::open(filter, w, h, path, audio, microphone, Source::Display)
+        Self::open(
+            filter,
+            w,
+            h,
+            path,
+            Inputs {
+                title: title.map(Arc::from),
+                system: audio,
+                mic: microphone,
+                delays,
+                sync_test: false,
+            },
+            Source::Display,
+        )
     }
 
-    pub fn test_window(id: u32, path: PathBuf, display_test: bool) -> Result<Self> {
+    pub fn test_window(
+        id: u32,
+        path: PathBuf,
+        display_test: bool,
+        title: Option<Vec<u8>>,
+    ) -> Result<Self> {
         let content = SCShareableContent::get()?;
         let window = content
             .windows()
@@ -159,13 +180,24 @@ impl Session {
                 1920,
                 1080,
                 Some(path),
-                None,
-                None,
+                Inputs {
+                    title: title.map(Arc::from),
+                    sync_test: cfg!(debug_assertions)
+                        && std::env::args().any(|a| a == "--live-sync-test"),
+                    ..Default::default()
+                },
                 Source::TestDisplay(crop),
             );
         }
         let filter = SCContentFilter::create().with_window(&window).build()?;
-        Self::open(filter, 960, 540, Some(path), None, None, Source::TestWindow)
+        Self::open(
+            filter,
+            960,
+            540,
+            Some(path),
+            Inputs::default(),
+            Source::TestWindow,
+        )
     }
 
     fn open(
@@ -173,16 +205,17 @@ impl Session {
         w: u32,
         h: u32,
         path: Option<PathBuf>,
-        audio: Option<f32>,
-        microphone: Option<f32>,
+        inputs: Inputs,
         source: Source,
     ) -> Result<Self> {
-        let inputs = Inputs {
-            system: audio.filter(|_| path.is_some()),
-            mic: microphone.filter(|_| path.is_some()),
-            sync_test: cfg!(debug_assertions)
-                && matches!(source, Source::TestDisplay(_))
-                && std::env::args().any(|a| a == "--live-sync-test"),
+        let title = inputs.title.clone();
+        if title.is_some() && (w < 416 || h < 80) {
+            return Err("Display too small for title".into());
+        }
+        let inputs = if path.is_some() {
+            inputs
+        } else {
+            Inputs::default()
         };
         let config = SCStreamConfiguration::new()
             .with_width(w)
@@ -217,6 +250,7 @@ impl Session {
         stream.add_output_handler(Preview(latest.clone(), video), SCStreamOutputType::Screen)?;
         stream.start_capture()?;
         Ok(Self {
+            title,
             stream,
             latest,
             recording,
@@ -232,7 +266,7 @@ impl Session {
         if let Ok(error) = self.errors.try_recv() {
             return Err(error.into());
         }
-        crate::metal_preview::render(window, bounds, || self.latest.take())
+        crate::metal_preview::render(window, bounds, self.title.as_deref(), || self.latest.take())
             .map_err(|e| format!("GPU: {e}").into())
     }
 

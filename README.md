@@ -2,7 +2,7 @@
 
 [Migration checklist and status](RustRewriteTODO.md) · [Windows baseline](https://github.com/spilo-music/StreamStudio/tree/main)
 
-This branch is a Rust and Tauri 2 prototype. The capture view reuses Vue 3, Pinia, PrimeVue, Tailwind and the existing studio theme. The full StudioView, streaming, accounts and updates are pending. The legacy sources remain available for migration tests.
+This branch is a Rust and Tauri 2 prototype. The original Vue StudioView from main loads at startup, including the scene and source panels, mixer, preview, settings and dialogs. NativeStudio connects the Pinia stores to Tauri. Scene changes last for this session. Each scene supports one visible display source. Streaming, accounts, updates, global hotkeys, audio monitoring, filters and custom encoder profiles still need native services. The legacy sources remain available for migration tests.
 
 ## Local development
 
@@ -17,13 +17,15 @@ Choose **Create test clip** to check the hardware H.264 encoder without granting
 
 Run `cargo test -p studio-engine` for the portable clock, signal and preview buffer tests. After building the renderer, run `cargo test -p streamstudio encode_calibration_clip -- --ignored --nocapture` on a Mac to write a temporary clip and verify that a second write cannot overwrite it. The test prints the file path for playback checks.
 
-Choose **Find displays** to request screen access. Select a display and start a silent preview or a recording. System and microphone audio default to off. Enable either input and set its gain (0–200%) before recording. The Rust mixer places mono or stereo Float32 packets on the video timeline, resamples to 48 kHz, sums the two inputs and clamps the result before AAC encoding. It buffers 100 ms of sound to accommodate late packets. The recording contains a single stereo mix. Stop preview before recording. Stop recording before opening the MP4 in Movies/StreamStudio. Record only content you have permission to capture.
+Choose **Find displays** to request screen access. Select a display and start a silent preview or a recording. Enter an optional lower third before starting. The Metal compositor uploads the 384 × 48 title once per output and draws it over the display in both the native preview and MP4. Canvas fallback shows the source alone.
+
+Unmute Desktop Audio or Microphone in the original mixer before pressing **Record**. Both default to muted. During recording, adjust gain (0–200%), mute or set the channel delay (0–2000 ms) in audio settings. An input left off at startup requires a new recording. The peak and RMS meters report the loudest packet in each 50 ms interval. Each input clock adjusts the resampled packet length by up to one sample to compensate for slow drift. The Rust mixer places mono or stereo Float32 packets on the video timeline, resamples to 48 kHz, sums the two inputs and clamps the result before AAC encoding. It buffers 100 ms of sound to accommodate late packets. The recording contains a single stereo mix. Starting a recording automatically stops silent preview. Stop recording before opening the MP4 in Movies/StreamStudio. Record only content you have permission to capture.
 
 Run `bun run test` for the Rust and frontend suites. Run `bun run lint` after building the UI. The Windows PowerShell updater tests run only on Windows. The old Electron main and preload sources are outside the Tauri build and type checks.
 
 ## Native preview and live recording checks
 
-The macOS preview imports the captured BGRA IOSurface as a Metal texture, then copies it on the GPU into a CAMetalLayer drawable. The Vue renderer supplies the panel bounds. Pixel data stays out of JavaScript on the Metal path. The preview keeps up to eight textures keyed by IOSurface ID and allows one GPU command in flight. A separate worker warms up VideoToolbox before capture and passes captured surfaces to the H.264 encoder. The writer schedules 60 frames per second, reusing the previous image during gaps or static content. The log separates repeats from video and audio queue overflows. If Metal setup or rendering fails, the status changes to **Canvas fallback** and the renderer requests downsampled CPU frames.
+The macOS preview imports the captured BGRA IOSurface as a Metal texture, then copies it on the GPU into a CAMetalLayer drawable. The Vue renderer supplies the panel bounds. Captured pixels stay out of JavaScript on the Metal path. The preview keeps up to eight textures keyed by IOSurface ID and allows one GPU command in flight. A separate worker warms up VideoToolbox before capture and passes captured surfaces to the H.264 encoder. The writer schedules 60 frames per second, reusing the previous image during gaps or static content. The log separates repeats from video and audio queue overflows. If Metal setup or rendering fails, the status changes to **Canvas fallback** and the renderer requests downsampled CPU frames.
 
 On a Mac with a graphical session, run these checks separately after `bun run ui`.
 
@@ -33,7 +35,7 @@ cargo run --locked -- --live-display-test
 STREAMSTUDIO_TEST_SECONDS=60 cargo run --locked -- --live-sync-test
 ```
 
-All three debug checks create a moving color pattern in a dedicated window owned by StreamStudio. The first captures that window directly at 960 × 540. The other two select its display, includes only that window, crops to its bounds and scales the result to 1920 × 1080. The source window is 640 × 360 points. All disable cursor, system audio and microphone capture. If the source cannot be identified, the test stops. macOS may require screen recording permission.
+The debug checks verify four studio panels, seven settings pages and two mixer channels. Both 1080p checks add a Metal title. All three checks create a moving color pattern in a dedicated window owned by StreamStudio. The first captures that window directly at 960 × 540. The other two select its display, include only that window, crop to its bounds and scale the result to 1920 × 1080. The source window is 640 × 360 points. All disable cursor, system audio and microphone capture. If the source cannot be identified, the test stops. macOS may require screen recording permission.
 
 The sync check detects the white patch at the top center of the captured image and feeds a 50 ms, 1 kHz tone to the mixer at the original capture timestamp. Compare the first white frame of each pulse with the first decoded PCM16 sample above 1000 in absolute amplitude. Check for matching counts, less than 20 ms of skew and frame timestamps at n/60 seconds. This measures the recording pipeline. Physical input latency and independent device clock drift require separate checks.
 

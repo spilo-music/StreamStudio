@@ -1,4 +1,7 @@
 #[cfg(target_os = "macos")]
+#[path = "../../../Platforms/MacOS/MetalCompositor.rs"]
+mod compositor;
+#[cfg(target_os = "macos")]
 #[path = "../../../Platforms/MacOS/LiveRecorder.rs"]
 mod live_recorder;
 
@@ -58,6 +61,31 @@ fn clear_preview() -> u32 {
     metal_preview::clear()
 }
 
+#[tauri::command]
+fn audio_levels(state: State<'_, Active>) -> Result<[[f32; 2]; 2]> {
+    let guard = state.lock().map_err(|_| "Capture unavailable")?;
+    Ok(guard
+        .as_ref()
+        .and_then(|s| s.recording.as_ref())
+        .map_or([[-100.; 2]; 2], live_recorder::Recording::meters))
+}
+#[tauri::command]
+fn adjust_audio(state: State<'_, Active>, index: usize, gain: f32, delay: u32) -> Result<()> {
+    let guard = state.lock().map_err(|_| "Capture unavailable")?;
+    guard
+        .as_ref()
+        .and_then(|s| s.recording.as_ref())
+        .ok_or("Recording inactive")?
+        .adjust(index, gain, delay)
+}
+
+#[tauri::command]
+fn protect_window(window: tauri::WebviewWindow, enabled: bool) -> Result<()> {
+    window
+        .set_content_protected(enabled)
+        .map_err(|e| e.to_string())
+}
+
 fn probe_mode() -> bool {
     cfg!(debug_assertions)
         && std::env::args().any(|a| {
@@ -82,19 +110,37 @@ fn live_probe() -> u32 {
 }
 
 #[tauri::command]
-fn probe_done(app: tauri::AppHandle, frames: u32, presented: u32, success: bool, message: String) {
+fn probe_done(
+    app: tauri::AppHandle,
+    frames: u32,
+    presented: u32,
+    readings: u32,
+    success: bool,
+    message: String,
+) {
     if probe_mode() {
+        println!("Studio meter readings: {readings}");
         println!("Live preview: {frames} Metal submissions, {presented} presented. {message}");
-        app.exit(if success && presented > 0 && message.ends_with(".mp4") {
-            0
-        } else {
-            1
-        });
+        app.exit(
+            if success
+                && presented > 0
+                && (readings > 0 || !std::env::args().any(|a| a == "--live-sync-test"))
+                && message.ends_with(".mp4")
+            {
+                0
+            } else {
+                1
+            },
+        );
     }
 }
 
 #[tauri::command]
-async fn start_probe(app: tauri::AppHandle, state: State<'_, Active>) -> Result<()> {
+async fn start_probe(
+    app: tauri::AppHandle,
+    state: State<'_, Active>,
+    title: Option<Vec<u8>>,
+) -> Result<()> {
     let mut slot = state.lock().map_err(|_| "Capture unavailable")?;
     if slot.is_some() {
         return Err("Capture already running".into());
@@ -117,6 +163,7 @@ async fn start_probe(app: tauri::AppHandle, state: State<'_, Active>) -> Result<
             path,
             std::env::args()
                 .any(|a| matches!(a.as_str(), "--live-display-test" | "--live-sync-test")),
+            title,
         )
         .map_err(|e| e.to_string())?,
     );
@@ -152,8 +199,9 @@ async fn start(
     state: State<'_, Active>,
     id: u32,
     record: bool,
-    audio: Option<f32>,
-    microphone: Option<f32>,
+    gains: [Option<f32>; 2],
+    delays: [u32; 2],
+    title: Option<Vec<u8>>,
 ) -> Result<()> {
     let mut slot = state.lock().map_err(|_| "Capture unavailable")?;
     if slot.is_some() {
@@ -164,7 +212,10 @@ async fn start(
     } else {
         None
     };
-    *slot = Some(capture::Session::start(id, path, audio, microphone).map_err(|e| e.to_string())?);
+    *slot = Some(
+        capture::Session::start(id, path, gains[0], gains[1], delays, title)
+            .map_err(|e| e.to_string())?,
+    );
     Ok(())
 }
 
@@ -224,6 +275,9 @@ fn main() -> tauri::Result<()> {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            protect_window,
+            audio_levels,
+            adjust_audio,
             gpu_frame,
             clear_preview,
             live_probe,

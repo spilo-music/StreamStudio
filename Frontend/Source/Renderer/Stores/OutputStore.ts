@@ -1,3 +1,4 @@
+import { capture, desktop } from '../Services/NativeStudio'
 import { defineStore } from 'pinia'
 import { toRaw } from 'vue'
 import type { StreamPreparation } from '@Common/AccountContract'
@@ -50,7 +51,7 @@ export const useOutputStore = defineStore('output', {
       state.streamState === 'Live' ||
       state.streamState === 'Starting' ||
       state.streamState === 'Reconnecting',
-    isRecording: (): boolean => useConnectionStore().stats?.isRecording ?? false
+    isRecording: (): boolean => capture.recording.value
   },
   actions: {
     initialize(): void {
@@ -68,6 +69,7 @@ export const useOutputStore = defineStore('output', {
       )
     },
     async applySettings(): Promise<boolean> {
+      if (this.services.desktop === desktop) return true
       const settings = useSettingsStore().current
       const { ipcClient } = this.services
       try {

@@ -3,7 +3,7 @@ pub const RATE: usize = 48_000;
 pub const BLOCK: usize = RATE / 60;
 type Stereo = [f32; 2];
 
-/// One second of preallocated stereo accumulation. Late samples cannot overwrite future slots.
+/// Three seconds of preallocated stereo accumulation. Late samples cannot overwrite future slots.
 pub struct Mixer {
     ring: Box<[Stereo]>,
     cursor: i64,
@@ -15,7 +15,7 @@ pub struct Mixer {
 impl Default for Mixer {
     fn default() -> Self {
         Self {
-            ring: vec![[0.; 2]; RATE].into_boxed_slice(),
+            ring: vec![[0.; 2]; RATE * 3].into_boxed_slice(),
             cursor: 0,
             late: 0,
             early: 0,
@@ -30,24 +30,28 @@ impl Mixer {
         if input.is_empty() || !(8000..=192000).contains(&rate) || !gain.is_finite() {
             return;
         }
-        let gain = gain.clamp(0., 2.);
         let count = (input.len() * RATE + rate as usize / 2) / rate as usize;
+        self.place(pts, count, gain, input)
+    }
+    fn place(&mut self, pts: i64, count: usize, gain: f32, input: &[Stereo]) {
+        let gain = gain.clamp(0., 2.);
         for i in 0..count {
             let time = pts.saturating_add(i as i64);
             if time < self.cursor {
                 self.late += 1;
                 continue;
             }
-            if time >= self.cursor + RATE as i64 {
+            if time >= self.cursor + self.ring.len() as i64 {
                 self.early += 1;
                 continue;
             }
-            let phase = i * rate as usize;
-            let index = (phase / RATE).min(input.len() - 1);
-            let f = (phase % RATE) as f32 / RATE as f32;
+            let phase = i * input.len();
+            let index = (phase / count).min(input.len() - 1);
+            let f = (phase % count) as f32 / count as f32;
             let left = input[index];
             let right = input[(index + 1).min(input.len() - 1)];
-            let slot = &mut self.ring[time as usize % RATE];
+            let idx = time as usize % self.ring.len();
+            let slot = &mut self.ring[idx];
             for channel in 0..2 {
                 let x = if f == 0. {
                     left[channel]
@@ -65,7 +69,8 @@ impl Mixer {
     pub fn render(&mut self, bytes: &mut [u8; BLOCK * 4]) -> i64 {
         let start = self.cursor;
         for channels in bytes.as_chunks_mut::<4>().0 {
-            let value = std::mem::take(&mut self.ring[self.cursor as usize % RATE]);
+            let idx = self.cursor as usize % self.ring.len();
+            let value = std::mem::take(&mut self.ring[idx]);
             for (dest, sample) in channels.as_chunks_mut::<2>().0.iter_mut().zip(value) {
                 let limited = sample.clamp(-1., 1.);
                 self.peak = self.peak.max(limited.abs());
@@ -101,7 +106,7 @@ mod tests {
     fn resamples_44100_and_does_not_replay_stale_audio() {
         let mut m = Mixer::default();
         m.mix(0, 44100, 1., &[[0.5; 2]; 735]);
-        m.mix(48000, 48000, 1., &[[1.; 2]]);
+        m.mix(144000, 48000, 1., &[[1.; 2]]);
         assert_eq!(m.early, 1);
         let mut out = [0; BLOCK * 4];
         m.render(&mut out);
@@ -111,7 +116,7 @@ mod tests {
                 .iter()
                 .all(|v| i16::from_le_bytes(*v) == 16384)
         );
-        for n in 1..=60 {
+        for n in 1..=180 {
             assert_eq!(m.render(&mut out), n * 800);
             assert!(out.iter().all(|v| *v == 0));
         }
@@ -126,5 +131,99 @@ mod tests {
         m.render(&mut out);
         assert_eq!(i16::from_le_bytes([out[4], out[5]]), 16384);
         assert_eq!(out[16], 0);
+    }
+}
+
+/// Track each input independently against the common 48 kHz video timeline.
+/// Stretch or shorten packets by one output sample to absorb slow clock drift.
+/// Preserve discontinuities larger than 2 ms rather than stretching across a gap.
+#[derive(Default)]
+pub struct InputClock {
+    next: Option<i64>,
+}
+impl InputClock {
+    fn align(&mut self, pts: i64, frames: usize, rate: u32) -> (i64, usize) {
+        let start = self.next.filter(|n| n.abs_diff(pts) <= 96).unwrap_or(pts);
+        let len = (frames * RATE + rate as usize / 2) / rate as usize;
+        let error = pts - start;
+        let count = if error.abs() <= 1 || len < 2 {
+            len
+        } else {
+            len.saturating_add_signed(error.signum() as isize)
+        };
+        self.next = Some(start.saturating_add(count as i64));
+        (start, count)
+    }
+    pub fn mix(&mut self, mixer: &mut Mixer, pts: i64, rate: u32, gain: f32, input: &[Stereo]) {
+        if input.is_empty() || !(8000..=192000).contains(&rate) || !gain.is_finite() {
+            return;
+        }
+        let (start, count) = self.align(pts, input.len(), rate);
+        mixer.place(start, count, gain, input)
+    }
+}
+
+/// Post-fader peak and RMS in dBFS, combining both channels.
+pub fn levels(samples: &[Stereo], gain: f32) -> [f32; 2] {
+    let mut peak = 0f32;
+    let mut sum = 0.;
+    for sample in samples.iter().flatten() {
+        let x = sample * gain;
+        if x.is_finite() {
+            peak = peak.max(x.abs());
+            sum += x * x;
+        }
+    }
+    [peak, (sum / (samples.len().max(1) * 2) as f32).sqrt()]
+        .map(|x| 20. * x.clamp(1e-5, 10.).log10())
+}
+
+#[cfg(test)]
+mod input_tests {
+    use super::*;
+    #[test]
+    fn aligns_independent_packets_without_hiding_discontinuities() {
+        let mut a = InputClock::default();
+        let mut b = InputClock::default();
+        assert_eq!(a.align(-480, 441, 44100), (-480, 480));
+        assert_eq!(b.align(100, 480, 48000), (100, 480));
+        assert_eq!(a.align(1, 441, 44100), (0, 480));
+        assert_eq!(b.align(579, 480, 48000), (580, 480));
+        assert_eq!(a.align(960, 441, 44100), (960, 480));
+    }
+    #[test]
+    fn tracks_two_drifting_inputs_for_one_hour() {
+        for direction in [-1, 1] {
+            let mut clock = InputClock::default();
+            let mut next = 0;
+            for packet in 0..360000 {
+                let pts = packet * 480 + direction * (packet / 20);
+                let (start, count) = clock.align(pts, 441, 44100);
+                assert_eq!(start, next);
+                assert!(start.abs_diff(pts) <= 2);
+                next = start + count as i64;
+            }
+        }
+    }
+    #[test]
+    fn places_two_delayed_sources_on_the_same_output_sample() {
+        let mut mixer = Mixer::default();
+        let mut mic = InputClock::default();
+        let mut desktop = InputClock::default();
+        desktop.mix(&mut mixer, 96000, 48000, 1., &[[0.25, 0.]; 32]);
+        mic.mix(&mut mixer, 96000, 44100, 0.5, &[[0., 0.5]; 32]);
+        let mut bytes = [0; BLOCK * 4];
+        for _ in 0..120 {
+            mixer.render(&mut bytes);
+            assert!(bytes.iter().all(|v| *v == 0));
+        }
+        mixer.render(&mut bytes);
+        assert_eq!(&bytes[..4], &[0, 32, 0, 32]);
+    }
+    #[test]
+    fn meters_show_silence_peak_and_power() {
+        assert_eq!(levels(&[[1.; 2]], 0.), [-100.; 2]);
+        let [peak, rms] = levels(&[[1., 0.]], 0.5);
+        assert!((peak + 6.02).abs() < 0.01 && (rms + 9.03).abs() < 0.01);
     }
 }

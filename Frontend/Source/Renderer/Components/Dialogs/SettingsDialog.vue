@@ -110,9 +110,10 @@ function accept(): void {
       </div>
     </div>
     <template #footer>
-      <span class="mr-auto text-2xs text-content-muted">{{
-        t('Changes are applied when you press OK.')
-      }}</span>
+      <span class="mr-auto text-2xs text-content-muted"
+        >macOS preview · Video and output settings are saved for later. Recording uses H.264 at 60
+        FPS.</span
+      >
       <Button text severity="secondary" :label="t('Cancel')" @click="ui.closeDialog()" />
       <Button label="OK" @click="accept" />
     </template>
