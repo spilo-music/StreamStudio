@@ -7,6 +7,7 @@
     "dev": "bun run ui && cargo run --locked",
     "ui": "cd Frontend && bun run build",
     "build": "bun run ui && cargo build --locked --release",
+    "check:local": "bun Scripts/LocalChecks.ts",
     "test": "bun run ui && cargo test --workspace --locked && cd Frontend && bun test",
     "lint": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cd Frontend && bun run typecheck && bun run lint",
     "package": "bun run ui && cd Apps/Desktop && ../../Frontend/node_modules/.bin/tauri build --bundles app"

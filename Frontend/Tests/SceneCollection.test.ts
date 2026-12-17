@@ -191,3 +191,40 @@ test('transition and chroma controls survive restart with bounded values', () =>
     restored.transform('Display Capture', { contrast: -5 })
   }).toThrow()
 })
+
+test('every legacy source kind has an explicit macOS support expectation', async () => {
+  const { SourceCatalog } = await import('../Source/Renderer/Models/SourceCatalog')
+  const pending = new Set([
+    'game_capture',
+    'xbox_console',
+    'browser_source',
+    'scene',
+    'wasapi_input_capture',
+    'wasapi_output_capture'
+  ])
+  const supported: string[] = []
+  for (const { kind, label } of SourceCatalog) {
+    const scene = new SceneCollection()
+    scene.removeLayer('Display Capture')
+    if (pending.delete(kind)) {
+      expect(() => {
+        scene.add(kind, label)
+      }).toThrow('Supported sources')
+      expect(scene.current.value.layers).toHaveLength(0)
+    } else {
+      scene.add(kind, label)
+      expect(scene.current.value.layers[0]?.kind).toBe(kind)
+      supported.push(kind)
+    }
+  }
+  expect(pending.size).toBe(0)
+  expect(supported.sort()).toEqual([
+    'color_source_v3',
+    'dshow_input',
+    'ffmpeg_source',
+    'image_source',
+    'monitor_capture',
+    'text_gdiplus',
+    'window_capture'
+  ])
+})

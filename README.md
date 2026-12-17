@@ -23,6 +23,18 @@ Open **Preview options** in the Stream Preview header and choose **Create test c
 
 Run `cargo test -p studio-engine` for the portable clock, signal and preview buffer tests. After building the renderer, run `cargo test -p streamstudio encode_calibration_clip -- --ignored --nocapture` on a Mac to write a temporary clip and verify that a second write cannot overwrite it. The test prints the file path for playback checks.
 
+## Automated local checks
+
+From the repository root after setup, choose one command.
+
+| Command | Scope |
+| --- | --- |
+| `bun run check:local --quick` | Native adapter, scene catalog, filters, destinations, recording profiles and Rust engine. No desktop window. |
+| `bun run check:local` | Build Vue, run Bun and workspace Rust tests, then launch the debug app in a private WebView on a logged-in Mac with Metal. |
+| `bun run check:local --lint` | Also run formatting, lint and type checks. |
+
+The desktop check creates a temporary text scene, opens the preview and edits the layer. Leave the window alone until it closes. It uses muted inputs and skips screen capture, recording and publishing. Each stage reports its duration. A failure stops the run and prints the temporary log directory. Closing the window early fails the check. See the [UI coverage table](RustRewriteTODO.md#ui-checks) for remaining gaps.
+
 ## Scenes and sources
 
 Use the original Scenes and Sources panels to add, rename, reorder and remove items while stopped. StreamStudio saves the active scene, source settings, visibility, lock state, list order and selected display in `streamstudio.scenes.v1` in local storage. Invalid documents are copied to a timestamped recovery key before defaults are restored. Clearing the app's WebView data removes the scenes.

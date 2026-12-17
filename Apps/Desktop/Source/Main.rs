@@ -557,8 +557,40 @@ fn finish(state: &Active) -> Result<Option<std::path::PathBuf>> {
     }
 }
 
+fn ui_test_mode() -> bool {
+    cfg!(debug_assertions) && std::env::args().any(|arg| arg == "--ui-test")
+}
+
+#[tauri::command]
+fn ui_test_done(app: tauri::AppHandle, failure: Option<String>) {
+    if ui_test_mode() {
+        if let Some(reason) = failure {
+            eprintln!("UI test failed: {reason}");
+            app.exit(1);
+        } else {
+            println!("StreamStudio UI checks passed");
+            app.exit(0);
+        }
+    }
+}
+
 fn main() -> tauri::Result<()> {
-    let app = tauri::Builder::default()
+    let context = tauri::generate_context!();
+    let builder = tauri::Builder::default();
+    #[cfg(debug_assertions)]
+    let (builder, context) = if ui_test_mode() {
+        let mut context = context;
+        for window in &mut context.config_mut().app.windows {
+            window.incognito = true;
+        }
+        let plugin = tauri::plugin::Builder::<tauri::Wry>::new("ui-test")
+            .js_init_script(include_str!("UiChecks.js"))
+            .build();
+        (builder.plugin(plugin), context)
+    } else {
+        (builder, context)
+    };
+    let app = builder
         .manage(Active::default())
         .setup(|app| {
             if cfg!(debug_assertions)
@@ -617,6 +649,7 @@ fn main() -> tauri::Result<()> {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            ui_test_done,
             protect_window,
             audio_levels,
             adjust_audio,
@@ -645,7 +678,7 @@ fn main() -> tauri::Result<()> {
             frame,
             stop
         ])
-        .build(tauri::generate_context!())?;
+        .build(context)?;
     app.run(|app, event| {
         if let tauri::RunEvent::ExitRequested { api, .. } = event {
             let state = app.state::<Active>();

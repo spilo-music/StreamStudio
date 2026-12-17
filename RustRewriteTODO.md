@@ -99,6 +99,9 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 <a id="p3"></a>
 ## 3. Meglévő Vue stúdió
 
+- [x] [Helyi tesztfuttató](Scripts/LocalChecks.ts) gyors és teljes móddal, elkülönített [Tauri UI-próbával](Apps/Desktop/Source/UiChecks.js).
+- [ ] A régi felület minden műveletének igazolása. A [lefedettségi táblázat](#ui-checks) külön jelzi a hiányzó bekötéseket.
+
 - [ ] Electron Main és Preload szolgáltatásainak kiváltása típusos, szűk jogosultságú Tauri parancsokkal és eseményekkel.
 - [x] A main ágról átvett [StudioView](Frontend/Source/Renderer/Views/StudioView.vue), felső sáv, négy panel, régi párbeszédablakok és hét beállítási oldal betöltése.
 - [x] [Tauri-adapter](Frontend/Source/Renderer/Services/NativeStudio.ts), kijelzőválasztás, Record gomb, élő hangerő, némítás és csatornakésleltetés. Felvétel előtt a kívánt bemeneteket engedélyezni kell.
@@ -200,7 +203,24 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [ ] CI futtassa a `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo build --release` parancsokat és a frontend ellenőrzéseit.
 - [ ] Dokumentált publikus API-k, indokolt és izolált `unsafe`, hibautak tesztje, indokolatlan `unwrap` és `expect` nélkül.
 
-## Helyi ellenőrzés · 2026-12-17
+<a id="ui-checks"></a>
+## A régi felület ellenőrzése · 2026-12-18
+
+A `main` ág `cae4d79` állapotából mind a 40 Vue-fájl megvan. Közülük 13 módosult, a CaptureView és a LayerControls új. A fájllista önmagában nem igazolja a funkciókat.
+
+| Terület | Ellenőrzött működés | Nyitott feladat |
+| --- | --- | --- |
+| Stúdió | Négy látható panel, aktív Record gomb, Go Live ablak megnyitása és bezárása | Kimenetek indítása és leállítása a felső sávból, megerősítő ablak |
+| Beállítások | Mind a hét oldal tartalma megjelenik, Mégse és OK, helyi mentés | Egyedi videóprofilok, minden mező hatása a kimenetre, globális gyorsbillentyűk |
+| Jelenetek és források | Létrehozás, átnevezés helyi menüből, tulajdonságablak, elrejtés, zárolás, törlés | Egérrel átrendezés, átmenet lejátszása a felületről |
+| Forráskatalógus | A jelenettár tesztje elfogadja a kijelzőt, ablakot, kamerát, médiát, képet, szöveget és színt | Game Capture, Xbox, böngésző, beágyazott jelenet és két külön hangforrás elutasítva. Ezeket a választóban is jelölni kell. |
+| Előnézet | Szövegréteg, előnézet indítása és leállítása, szerkesztő újranyitásakor megmarad a 15°-os érték | Képpontok, egérrel méretezés és több ablakméret vizsgálata |
+| Keverő | Két némított bemenet, némítás ki és be, hangszűrők megnyitása | Az adapterből hiányzik az Audio.SetDevice és az Audio.SetMonitoring. A közös hangmonitor külön működik. |
+| Külső szolgáltatások | A natív adapter kódjának ellenőrzése | OAuth, Xbox, automatikus hardver- és hálózatmérés, frissítés, diagnosztika másolása |
+
+A [parancsok](README.md#automated-local-checks) közül a gyors kör 22 Bun- és 24 Rust-tesztet futtat. A teljes kör külön WebView-ban dolgozik, élő adás, fájlrögzítés és valódi bemenetek nélkül. A korábbi hardverméréseket alább külön tartjuk nyilván.
+
+## Helyi ellenőrzés · 2026-12-18
 
 A [Tauri prototípus](https://github.com/spilo-music/StreamStudio/commit/ef3c352) a GitHubon is elérhető a `rust-rewrite` ágon. A StudioView az alapértelmezett nézet. A [hálózati adás, a hangszűrők és az előnézet javítása](https://github.com/spilo-music/StreamStudio/commit/df0bc79fa528461f81966c92f16c573453eb709c) felkerült a GitHubra. A [független vezérlés és a 44,1 kHz-es hangszűrés](https://github.com/spilo-music/StreamStudio/commit/7f044f47e190779de610143d313707b2303f25f8) a rust-rewrite ág része. A [külön minőségi profilok](https://github.com/spilo-music/StreamStudio/commit/a6bf794) felkerültek a GitHubra. A mérések helyi Intel Macen futottak, nyilvános adás nélkül.
 
@@ -208,7 +228,7 @@ A [Tauri prototípus](https://github.com/spilo-music/StreamStudio/commit/ef3c352
 | --- | --- | --- |
 | Tauri 2 és Vue build | 🟢 Kész | macOS 15+ cél, Intel debug csomag. A folyamat elindult. |
 | Rust | 🟢 Kész | 46 sikeres teszt, 8 külön indítható hardverteszt. Az új színkonverziós sor leürítése és időbélyegsorrendje, a két Metal-próba, a PCM-ismétlés és az NV12-visszaolvasás külön is átment. A rustfmt és a Clippy rendben. |
-| Vue és TypeScript | 🟢 Kész | 229 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
+| Vue és TypeScript | 🟢 Kész | 230 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
 | StudioView | 🟢 Betöltve | A csomagolt alkalmazás ellenőrizte a négy fő panelt, a két keverőcsatornát és a Beállítások ablak hét menüpontját. |
 | Médiahang és kép | 🟢 Rövid próba kész | 604 dekódolt kép, 483 200 sztereó mintapár, 10 villanás és 10 hangjel. A legnagyobb eltérés 0,042 ms. |
 | GPU és rétegeffektek | 🟢 Rövid próba kész | 90°-os forgatás és 50%-os bal oldali vágás után a piros és kék sávok mért helye megfelelt az elvárásnak. 100%, 50% és 0% fedettséghez három renderelés kellett, 60 változatlan képhez egy sem. |
@@ -340,6 +360,7 @@ A korábbi, kizárólag saját tesztablakot rögzítő `--live-sync-test` külö
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-18 | Helyi tesztfuttató, 13 forrástípus vizsgálata, automatikus Tauri-próba szöveges előnézettel. | A hat nem támogatott forrás jelölése, majd a kimeneti gombok helyi tesztje. |
 | 2026-12-17 | GPU-idő és kódolási idő külön mérése, önálló MP4- és RTMP-próba, natív VideoToolbox-pufferek. | Az adáskódoló és a fájlkódoló késésének további csökkentése, azonos körülmények között megismételt 1080p60-méréssel. |
 | 2026-12-17 | Külön NV12-konverzió, Mach-időzítés, 90 Hz-es stúdióbemenet és kétlépcsős előnézeti terheléscsökkentés. | A 12 és 4 Mb/s profiloknál továbbra is ellenőrizni kell a kódolók 16,67 ms feletti hívásait és a képernyőréteg frissességét. |
 | 2026-12-17 | Képernyőképek kiválasztása határidő szerint, előnézeti bemelegítés és egyező H.264-profilok közös használata. | Az eltérő profilok terheléses eredményét az egyező profiloktól külön kell értékelni. |

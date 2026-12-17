@@ -4,7 +4,7 @@
 
 On `rust-rewrite`, build the macOS-first StreamStudio desktop app with Rust 2024 and Tauri 2. Keep Vue 3, Pinia, PrimeVue and Tailwind in `Frontend/Source/Renderer`. Shared TypeScript contracts live in `Frontend/Source/Common`. The app entry point is `Apps/Desktop/Source/Main.rs`. Keep Apple APIs in `Platforms/MacOS` and portable media logic independent of Tauri.
 
-Consult main for the former Windows backend and installer. Retain the TypeScript migration fixtures used by tests. Keep Electron, libobs, OBS plugins and OBS code out of the new application. The original Windows workflow remains on main.
+Consult main for the former Windows backend and installer. Retain the TypeScript migration fixtures used by tests. Keep Electron, libobs, OBS plugins and OBS code out of the new application.
 
 ## Build, Test, and Development Commands
 
@@ -27,3 +27,10 @@ Place Rust unit tests beside their implementation and Bun tests under `Frontend/
 ## Commits & Pull Requests
 
 Use focused imperative commit subjects. Include test results, related issues, UI screenshots and migration risks in pull requests. Update `RustRewriteTODO.md` with each milestone, including status, evidence and remaining work. Distinguish local changes from published commits. Obtain approval before pushing implementation changes or publishing releases.
+
+## Usage-efficient workflow
+
+- Read the relevant `RustRewriteTODO.md` section and Git diff.
+- Prefer a smaller model for routine tasks when model selection is available. Avoid extra sessions for trivial edits.
+- Use `bun run check:local --quick` for routine edits and `bun run check:local --lint` for UI milestones. Log details temporarily and inspect summaries or failures. Repeat hardware benchmarks when relevant code changes or results need verification.
+- At major milestones, leave a brief handoff in the TODO with verified results, open issues and the next step. Prefer fresh context when available.
