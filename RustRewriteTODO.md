@@ -120,22 +120,26 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [ ] Forrásonkénti lejátszás, keresés, élő média-hangerő, hangátúsztatás és hosszú GPU-terhelés.
 - [ ] Eltérő kamerák és kijelzők közötti élő váltás, ablakos jelenetek cseréje. Jelenleg ezekhez le kell állítani a rögzítést.
 - [ ] Böngésző, dokkolható panelek, régi kimeneti profilok, csoportosítás, másolás és visszavonás.
+- [x] A StudioView eszközsávja külön került a képtől. A Metal figyelembe veszi a címsor magasságát, szerkesztés után a korábbi vászon eltűnik.
 - [ ] Beállítások, gyorsbillentyűk, fordítások, sötét téma, Retina és akadálymentesség. WKWebView regressziós tesztek.
 
 <a id="p4"></a>
 ## 4. Adás és felvétel
 
 - [x] [Helyi Rust-kimenet](Crates/StudioEngine/Source/Stream.rs) és [tesztfogadó](Crates/StudioEngine/Examples/Receiver.rs). A felvétellel közös H.264 kódoló, 48 kHz-es sztereó PCM, időbélyegzett TCP-csomagok, külön küldőszál és 48 csomagos sor. Csak 127.0.0.1, alapból kikapcsolva.
-- [ ] Saját kimenetkezelés, H.264/AAC, megosztott vagy külön kódoló és eltérő minőségi profilok.
-- [ ] RTMP, RTMPS, majd SRT. Hálózati hibák, újracsatlakozás, dinamikus bitráta és statisztikák.
+- [x] [RTMP és RTMPS](Crates/StudioEngine/Source/Publish.rs) egy célra, közös VideoToolbox H.264 kódolóval és [AudioToolbox AAC-LC](Platforms/MacOS/Aac.rs) hanggal. A helyi MP4 az adással együtt indul.
+- [x] A régi Stream és Output lapról megadható a szerver, a külön kezelt kulcs, a két bitráta, az újracsatlakozási idő és a próbák száma. A kulcs csak memóriában marad.
+- [x] Korlátozott küldési sor, automatikus újracsatlakozás, friss fejlécek és kulcskép. Torlódáskor csökken a célbitráta, jó kapcsolatnál fokozatosan visszaáll.
+- [ ] SRT, független felvételvezérlés, külön kódolóprofilok, mért hálózati sebesség és tartós terhelés.
 - [ ] MKV, MP4, MOV, többsávos hang, fájldarabolás, biztonságos lezárás és helyreállítás.
-- [ ] Párhuzamos adás és felvétel, több cél és felbontás, célonkénti hibakezelés. Külső próbaadás csak egyeztetve.
+- [ ] Több cél és felbontás, célonkénti hibakezelés. Külső próbaadás csak egyeztetve.
 
 <a id="p5"></a>
 ## 5. Haladó funkciók
 
 - [ ] Elkülönített böngészőforrás és a kamera hardveres ellenőrzése. Xbox-lehetőségek vizsgálata.
-- [ ] Több hangeszköz, alkalmazásonkénti hang, gain, pan, delay, EQ, gate, expander, kompresszor, limiter és zajcsökkentés.
+- [x] [Hangszűrők](Crates/StudioEngine/Source/Filters.rs) a keverőben. RNNoise 48 kHz-es mono feldolgozással, zajkapu, kompresszor és limiter. A mikrofon és a rendszerhang külön állítható.
+- [ ] Valódi bemenetek szűrt hangjának visszahallgatása, beállítások mentése, további eszközök, alkalmazásonkénti hang, panoráma, EQ és expander.
 - [x] [Zöld és kék háttér kivágása](Platforms/MacOS/ColorEffects.rs) állítható erősséggel, fényerő, kontraszt és telítettség. A rétegenként mentett értékek a Metal kompozitorban érvényesülnek.
 - [ ] Színmintavétel, színvisszaverődés csökkentése, további GPU-effektek és HDR.
 - [ ] Studio Mode, Preview/Program, Replay Buffer, Twitch, YouTube és Kick.
@@ -176,19 +180,24 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 
 ## Helyi ellenőrzés · 2026-12-17
 
-A [Tauri prototípus](https://github.com/spilo-music/StreamStudio/commit/ef3c352) a GitHubon is elérhető a `rust-rewrite` ágon. A StudioView az alapértelmezett nézet.
+A [Tauri prototípus](https://github.com/spilo-music/StreamStudio/commit/ef3c352) a GitHubon is elérhető a `rust-rewrite` ágon. A StudioView az alapértelmezett nézet. A [hálózati adás, a hangszűrők és az előnézet javítása](https://github.com/spilo-music/StreamStudio/commit/df0bc79fa528461f81966c92f16c573453eb709c) felkerült a GitHubra. A mérések helyi Intel Macen futottak, nyilvános adás nélkül.
 
 | Ellenőrzés | Állapot | Megjegyzés |
 | --- | --- | --- |
 | Tauri 2 és Vue build | 🟢 Kész | macOS 15+ cél, Intel debug csomag. A folyamat elindult. |
-| Rust | 🟢 Kész | 29 egységteszt sikeres. A külön indítható hardvertesztek közül most a transformed_pixels futott. A rustfmt és a Clippy rendben. |
-| Vue és TypeScript | 🟢 Kész | 226 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
+| Rust | 🟢 Kész | 34 sikeres teszt, 4 külön indítható hardverteszt kihagyva. A rustfmt és a Clippy rendben. |
+| Vue és TypeScript | 🟢 Kész | 227 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
 | StudioView | 🟢 Betöltve | A csomagolt alkalmazás ellenőrizte a négy fő panelt, a két keverőcsatornát és a Beállítások ablak hét menüpontját. |
 | Médiahang és kép | 🟢 Rövid próba kész | 604 dekódolt kép, 483 200 sztereó mintapár, 10 villanás és 10 hangjel. A legnagyobb eltérés 0,042 ms. |
 | GPU és rétegeffektek | 🟢 Rövid próba kész | 90°-os forgatás és 50%-os bal oldali vágás után a piros és kék sávok mért helye megfelelt az elvárásnak. 100%, 50% és 0% fedettséghez három renderelés kellett, 60 változatlan képhez egy sem. |
 | Lejátszás és átmenetek | 🟢 Rövid próba kész | Szünet, folytatás, újraindítás, majd mind a négy átmenet ugyanazon MP4-en. A dekóder 7 villanást és 7 hangjelet talált. |
 | Chroma key és színek | 🟢 Rövid próba kész | A hardverteszt eltávolította a kék sávot, a pirosat megtartotta. Nulla telítettségnél a piros minta RGB-értéke 96, 96, 96 lett. A mentett képen a zöld háttér is eltűnt. |
 | Hangmonitor | 🟡 Részben ellenőrizve | A Vue a monitor adatfolyamában nem néma PCM-mintákat kapott. Fejhallgatós visszahallgatás és tényleges késésmérés még szükséges. A keverő 250 ms-ot pufferel. |
+| Előnézet és adásállapot | 🟢 Helyi próba kész | 1120 × 720 és 800 × 520 ablakban az élő Metal-kép a fejléc és a státuszsáv közé illeszkedett. |
+| RTMP és RTMPS | 🟢 Helyi próba kész | Mindkét fogadott fájlban 724 dekódolható kép, 1080p60 H.264 és 48 kHz-es sztereó AAC. A helyi TLS 1.2 teszt külön teszttanúsítványt használt. A TLS-próbán 17 ismétlés és 3 kieső bemeneti kép volt. |
+| Újracsatlakozás | 🟢 Helyi próba kész | A fogadó újraindítása előtt 215, utána 445 kép volt lejátszható hanggal. A párhuzamos felvétel 724 képet tartalmazott. A végleges debug csomag ismételt próbáján 47 és 612 képes hálózati szakasz, 723 képes helyi MP4 készült, ismétlés és sorvesztés nélkül. |
+| Dinamikus bitráta | 🟡 Rövid próba | 330 ms mesterséges küldési késés után 4000 → 3000 → 3200 → 3400 kb/s kódolási cél. A 722 képes MP4-ben nem volt ismétlés. Valós hálózati próba hátravan. |
+| Hangszűrők | 🟡 Egységteszt | A csatornák függetlensége, paraméterek, kapu, dinamika, sztereó arány és a zajszűrő kerethatárai ellenőrizve. |
 | Helyi stream és MP4 | 🟢 Rövid próba kész | A Rust-fogadó 479 videóképet és 479 hangblokkot kapott. A párhuzamos fájl 479 képe 60 FPS-es időbélyegekkel, ismétlés és sorvesztés nélkül készült. |
 | Elrendezés | 🟢 Alapfunkciók | A mentés, újratöltés, zárolás, sorrend és láthatóság tesztelt. A csomagolt próbában a 480 × 270-es videó a bal felső sarokból a jobb alsóba került, 960 × 540-es méretben. |
 | Kamera | 🟡 Hardvertesztre vár | Az Intel Mac egy választható virtuális eszközt jelzett. Az üres azonosítót az adapter elutasította. A hiányzó névvel indított kamerateszt 1-es kóddal, eszköz megnyitása nélkül leállt. Fizikai kameraképet még nem ellenőriztünk. |
@@ -264,6 +273,7 @@ A korábbi, kizárólag saját tesztablakot rögzítő `--live-sync-test` külö
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-17 | [Helyi RTMP és RTMPS próba](README.md#rtmp-and-rtmps), újracsatlakozás, változó bitráta, hangszűrők és a Metal-előnézet igazítása. | Hosszú hálózati próba, szűrt mikrofon visszahallgatása, külső cél csak egyeztetve. |
 | 2026-12-17 | Monitorozás, médiavezérlés, négy jelenetátmenet, chroma key, színkorrekció és párhuzamos helyi stream. | Fejhallgatós mérés, tartós terhelés, RTMP és RTMPS. |
 | 2026-12-17 | Médiahang, közös videódekóder, GPU-kép újrafelhasználása, élő forgatás, vágás és fedettség. | Fizikai kamera, hangmonitorozás és hosszú terhelés. |
 | 2026-12-17 | A C++ backend, az OBS buildszkriptek és a Windows-telepítő kikerültek a Rust-ágról. Az eredetiek a main ágon elérhetők. | A még tesztelt TypeScript-szolgáltatások migrációja. |
