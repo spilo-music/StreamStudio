@@ -25,7 +25,7 @@ use studio_engine::audio::{BLOCK, InputClock, Mixer, RATE, levels};
 use studio_engine::stream::Stream;
 use videotoolbox::prelude::{Codec, CompressionSession, FrameProperties, HardwareAcceleration};
 
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+pub(crate) type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const FPS: i32 = 60;
 // Wait 250 ms for late system packets without shifting their presentation times.
 const DELAY: i64 = 15;
@@ -33,6 +33,7 @@ const TICKS: i64 = BLOCK as i64;
 
 #[derive(Clone, Default)]
 pub struct Inputs {
+    pub recording_kbps: Option<u32>,
     pub broadcast: Option<crate::network_output::Options>,
     pub filters: [Settings; 2],
     pub port: Option<u16>,
@@ -104,14 +105,46 @@ impl SCStreamOutputTrait for SoundHandler {
     }
 }
 
+// Reduce only the preview workload for one second after missed deadlines.
+// The scene and both output clocks continue at 60 Hz.
+#[derive(Default)]
+pub struct PreviewBudget {
+    frames: AtomicU32,
+    last: AtomicI64,
+    skipped: AtomicU64,
+}
+impl PreviewBudget {
+    fn pressure(&self) {
+        self.frames.store(60, Ordering::Relaxed);
+    }
+    pub fn allow(&self, now: i64) -> bool {
+        if self.frames.load(Ordering::Relaxed) > 0
+            && now - self.last.load(Ordering::Relaxed) < TICKS * 2 - 96
+        {
+            self.skipped.fetch_add(1, Ordering::Relaxed);
+            return false;
+        }
+        self.last.store(now, Ordering::Relaxed);
+        true
+    }
+    fn tick(&self) {
+        let _ = self
+            .frames
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_sub(1));
+    }
+}
+
 pub struct VideoHandler {
+    budget: Arc<PreviewBudget>,
     pub changes: mpsc::Sender<(CMTime, Change)>,
     tx: mpsc::SyncSender<(CVPixelBuffer, CMTime)>,
     drops: Arc<AtomicU64>,
 }
 impl VideoHandler {
     pub fn send(&self, buffer: CVPixelBuffer, pts: CMTime) {
+        self.budget.tick();
         if self.tx.try_send((buffer, pts)).is_err() {
+            self.budget.pressure();
             self.drops.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -120,6 +153,7 @@ impl VideoHandler {
 #[path = "OutputControl.rs"]
 pub mod control;
 pub struct Recording {
+    pub budget: Arc<PreviewBudget>,
     pub commands: mpsc::Sender<control::Request>,
     pub network: Arc<Status>,
     pub filters: Filters,
@@ -189,7 +223,9 @@ impl Recording {
         let network = Arc::<Status>::default();
         let filters = Arc::new(std::sync::Mutex::new(inputs.filters));
         let (commands, requests) = mpsc::channel();
+        let budget = Arc::<PreviewBudget>::default();
         let recorder = Recorder {
+            budget: budget.clone(),
             requests,
             network: network.clone(),
             events,
@@ -214,6 +250,7 @@ impl Recording {
         let worker = thread::Builder::new()
             .name("StudioRecorder".into())
             .spawn(move || {
+                media_priority();
                 recorder.run(path, size, ready).map_err(|e| {
                     let text = e.to_string();
                     let _ = errors.send(text.clone());
@@ -228,6 +265,7 @@ impl Recording {
         }
         Ok((
             Self {
+                budget: budget.clone(),
                 commands,
                 channels,
                 network,
@@ -241,6 +279,7 @@ impl Recording {
                 worker: Some(worker),
             },
             VideoHandler {
+                budget,
                 tx: video,
                 drops,
                 changes,
@@ -294,6 +333,7 @@ fn append(mut write: impl FnMut() -> std::result::Result<(), AVWriterError>) -> 
 }
 
 struct Recorder {
+    budget: Arc<PreviewBudget>,
     requests: mpsc::Receiver<control::Request>,
     network: Arc<Status>,
     events: mpsc::Receiver<(CMTime, Change)>,
@@ -312,6 +352,7 @@ struct Recorder {
 }
 
 struct Output {
+    size: (u32, u32),
     broadcast: Option<crate::network_output::Broadcast>,
     playback: Playback,
     pending: std::collections::VecDeque<(i64, Change)>,
@@ -320,7 +361,6 @@ struct Output {
     stream: Option<Stream>,
     composite: Option<crate::compositor::Composite>,
     test_channel: Arc<[Channel; 2]>,
-    encoder: CompressionSession,
     file: Option<control::FileOutput>,
     audio: bool,
     mixer: Mixer,
@@ -372,33 +412,27 @@ impl Output {
 
     fn emit(&mut self, buffer: &CVPixelBuffer) -> Result<()> {
         let pts = CMTime::new(self.next, FPS);
-        let surface = buffer.io_surface().ok_or("Missing video surface")?;
-        let starting_file = self.starting_file();
-        let image = match self.composite.as_mut() {
-            Some(compositor) => compositor.render(&surface)?,
-            None => &surface,
-        };
-        let force = self
-            .broadcast
-            .as_mut()
-            .is_some_and(|b| b.prepare(&self.encoder));
-        let encoded = self.encoder.encode_with_properties(
-            image,
-            pts,
-            FrameProperties::new().with_force_key_frame(self.next == 0 || force || starting_file),
-        )?;
-        let sample = encoded.cm_sample_buffer().ok_or("Missing H.264 sample")?;
-        self.write_video(sample)?;
-        if let Some(stream) = &self.stream {
-            stream.send(b'V', self.next * TICKS, &encoded.data);
-        }
         if let Some(b) = &self.broadcast {
-            b.publisher.send(
-                self.next * TICKS,
-                true,
-                crate::network_output::idr(&encoded.data),
-                &encoded.data,
-            );
+            b.submit(buffer, self.next);
+        }
+        if let Some(file) = &self.file
+            && file.closing.is_none()
+        {
+            let surface = buffer.io_surface().ok_or("Missing video surface")?;
+            let image = match self.composite.as_mut() {
+                Some(c) => c.render(&surface)?,
+                None => &surface,
+            };
+            let encoded = file.encoder.encode_with_properties(
+                image,
+                pts,
+                FrameProperties::new().with_force_key_frame(file.start == self.next),
+            )?;
+            let sample = encoded.cm_sample_buffer().ok_or("Missing H.264 sample")?;
+            append(|| file.writer.append_sample(file.video, sample))?;
+            if let Some(stream) = &self.stream {
+                stream.send(b'V', self.next * TICKS, &encoded.data);
+            }
         }
         self.next += 1;
         self.sound_until(self.next - DELAY)
@@ -452,6 +486,42 @@ fn frame_index(delta: i64, next: i64) -> i64 {
     }
 }
 
+pub(crate) fn media_priority() {
+    unsafe extern "C" {
+        fn pthread_set_qos_class_self_np(class: u32, relative: i32) -> i32;
+    }
+    // SAFETY: QOS_CLASS_USER_INITIATED and zero relative priority apply to this worker only.
+    unsafe {
+        pthread_set_qos_class_self_np(0x19, 0);
+    }
+}
+pub(crate) fn encoder(
+    (w, h): (u32, u32),
+    kbps: u32,
+    key_seconds: u32,
+) -> Result<CompressionSession> {
+    if !(500..=50000).contains(&kbps) || key_seconds > 10 {
+        return Err("Invalid video profile".into());
+    }
+    let key = if key_seconds == 0 { 2 } else { key_seconds };
+    let build = |mode| {
+        CompressionSession::builder(w as i32, h as i32, Codec::H264)
+            .with_hardware_acceleration(mode)
+            .with_real_time(true)
+            .with_allow_frame_reordering(false)
+            .with_average_bit_rate(kbps as i32 * 1000)
+            .with_expected_frame_rate(FPS.into())
+            .with_max_keyframe_interval(FPS * key as i32)
+            .build()
+    };
+    let (session, mode) = match build(HardwareAcceleration::Required) {
+        Ok(enc) => (enc, "hardware"),
+        Err(_) => (build(HardwareAcceleration::Preferred)?, "automatic"),
+    };
+    println!("VideoToolbox {mode} {w}x{h} target={kbps} kbps key={key}s");
+    Ok(session)
+}
+
 impl Recorder {
     fn run(
         mut self,
@@ -466,70 +536,17 @@ impl Recorder {
             .map(|port| Stream::connect(port, self.stream_failed.clone()))
             .transpose()?;
 
-        let make_encoder = |mode| {
-            CompressionSession::builder(w as i32, h as i32, Codec::H264)
-                .with_hardware_acceleration(mode)
-                .with_real_time(true)
-                .with_allow_frame_reordering(false)
-                .with_average_bit_rate(
-                    self.inputs
-                        .broadcast
-                        .as_ref()
-                        .map_or(12_000_000, |b| b.bitrate as i32 * 1000),
-                )
-                .with_expected_frame_rate(FPS.into())
-                .with_max_keyframe_interval(FPS * 2)
-                .build()
-        };
-        let encoder = match make_encoder(HardwareAcceleration::Required) {
-            Ok(enc) => {
-                println!("VideoToolbox hardware session");
-                enc
-            }
-            Err(_) => make_encoder(HardwareAcceleration::Preferred)?,
-        };
-        // Warm up VideoToolbox before the stream starts. Only the format enters the writer.
-        let surface = IOSurface::create(w as usize, h as usize, u32::from_be_bytes(*b"BGRA"), 4)
-            .ok_or("Cannot allocate warmup surface")?;
-        let mut composite = self
+        let composite = self
             .inputs
             .title
             .as_deref()
             .map(|pixels| crate::compositor::Composite::new(w as usize, h as usize, pixels))
             .transpose()?;
-        let warmup = match composite.as_mut() {
-            Some(compositor) => compositor.render(&surface)?,
-            None => &surface,
-        };
-        let warm = encoder.encode(warmup, CMTime::new(-1, FPS))?;
-        let sample = warm.cm_sample_buffer().ok_or("Missing H.264 format")?;
-        if let Some(stream) = &stream {
-            let desc = warm
-                .cm_sample_buffer()
-                .and_then(|b| b.format_description())
-                .ok_or("Missing video format")?;
-            let config = desc
-                .video_parameter_sets()
-                .map_err(|_| "Missing H.264 parameter sets")?;
-            let mut data = vec![config.nal_unit_header_length as u8];
-            for set in config.parameter_sets {
-                data.extend_from_slice(&(set.len() as u32).to_be_bytes());
-                data.extend_from_slice(&set);
-            }
-            stream.send(b'C', 0, &data);
-        }
         let broadcast = if let Some(opts) = self.inputs.broadcast.take() {
-            let config = warm
-                .cm_sample_buffer()
-                .and_then(|s| s.format_description())
-                .ok_or("Missing video format")?
-                .video_parameter_sets()
-                .map_err(|_| "Missing AVC headers")?;
             Some(crate::network_output::Broadcast::start(
                 opts,
                 self.network.clone(),
-                &config.parameter_sets,
-                config.nal_unit_header_length,
+                (w, h),
             )?)
         } else {
             None
@@ -541,11 +558,20 @@ impl Recorder {
             || self.inputs.mic.is_some()
             || self.inputs.sync_test;
         let file = path
-            .map(|path| control::FileOutput::open(path, sample, 0, audio))
+            .map(|path| {
+                control::FileOutput::open(
+                    path,
+                    (w, h),
+                    self.inputs.recording_kbps.unwrap_or(12000),
+                    0,
+                    audio,
+                    stream.as_ref(),
+                )
+            })
             .transpose()?;
-        drop(surface);
         ready.send(())?;
         let mut out = Output {
+            size: (w, h),
             broadcast,
             playback,
             stream,
@@ -554,7 +580,6 @@ impl Recorder {
             listening: self.listening,
             composite,
             test_channel: self.bus.channels.clone(),
-            encoder,
             file,
             audio,
             mixer: Mixer::default(),
@@ -570,10 +595,11 @@ impl Recorder {
         let clock = CMClock::host_time_clock();
         let mut received = 0u64;
         let mut max_delay = 0;
+        let mut report = Instant::now();
         let mut scratch = Vec::with_capacity(4096);
         loop {
             for request in self.requests.try_iter() {
-                out.change(request, sample);
+                out.change(request);
             }
             let stopping = self.stop.load(Ordering::Acquire);
             let sample = self.frames.recv_timeout(Duration::from_millis(18));
@@ -587,7 +613,26 @@ impl Recorder {
                 for (pts, change) in self.events.try_iter() {
                     out.pending.push_back((ticks(pts)? - epoch, change));
                 }
-                max_delay = max_delay.max(ticks(clock.time())? - time);
+                let delay = ticks(clock.time())? - time;
+                max_delay = max_delay.max(delay);
+                if delay > 3 * TICKS {
+                    self.budget.pressure();
+                }
+                if report.elapsed() >= Duration::from_secs(60) {
+                    eprintln!(
+                        "Output frames={} repeats={} video_drops={} audio_drops={} preview_skips={} network={} network_skips={}",
+                        out.next,
+                        out.repeated,
+                        self.drops.load(Ordering::Relaxed),
+                        self.audio_drops.load(Ordering::Relaxed),
+                        self.budget.skipped.load(Ordering::Relaxed),
+                        out.broadcast
+                            .as_ref()
+                            .map_or("off", |b| b.publisher.status.state()),
+                        out.broadcast.as_ref().map_or(0, |b| b.skipped())
+                    );
+                    report = Instant::now();
+                }
                 let delta = time - epoch;
                 let index = frame_index(delta, out.next);
                 received += 1;
@@ -637,6 +682,10 @@ impl Recorder {
         }
         out.sound_until(out.next)?;
         let path = out.finish_file()?;
+        println!(
+            "Preview pressure skips={}",
+            self.budget.skipped.load(Ordering::Relaxed)
+        );
         println!(
             "Recorder: max_latency_ticks={max_delay} samples={received} output={} repeats={} video_drops={} audio_drops={} audio_blocks={} late={} early={} peak={:.3}",
             out.next,
@@ -814,3 +863,16 @@ mod tests {
 #[cfg(test)]
 #[path = "AudioProbe.rs"]
 mod audio_probe;
+
+#[test]
+fn preview_budget_recovers_without_slowing_the_output_clock() {
+    let budget = PreviewBudget::default();
+    assert!(budget.allow(0));
+    budget.pressure();
+    assert!(!budget.allow(TICKS));
+    assert!(budget.allow(TICKS * 2));
+    for _ in 0..60 {
+        budget.tick();
+    }
+    assert!(budget.allow(TICKS * 3));
+}

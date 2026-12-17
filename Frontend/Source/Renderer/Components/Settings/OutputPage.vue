@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { recordingProfiles } from '@Renderer/Services/RecordingProfiles'
 import InputNumber from 'primevue/inputnumber'
-import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import ToggleSwitch from 'primevue/toggleswitch'
 import SettingsRow from '@Renderer/Components/Settings/SettingsRow.vue'
@@ -10,31 +10,14 @@ import { t } from '@Renderer/Services/I18n'
 
 const model = defineModel<OutputSettings>({ required: true })
 
-const encoders = [
-  { label: t('Automatic (best available)'), value: 'Auto' },
-  { label: t('Software (x264)'), value: 'X264' },
-  { label: t('NVIDIA NVENC H.264'), value: 'Nvenc' },
-  { label: t('AMD AMF H.264'), value: 'Amf' }
-]
 const audioBitrates = [96, 128, 160, 192, 256, 320]
-const formats = ['mkv', 'mp4', 'mov', 'flv', 'ts']
-const qualities = [
-  { label: t('High Quality'), value: 'High Quality' },
-  { label: t('Indistinguishable Quality'), value: 'Indistinguishable Quality' }
-]
 </script>
 
 <template>
   <SettingsSection :title="t('Streaming')">
-    <SettingsRow :label="t('Video encoder')">
-      <Select
-        v-model="model.encoder"
-        :options="encoders"
-        option-label="label"
-        option-value="value"
-        fluid
-      />
-    </SettingsRow>
+    <SettingsRow label="Video encoder" hint="Set the video target and adaptive bitrate in Stream."
+      ><span>VideoToolbox H.264</span></SettingsRow
+    >
     <SettingsRow :label="t('Audio bitrate')" :hint="t('Kbps')">
       <Select v-model="model.audioBitrateKbps" :options="audioBitrates" fluid />
     </SettingsRow>
@@ -43,19 +26,16 @@ const qualities = [
     </SettingsRow>
   </SettingsSection>
   <SettingsSection :title="t('Recording')">
-    <SettingsRow :label="t('Recording folder')" :hint="t('Relative folders are created in Videos')">
-      <InputText v-model="model.recordingPath" fluid autocomplete="off" />
-    </SettingsRow>
-    <SettingsRow :label="t('Recording format')">
-      <Select v-model="model.recordingFormat" :options="formats" fluid />
-    </SettingsRow>
+    <SettingsRow label="Local file" hint="Movies/StreamStudio"
+      ><span>MP4 · H.264</span></SettingsRow
+    >
     <SettingsRow
       :label="t('Recording quality')"
-      :hint="t('Constant quality: sharper than a fixed bitrate, larger files')"
+      :hint="t('Independent video target, applied when you start recording.')"
     >
       <Select
         v-model="model.recordingQuality"
-        :options="qualities"
+        :options="recordingProfiles"
         option-label="label"
         option-value="value"
         fluid

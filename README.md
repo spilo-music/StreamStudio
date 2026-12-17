@@ -2,7 +2,7 @@
 
 [Migration checklist and status](RustRewriteTODO.md) · [Windows baseline](https://github.com/spilo-music/StreamStudio/tree/main)
 
-This branch is a Rust and Tauri 2 prototype. The original Vue StudioView from main loads at startup, including the scene and source panels, mixer, preview, settings and dialogs. NativeStudio connects the Pinia stores to Tauri. Scene edits persist in the local WebView profile. The Metal compositor mixes screen, camera, movie and bitmap layers at 1920 × 1080. Accounts, updates, global hotkeys and custom encoder profiles still need native services. The original Windows backend and installer remain on main. TypeScript migration tests still use selected legacy services.
+This branch is a Rust and Tauri 2 prototype. The original Vue StudioView from main loads at startup, including the scene and source panels, mixer, preview, settings and dialogs. NativeStudio connects the Pinia stores to Tauri. Scene edits persist in the local WebView profile. The Metal compositor mixes screen, camera, movie and bitmap layers at 1920 × 1080. Accounts, updates, global hotkeys and custom resolution profiles still need native services. The original Windows backend and installer remain on main. TypeScript migration tests still use selected legacy services.
 
 ## Local development
 
@@ -42,7 +42,9 @@ During preview or recording, choose **Edit layout**. Drag an unlocked source or 
 
 1. Open **Settings → Stream** and enable one destination. Use a server with an application path such as `rtmps://example.org/live`. Enter the key separately. Only the server address persists. Prefer RTMPS for encrypted transport. Default ports are 443 and 1935 respectively for RTMPS and RTMP.
 2. Set the video target (500–50000 kb/s) and **Adaptive bitrate**. **Output** controls the AAC bitrate, reconnect delay and retry limit. The preview footer shows the encoder target. Congestion reduces it by 25%. A healthy queue restores 5% of the configured maximum every two seconds.
-3. Select the capture source and unmute the inputs you need. **Go Live** sends the stream without creating an MP4. **Record** starts a local file independently. Either can start first. Stop either output while the other continues. Each recording starts with a new keyframe. The shared H.264 encoder follows the network target while streaming, so adaptive bitrate also affects the local file. After the stream ends, a continuing recording returns to its 12 Mb/s target.
+3. Select the capture source and unmute the inputs you need. **Go Live** sends the stream without creating an MP4. **Record** starts a local file independently. Either can start first. Stop either output while the other continues. Each recording starts with a new keyframe. In **Output → Recording quality**, choose High (12 Mb/s) or Very high (24 Mb/s) before starting a file. Recording uses a two-second keyframe interval. The stream has its own video bitrate and keyframe interval (0 selects two seconds). Adaptive bitrate adjusts only the network encoder. Both profiles use 1080p60 H.264. Actual bitrate depends on scene complexity.
+
+The two VideoToolbox sessions read the same composited Metal surface. The network encoder has a five-frame queue. When it cannot keep up, it skips incoming frames to protect local recording. If the recorder falls more than three frames behind or its queue fills, the preview temporarily limits Metal work to roughly 30 FPS. The output clocks stay at 60 FPS.
 
 In **Audio Mixer**, open a channel’s settings and select **Voice filters**. RNNoise processes 44.1 and 48 kHz inputs as mono. The 44.1 kHz path converts each 10 ms block to 480 samples and back. Other rates bypass noise suppression. Gate, compressor and limiter use linked stereo gain. Changes apply before the channel fader and last for the current session.
 
@@ -55,6 +57,10 @@ STREAMSTUDIO_RTMP_TEST_PORT=19364 STREAMSTUDIO_TEST_SECONDS=12 cargo run --locke
 
 The fixture uses generated video and audio. Restart the listener with another filename during the run to test reconnection. Verify both segments with `ffmpeg -v error -xerror -i Fixture.flv -f null -`. FFmpeg is only a test receiver.
 
+### Extended local check
+
+Use the local listener above and set `STREAMSTUDIO_TEST_SECONDS=7200` for two hours of generated layers. Run `caffeinate -i env STREAMSTUDIO_RTMP_TEST_PORT=19364 STREAMSTUDIO_TEST_SECONDS=7200 cargo run --locked -- --live-layer-test`. Monitor free space for both the temporary recording and the receiver file. The probe prints frame counts, repeats, queue drops, preview skips and stream state once per minute. Long runs leave the window free to move behind other windows. Keep the desktop session active. Only generated-layer checks support durations beyond two minutes.
+
 ### Independent output check
 
 Start two FFmpeg listeners as above on ports 19372 and 19373 with distinct output files. Run the following from the repository root.
@@ -63,7 +69,7 @@ Start two FFmpeg listeners as above on ports 19372 and 19373 with distinct outpu
 STREAMSTUDIO_RTMP_TEST_PORT=19372 STREAMSTUDIO_SPLIT_TEST=1 STREAMSTUDIO_TEST_SECONDS=18 cargo run --locked -- --live-layer-test
 ```
 
-The generated scene starts streaming alone. The probe starts and finishes a recording, starts a second file, disconnects, publishes to the second receiver, stops streaming and closes the file. The log lists both temporary MP4 paths. Decode all four outputs and check for a non-silent audio track. The separate SSP1 test port only connects when a session begins with recording enabled.
+The generated scene starts streaming alone. The probe starts and finishes a recording, starts a second file at 24 Mb/s, disconnects, publishes at 600 kb/s to the second receiver, stops streaming and closes the file. The log lists both temporary MP4 paths. Decode all four outputs and check for a non-silent audio track. The separate SSP1 test port only connects when a session begins with recording enabled.
 
 ## Local stream prototype
 
@@ -103,7 +109,7 @@ The other debug checks verify four studio panels, seven settings pages and two m
 
 The sync check detects the white patch at the top center of the captured image and feeds a 50 ms, 1 kHz tone to the mixer at the original capture timestamp. Compare the first white frame of each pulse with the first decoded PCM16 sample above 1000 in absolute amplitude. Check for matching counts, less than 20 ms of skew and frame timestamps at n/60 seconds. This measures the recording pipeline. Physical input latency and independent device clock drift require separate checks.
 
-Each run stops after four seconds by default (override with `STREAMSTUDIO_TEST_SECONDS`, 4–120) and prints the temporary MP4 path, Metal submissions and presentations observed before teardown. A successful exit requires a finalized file and a nonzero Metal presentation count. Check playback separately for full-frame bars and a moving green marker. Preview counts measure a separate path from encoded video frames.
+Each run stops after four seconds by default (override with `STREAMSTUDIO_TEST_SECONDS`, 4–120 for screen probes, 4–28800 for generated layers) and prints the temporary MP4 path, Metal submissions and presentations observed before teardown. A successful exit requires a finalized file and a nonzero Metal presentation count. Check playback separately for full-frame bars and a moving green marker. Preview counts measure a separate path from encoded video frames.
 
 ## Device and compositor checks
 

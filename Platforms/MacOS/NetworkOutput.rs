@@ -1,7 +1,9 @@
 use apple_cf::cf::{CFDictionary, CFNumber, CFString};
+use apple_cf::{cm::CMTime, cv::CVPixelBuffer, iosurface::IOSurface};
+use std::sync::mpsc;
 use std::sync::{Arc, atomic::Ordering};
 use studio_engine::publish::{Publisher, Status, Target};
-use videotoolbox::prelude::CompressionSession;
+use videotoolbox::prelude::{CompressionSession, FrameProperties};
 
 #[derive(Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -11,6 +13,7 @@ pub struct Options {
     pub bitrate: u32,
     pub audio: u32,
     pub dynamic: bool,
+    pub key_seconds: u32,
     pub retries: u32,
     pub delay: u32,
 }
@@ -27,18 +30,35 @@ impl Options {
     }
 }
 pub struct Broadcast {
-    pub publisher: Publisher,
+    pub publisher: Arc<Publisher>,
     pub audio: crate::aac::Encoder,
-    rate: u32,
+    frames: mpsc::SyncSender<(CVPixelBuffer, i64)>,
+    drops: Arc<std::sync::atomic::AtomicU64>,
 }
 impl Broadcast {
     pub fn start(
         opts: Options,
         status: Arc<Status>,
-        sets: &[Vec<u8>],
-        width: i32,
-    ) -> Result<Self, &'static str> {
+        size: (u32, u32),
+    ) -> super::live_recorder::Result<Self> {
         let target = opts.target()?;
+        let encoder = crate::live_recorder::encoder(size, opts.bitrate, opts.key_seconds)?;
+        let surface = IOSurface::create(
+            size.0 as usize,
+            size.1 as usize,
+            u32::from_be_bytes(*b"BGRA"),
+            4,
+        )
+        .ok_or("Stream warmup unavailable")?;
+        let warm = encoder.encode(&surface, CMTime::new(-1, 60))?;
+        let config = warm
+            .cm_sample_buffer()
+            .and_then(|b| b.format_description())
+            .ok_or("Missing video format")?
+            .video_parameter_sets()
+            .map_err(|_| "Missing AVC headers")?;
+        let sets = config.parameter_sets;
+        let width = config.nal_unit_header_length;
         let sps = sets
             .iter()
             .find(|s| s.len() >= 4 && s[0] & 31 == 7)
@@ -48,7 +68,7 @@ impl Broadcast {
             .find(|s| !s.is_empty() && s[0] & 31 == 8)
             .ok_or("Missing PPS")?;
         if width != 4 {
-            return Err("Unsupported AVCC header size");
+            return Err("Unsupported AVCC header size".into());
         }
         let mut headers = vec![0x17, 0, 0, 0, 0, 1, sps[1], sps[2], sps[3], 255, 225];
         for (index, set) in [sps, pps].iter().enumerate() {
@@ -63,29 +83,65 @@ impl Broadcast {
             headers.extend_from_slice(set);
         }
         let audio = crate::aac::Encoder::new(opts.audio)?;
-        let publisher =
-            Publisher::start(target, headers, status).map_err(|_| "Publisher unavailable")?;
+        let publisher = Arc::new(Publisher::start(target, headers, status.clone())?);
+        let sender = publisher.clone();
+        let (frames, rx) = mpsc::sync_channel::<(CVPixelBuffer, i64)>(5);
+        let drops = Arc::<std::sync::atomic::AtomicU64>::default();
+        let skipped = drops.clone();
+        let mut rate = opts.bitrate;
+        std::thread::Builder::new()
+            .name("StudioNetworkVideo".into())
+            .spawn(move || {
+                crate::live_recorder::media_priority();
+                let mut count = 0u64;
+                while let Ok((buffer, index)) = rx.recv() {
+                    let next = status.rate.load(Ordering::Acquire);
+                    if rate != next {
+                        if set_rate(&encoder, next) {
+                            rate = next
+                        } else {
+                            status.rate.store(rate, Ordering::Release)
+                        }
+                    }
+                    let Some(surface) = buffer.io_surface() else {
+                        status.fail();
+                        break;
+                    };
+                    let force = status.force_key() || count == 0;
+                    let Ok(encoded) = encoder.encode_with_properties(
+                        &surface,
+                        CMTime::new(index, 60),
+                        FrameProperties::new().with_force_key_frame(force),
+                    ) else {
+                        status.fail();
+                        break;
+                    };
+                    sender.send(index * 800, true, idr(&encoded.data), &encoded.data);
+                    count += 1;
+                }
+                println!(
+                    "Network video frames={count} skipped={}",
+                    skipped.load(Ordering::Relaxed)
+                );
+            })?;
         Ok(Self {
             publisher,
             audio,
-            rate: 0,
+            frames,
+            drops,
         })
     }
-    pub fn prepare(&mut self, encoder: &CompressionSession) -> bool {
-        let status = &self.publisher.status;
-        let rate = status.rate.load(Ordering::Acquire);
-        if rate != self.rate {
-            if set_rate(encoder, rate) {
-                self.rate = rate
-            } else {
-                if self.rate == 0 {
-                    status.fail();
-                } else {
-                    status.rate.store(self.rate, Ordering::Release)
-                }
-            }
+    pub fn skipped(&self) -> u64 {
+        self.drops.load(Ordering::Relaxed)
+    }
+    pub fn submit(&self, buffer: &CVPixelBuffer, index: i64) {
+        // SAFETY: retain the pool allocation until the network encoder has consumed it.
+        if let Some(frame) = unsafe { CVPixelBuffer::from_raw_borrowed(buffer.as_ptr()) }
+            && self.frames.try_send((frame, index)).is_ok()
+        {
+            return;
         }
-        status.force_key()
+        self.drops.fetch_add(1, Ordering::Relaxed);
     }
 }
 pub fn set_rate(encoder: &CompressionSession, rate: u32) -> bool {

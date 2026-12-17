@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { recordingTarget } from '@Renderer/Services/RecordingProfiles'
 import { MonitorPlay, Play, Square, RefreshCw, SlidersHorizontal } from 'lucide-vue-next'
 import type { StreamStartMultiRequest, StreamState } from '@Protocol/ProtocolTypes'
 import { useSettingsStore } from '../Stores/SettingsStore'
@@ -328,15 +329,22 @@ async function toggleMonitor() {
 let layerTest = false
 let probePort: number | null = null
 let probeScene: SceneCollection | undefined
-async function start(record: boolean, probe = false, request?: StreamStartMultiRequest) {
+async function start(
+  record: boolean,
+  probe = false,
+  request?: StreamStartMultiRequest,
+  quality = settings.current.output.recordingQuality
+) {
   optionsOpen.value = false
   const destination = request?.destinations[0]
   const output = settings.current.output
+  const recording_kbps = recordingTarget(quality)
   const broadcast = destination
     ? {
         url: destination.url,
         key: destination.key,
         bitrate: request.bitrateKbps,
+        keySeconds: output.keyframeIntervalSeconds,
         audio: output.audioBitrateKbps,
         dynamic: settings.current.stream.dynamicBitrate ?? true,
         retries: probe ? 4 : output.reconnect ? output.reconnectMaxRetries : 0,
@@ -355,7 +363,7 @@ async function start(record: boolean, probe = false, request?: StreamStartMultiR
         lastState = 'Starting'
         broadcastState(destinationId.value, lastState)
       } else if (record && !capture.recording.value) {
-        await invoke('change_output', { action: 'Record' })
+        await invoke('change_output', { action: { Record: recording_kbps } })
         capture.recording.value = true
       }
       return
@@ -381,7 +389,7 @@ async function start(record: boolean, probe = false, request?: StreamStartMultiR
       scene.add(TextKind, 'Studio Layers')
       probeScene = scene
       await invoke('start', {
-        output: { record, port: probePort, broadcast, filters: filterSettings() },
+        output: { recording_kbps, record, port: probePort, broadcast, filters: filterSettings() },
         target: { kind: 'Studio' },
         layers: sceneLayers(scene.current.value),
         gains: [null, null],
@@ -397,6 +405,7 @@ async function start(record: boolean, probe = false, request?: StreamStartMultiR
             : { kind: 'Display', id: selected.value },
         layers: sceneLayers(collection.current.value),
         output: {
+          recording_kbps,
           record,
           port: record && port.value ? port.value : null,
           broadcast,
@@ -545,13 +554,13 @@ onMounted(async () => {
       const first = saved.value
       if (!first || !capture.rate.value) throw new Error('Stream interrupted')
       await pause(900)
-      await capture.start()
+      await start(true, false, undefined, 'Indistinguishable Quality')
       await pause(1000)
       await capture.stop(true)
       if (!recordingNow() || capture.rate.value) throw new Error('Recording interrupted')
       await pause(1100)
       await capture.start({
-        bitrateKbps: 4000,
+        bitrateKbps: 600,
         destinations: [
           {
             id: 'Second',

@@ -398,6 +398,16 @@ impl Session {
         if let Ok(error) = self.errors.try_recv() {
             return Err(error.into());
         }
+        if let Some(recording) = &self.recording
+            && !recording.budget.allow(
+                apple_cf::cm::CMClock::host_time_clock()
+                    .time()
+                    .convert_scale(48000)
+                    .value,
+            )
+        {
+            return Ok(false);
+        }
         crate::metal_preview::render(window, bounds, self.title.as_deref(), || self.latest.take())
             .map_err(|e| format!("GPU: {e}").into())
     }

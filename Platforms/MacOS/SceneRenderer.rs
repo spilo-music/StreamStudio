@@ -566,6 +566,7 @@ impl Renderer {
         let worker = thread::Builder::new()
             .name("StudioScene".into())
             .spawn(move || {
+                crate::live_recorder::media_priority();
                 let mut graph = match autoreleasepool(|_| Graph::new(layers)) {
                     Ok(graph) => graph,
                     Err(e) => {

@@ -127,12 +127,15 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 ## 4. Adás és felvétel
 
 - [x] [Helyi Rust-kimenet](Crates/StudioEngine/Source/Stream.rs) és [tesztfogadó](Crates/StudioEngine/Examples/Receiver.rs). A felvétellel közös H.264 kódoló, 48 kHz-es sztereó PCM, időbélyegzett TCP-csomagok, külön küldőszál és 48 csomagos sor. Csak 127.0.0.1, alapból kikapcsolva.
-- [x] [RTMP és RTMPS](Crates/StudioEngine/Source/Publish.rs) egy célra, közös VideoToolbox H.264 kódolóval és [AudioToolbox AAC-LC](Platforms/MacOS/Aac.rs) hanggal. Az adás helyi fájl írása nélkül is elindítható.
+- [x] [RTMP és RTMPS](Crates/StudioEngine/Source/Publish.rs) egy célra, saját VideoToolbox H.264 kódolóval és [AudioToolbox AAC-LC](Platforms/MacOS/Aac.rs) hanggal. Az adás helyi fájl írása nélkül is elindítható.
 - [x] A régi Stream és Output lapról megadható a szerver, a külön kezelt kulcs, a két bitráta, az újracsatlakozási idő és a próbák száma. A kulcs csak memóriában marad.
 - [x] Korlátozott küldési sor, automatikus újracsatlakozás, friss fejlécek és kulcskép. Torlódáskor csökken a célbitráta, jó kapcsolatnál fokozatosan visszaáll.
-- [x] [Független kimenetek](Platforms/MacOS/OutputControl.rs). A Record és a Go Live bármilyen sorrendben indítható. A fájl kulcsképpel indul, lezáráskor a keverő a videó végéig kiírja a hangot. Az adás leállítása után a tovább futó felvétel célbitrátája 12 Mb/s.
+- [x] [Független kimenetek](Platforms/MacOS/OutputControl.rs). A Record és a Go Live bármilyen sorrendben indítható. A fájl kulcsképpel indul, lezáráskor a keverő a videó végéig kiírja a hangot. Az adás leállítása nem módosítja a fájl bitrátáját.
 - [x] Kétperces helyi RTMPS-terhelés 1080p60 felbontásban, hanggal és párhuzamos MP4-gyel.
-- [ ] SRT, külön kódolóprofilok, mért hálózati sebesség és többórás terhelés. A közös H.264 kódoló miatt az adás célbitrátája az egyidejű felvételre is hat.
+- [x] [Külön videóprofilok](Frontend/Source/Renderer/Services/RecordingProfiles.ts). Az MP4 12 vagy 24 Mb/s célértéket használ. Az RTMP(S) saját bitrátával, kulcsképközzel és adaptív szabályozással működik. Közös Metal-kép, külön VideoToolbox-munkamenetek.
+- [x] [Terheléskezelés](Platforms/MacOS/LiveRecorder.rs). A hálózati kódoló öt képet pufferelhet. Ha a rögzítő három képnél nagyobb késésbe kerül, az előnézet átmenetileg kb. 30 FPS-re vált. A két kimenet időalapja változatlan.
+- [ ] [Kétórás helyi RTMPS-próba](README.md#extended-local-check) külön kódolókkal, párhuzamos MP4-gyel.
+- [ ] SRT, eltérő felbontások, mért hálózati sebesség és nyolcórás terhelés.
 - [ ] MKV, MP4, MOV, többsávos hang, fájldarabolás, biztonságos lezárás és helyreállítás.
 - [ ] Több cél és felbontás, célonkénti hibakezelés. Külső próbaadás csak egyeztetve.
 
@@ -188,8 +191,8 @@ A [Tauri prototípus](https://github.com/spilo-music/StreamStudio/commit/ef3c352
 | Ellenőrzés | Állapot | Megjegyzés |
 | --- | --- | --- |
 | Tauri 2 és Vue build | 🟢 Kész | macOS 15+ cél, Intel debug csomag. A folyamat elindult. |
-| Rust | 🟢 Kész | 35 sikeres teszt, 5 külön indítható hardverteszt. A mikrofonos szűrőpróba külön futott. A rustfmt és a Clippy rendben. |
-| Vue és TypeScript | 🟢 Kész | 228 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
+| Rust | 🟢 Kész | 36 sikeres teszt, 5 külön indítható hardverteszt. A mikrofonos szűrőpróba külön futott. A rustfmt és a Clippy rendben. |
+| Vue és TypeScript | 🟢 Kész | 229 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
 | StudioView | 🟢 Betöltve | A csomagolt alkalmazás ellenőrizte a négy fő panelt, a két keverőcsatornát és a Beállítások ablak hét menüpontját. |
 | Médiahang és kép | 🟢 Rövid próba kész | 604 dekódolt kép, 483 200 sztereó mintapár, 10 villanás és 10 hangjel. A legnagyobb eltérés 0,042 ms. |
 | GPU és rétegeffektek | 🟢 Rövid próba kész | 90°-os forgatás és 50%-os bal oldali vágás után a piros és kék sávok mért helye megfelelt az elvárásnak. 100%, 50% és 0% fedettséghez három renderelés kellett, 60 változatlan képhez egy sem. |
@@ -201,6 +204,7 @@ A [Tauri prototípus](https://github.com/spilo-music/StreamStudio/commit/ef3c352
 | Újracsatlakozás | 🟢 Helyi próba kész | A fogadó újraindítása előtt 215, utána 445 kép volt lejátszható hanggal. A párhuzamos felvétel 724 képet tartalmazott. A végleges debug csomag ismételt próbáján 47 és 612 képes hálózati szakasz, 723 képes helyi MP4 készült, ismétlés és sorvesztés nélkül. |
 | Dinamikus bitráta | 🟡 Rövid próba | 330 ms mesterséges küldési késés után 4000 → 3000 → 3200 → 3400 kb/s kódolási cél. A 722 képes MP4-ben nem volt ismétlés. Valós hálózati próba hátravan. |
 | USB-mikrofon és hangszűrők | 🟢 Beszédjel ellenőrizve | 15 s, 44,1 kHz, 661 504 mintakeret, 0 elveszett csomag. A nyers jel csúcsa 0,5644, az RNNoise után 0,4697, a teljes lánc után 0,2773 volt. Szubjektív hangminőséget nem mértünk. |
+| Kétórás RTMPS, két hardveres kódoló | 🟡 Mérés alatt | 4 Mb/s adás és 12 Mb/s MP4. Az első két percben 7187 kimeneti kép, 7 ismétlés, 4 videósor-vesztés. A második percben fordítás és tesztelés is futott. |
 | RTMPS-terhelés | 🟢 Helyi teszt | TLS 1.2, generált kép és hang, 120,03 s. A fogadó mind a 7202 képet dekódolta. A helyi rögzítő 14 ismétlést, 1 kieső videóképet és 0 kieső hangblokkot jelzett. |
 | RTMPS az új kimenetkezeléssel, fordítás nélkül | 🟢 Helyi teszt | 120,03 s, 7202/7202 visszaolvasott kép a fogadónál és az MP4-ben is, 0 ismétlés, 0 kieső kép vagy hangblokk. Az előnézet 6848 képet jelenített meg. A főfolyamat RSS-e 78–89 MiB volt 22 mintában (15–120 s). |
 | RTMPS párhuzamos fordítással | 🟡 Optimalizálandó | 120,03 s, 7202 dekódolt kép. A rögzítő 1020 ismétlést, 46 kieső videóképet és 0 kieső hangblokkot jelzett. A 60 FPS-es kimenet önmagában nem garantál 60 friss képet másodpercenként. |
@@ -280,6 +284,7 @@ A korábbi, kizárólag saját tesztablakot rögzítő `--live-sync-test` külö
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-17 | Külön VideoToolbox-profilok és terhelésfüggő Metal-előnézet. | Kétórás helyi RTMPS-próba és fájlellenőrzés. |
 | 2026-12-17 | Független adás és felvétel, helyi RTMPS-terhelés, 44,1 kHz-es zajszűrés és valódi USB-mikrofonos beszédpróba. | Külön bitrátaprofilok, többórás mérés, hangminőség ellenőrzése. |
 | 2026-12-17 | [Helyi RTMP és RTMPS próba](README.md#rtmp-and-rtmps), újracsatlakozás, változó bitráta, hangszűrők és a Metal-előnézet igazítása. | Hosszú hálózati próba, szűrt mikrofon visszahallgatása, külső cél csak egyeztetve. |
 | 2026-12-17 | Monitorozás, médiavezérlés, négy jelenetátmenet, chroma key, színkorrekció és párhuzamos helyi stream. | Fejhallgatós mérés, tartós terhelés, RTMP és RTMPS. |

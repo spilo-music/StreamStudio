@@ -174,7 +174,7 @@ fn live_probe() -> u32 {
         .ok()
         .and_then(|s| s.parse::<u32>().ok())
         .unwrap_or(4)
-        .clamp(4, 120)
+        .clamp(4, if layer_probe() { 28800 } else { 120 })
         * 1000
 }
 
@@ -328,6 +328,7 @@ async fn move_layer(
 }
 #[derive(serde::Deserialize)]
 struct OutputSettings {
+    recording_kbps: Option<u32>,
     record: bool,
     port: Option<u16>,
     broadcast: Option<network_output::Options>,
@@ -369,7 +370,7 @@ fn set_filters(state: State<'_, Active>, filters: [FilterSettings; 2]) -> Result
 }
 #[derive(serde::Deserialize)]
 enum OutputAction {
-    Record,
+    Record(u32),
     Finish,
     Publish(network_output::Options),
     Disconnect,
@@ -390,7 +391,7 @@ async fn change_output(
             .and_then(|s| s.recording.as_mut())
             .ok_or("Output inactive")?;
         let command = match action {
-            OutputAction::Record => {
+            OutputAction::Record(kbps) => {
                 let path = if layer_probe() {
                     std::env::temp_dir().join(format!(
                         "StudioSegment-{}-{}.mp4",
@@ -403,7 +404,7 @@ async fn change_output(
                 } else {
                     output_path(&app, "StreamStudio")?
                 };
-                Command::Record(path)
+                Command::Record(path, kbps)
             }
             OutputAction::Finish => Command::Finish,
             OutputAction::Publish(opts) => {
@@ -452,6 +453,7 @@ async fn start(
     layers: Vec<scene_renderer::Layer>,
 ) -> Result<()> {
     let OutputSettings {
+        recording_kbps,
         record,
         port,
         broadcast,
@@ -479,6 +481,7 @@ async fn start(
             target,
             path,
             live_recorder::Inputs {
+                recording_kbps,
                 port,
                 broadcast,
                 filters: filters
@@ -541,8 +544,10 @@ fn main() -> tauri::Result<()> {
                 let main = app
                     .get_webview_window("main")
                     .ok_or("Missing preview window")?;
-                main.set_always_on_top(true)?;
-                main.set_focus()?;
+                if live_probe() <= 120000 {
+                    main.set_always_on_top(true)?;
+                    main.set_focus()?;
+                }
                 // A suspended WebView cannot deliver the test timer. Bound debug
                 // recordings even if the UI never sends probe_done.
                 let handle = app.handle().clone();
