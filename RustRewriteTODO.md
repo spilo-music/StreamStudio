@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 0 · [Migráció](#p0) | 🟡 Folyamatban | A funkciók, adatok és függőségek leltára ellenőrzött |
 | 1 · [Mac prototípus](#p1) | 🟡 Folyamatban | Valódi előnézet és lejátszható, szinkronos felvétel készült |
-| 2 · [Motor](#p2) | ⚪ Tervezett | A közös motor determinisztikus teszteken átmegy |
+| 2 · [Motor](#p2) | 🟡 Folyamatban | A közös motor determinisztikus teszteken átmegy |
 | 3 · [Stúdiófelület](#p3) | ⚪ Tervezett | A meglévő Vue munkafolyamatok Tauri alatt működnek |
 | 4 · [Adás és felvétel](#p4) | ⚪ Tervezett | Ellenőrzött próbaadás és párhuzamos felvétel sikeres |
 | 5 · [Haladó funkciók](#p5) | ⚪ Tervezett | A funkcióleltár minden tételéhez van teszt vagy indokolt eltérés |
@@ -66,6 +66,7 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [x] VideoToolbox hardveres H.264 munkamenet létrehozása és előkészítése 1920 × 1080 felbontáson Intel Macen.
 - [ ] Kijelzőválasztás, képernyőengedélyek, saját ablak kizárása, kézi indítás és leállítás.
 - [ ] ScreenCaptureKit képkockák, rendszerhang és külön kapcsolható mikrofon.
+- [ ] Szintetikus 1080p60 tesztjel mentése és visszaolvasása képernyő és mikrofon nélkül.
 - [ ] Első H.264 MP4, fájlzárás megvárása és visszajátszás ellenőrzése.
 - [ ] IOSurface → Metal → wgpu előnézet. A képkockák másolásának és a WebView rétegezésének mérése.
 - [ ] VideoToolbox hardveres kódolás igazolása, tartalék útvonal, Intel és Apple Silicon mérések.
@@ -141,7 +142,7 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 
 ## Helyi ellenőrzés · 2026-12-17
 
-A GitHubra ezen az ágon egyelőre csak ez a terv került fel. A fejlesztői változat helyben érhető el. A teljes StudioView visszakötése a 3. fázis része.
+A [Tauri prototípus](https://github.com/spilo-music/StreamStudio/commit/ef3c352) a GitHubon is elérhető a `rust-rewrite` ágon. A teljes StudioView visszakötése a 3. fázis része.
 
 | Ellenőrzés | Állapot | Megjegyzés |
 | --- | --- | --- |
@@ -156,5 +157,6 @@ A GitHubra ezen az ágon egyelőre csak ez a terv került fel. A fejlesztői vá
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-17 | A prototípus felkerült a GitHubra. | Közös médiaóra és külön tesztjel fejlesztése |
 | 2026-12-17 | Helyi Tauri prototípus, kijelzőlista, néma előnézet és kapcsolható hangú MP4 rögzítés kódja. | Kézi ellenőrzés engedélyezett tesztforrással, majd GPU-előnézet |
 | 2026-12-17 | A terv és az ág létrejött. A Vue és Tailwind marad. | A helyi Mac-prototípus fordítása és ellenőrzése |
