@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { invoke } from '@tauri-apps/api/core'
 import { Monitor, SlidersHorizontal, Video, Square, ScreenShare } from 'lucide-vue-next'
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import WidgetCard from '../Components/Common/WidgetCard.vue'
-import { drawFrame } from '../Services/CapturePreview'
+import { drawFrame, formatElapsed } from '../Services/CapturePreview'
 
 interface Display {
   id: number
@@ -19,6 +19,9 @@ const active = ref<'preview' | 'recording' | null>(null)
 const error = ref('')
 const saved = ref('')
 const canvas = ref<HTMLCanvasElement>()
+const calibrating = ref(false)
+const elapsed = ref(0)
+let started = 0
 let timer = 0
 let generation = 0
 
@@ -40,6 +43,7 @@ async function preview(token: number) {
   try {
     const frame = await invoke<ArrayBuffer>('frame')
     if (token !== generation || !canvas.value) return
+    elapsed.value = performance.now() - started
     if (frame.byteLength) drawFrame(canvas.value, frame)
     timer = window.setTimeout(() => void preview(token), 80)
   } catch (e) {
@@ -47,6 +51,21 @@ async function preview(token: number) {
       error.value = String(e)
       await stop()
     }
+  }
+}
+
+async function calibrate() {
+  busy.value = true
+  calibrating.value = true
+  error.value = ''
+  saved.value = ''
+  try {
+    saved.value = await invoke<string>('calibration_clip')
+  } catch (e) {
+    error.value = String(e)
+  } finally {
+    calibrating.value = false
+    busy.value = false
   }
 }
 
@@ -62,6 +81,9 @@ async function start(record: boolean) {
       microphone: microphone.value
     })
     active.value = record ? 'recording' : 'preview'
+    started = performance.now()
+    elapsed.value = 0
+    await nextTick()
     void preview(++generation)
   } catch (e) {
     error.value = String(e)
@@ -77,7 +99,7 @@ async function stop() {
   try {
     saved.value = (await invoke<string | null>('stop')) ?? ''
   } catch (e) {
-    error.value = String(e)
+    error.value = [error.value, String(e)].filter(Boolean).join(' · ')
   } finally {
     active.value = null
     busy.value = false
@@ -105,13 +127,16 @@ onBeforeUnmount(() => {
         />
         {{
           busy
-            ? 'Working…'
+            ? calibrating
+              ? 'Encoding test clip…'
+              : 'Working…'
             : active === 'recording'
               ? 'Recording'
               : active
                 ? 'Preview only'
                 : 'Idle'
         }}
+        <span v-if="active" class="font-mono tabular-nums">{{ formatElapsed(elapsed) }}</span>
       </span>
     </header>
     <div class="grid min-h-0 flex-1 grid-cols-[1fr_272px] gap-3">
@@ -152,6 +177,19 @@ onBeforeUnmount(() => {
               microphone</label
             >
           </fieldset>
+          <div v-if="!active" class="rounded-md bg-surface-raised p-3">
+            <button
+              class="w-full rounded-md bg-surface-hover p-2 font-semibold disabled:opacity-40"
+              :disabled="busy"
+              @click="calibrate"
+            >
+              Create test clip
+            </button>
+            <p class="mt-2 text-xs leading-5 text-content-secondary">
+              2 s · 1080p60 · H.264 + AAC<br />Color bars and tone only. No screen or microphone
+              access.
+            </p>
+          </div>
           <div class="mt-auto flex flex-col gap-2">
             <p class="pb-2 text-xs leading-5 text-content-secondary">
               H.264 · MP4 · up to 30 FPS<br />Movies / StreamStudio

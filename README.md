@@ -13,6 +13,10 @@ bun run setup
 bun run dev
 ```
 
+Choose **Create test clip** to check the hardware H.264 encoder without granting screen or microphone access. This writes a two-second 1080p60 MP4 with stereo AAC to Movies/StreamStudio. The top strip flashes white at 0.5 and 1.5 seconds, accompanied by short tones. This button requires a hardware encoder. It does not measure live capture throughput.
+
+Run `cargo test -p studio-engine` for the portable clock, signal and preview buffer tests. After building the renderer, run `cargo test -p streamstudio encode_calibration_clip -- --ignored --nocapture` on a Mac to write a temporary clip and verify that a second write cannot overwrite it. The test prints the file path for playback checks.
+
 Choose **Find displays** to request screen access. Select a display and start a silent preview or a recording. Audio inputs default to off. Stop preview before recording. Stop recording before opening the MP4 in Movies/StreamStudio. Record only content you have permission to capture.
 
 Run `bun run test` for the Rust and frontend suites. Run `bun run lint` after building the UI. The Windows PowerShell updater tests run only on Windows. The old Electron main and preload sources are outside the Tauri build and type checks.

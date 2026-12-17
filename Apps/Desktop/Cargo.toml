@@ -14,11 +14,15 @@ path = "Source/Main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+studio-engine = { path = "../../Crates/StudioEngine" }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 screencapturekit = { version = "12", features = ["macos_15_0"] }
+apple-cf = "0.12"
+videotoolbox = "0.23"
+avassetwriter = "0.15"
 
 [features]
 default = ["custom-protocol"]

@@ -1,3 +1,3 @@
 [workspace]
-members = ["Apps/Desktop"]
+members = ["Apps/Desktop", "Crates/StudioEngine"]
 resolver = "3"

@@ -66,8 +66,8 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [x] VideoToolbox hardveres H.264 munkamenet létrehozása és előkészítése 1920 × 1080 felbontáson Intel Macen.
 - [ ] Kijelzőválasztás, képernyőengedélyek, saját ablak kizárása, kézi indítás és leállítás.
 - [ ] ScreenCaptureKit képkockák, rendszerhang és külön kapcsolható mikrofon.
-- [ ] Szintetikus 1080p60 tesztjel mentése és visszaolvasása képernyő és mikrofon nélkül.
-- [ ] Első H.264 MP4, fájlzárás megvárása és visszajátszás ellenőrzése.
+- [x] Szintetikus 1080p60 tesztjel mentése és visszaolvasása képernyő és mikrofon nélkül.
+- [ ] Élő képernyőről készült H.264 MP4, fájlzárás megvárása és visszajátszás ellenőrzése.
 - [ ] IOSurface → Metal → wgpu előnézet. A képkockák másolásának és a WebView rétegezésének mérése.
 - [ ] VideoToolbox hardveres kódolás igazolása, tartalék útvonal, Intel és Apple Silicon mérések.
 - [ ] Jogosultság megtagadása, kijelző leválasztása, kevés lemezterület, ismételt indítás és bezárás tesztje.
@@ -76,7 +76,9 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 ## 2. Közös Rust motor
 
 - [ ] `Crates/` alatt platformfüggetlen motor, `Platforms/` alatt natív adapterek. A Tauri csak vezérlést és állapotot közvetítsen.
-- [ ] Közös médiaóra, időbélyegek, korlátos sorok, újrahasznosított pufferek, túlterhelési stratégia.
+- [x] [Közös médiaóra](Crates/StudioEngine/Source/Lib.rs) egész alapú időbélyegekkel, tört FPS és túlcsordulás tesztjeivel.
+- [x] [Egyelemű előnézeti puffer](Crates/StudioEngine/Source/LatestFrame.rs). A megjelenítő a legfrissebb elérhető képet kapja. A rögzítő szál nem vár rá.
+- [ ] A médiaóra bekötése élő forrásokhoz, újrahasznosított pufferek és túlterhelési stratégia a kimenetekhez.
 - [ ] wgpu kompozitor, rétegek, vágás, forgatás, átméretezés, átlátszóság és színkezelés.
 - [ ] 48 kHz f32 mixer, újramintavételezés, óraeltérés javítása, szintmérés, monitorozás és sávok. Az audio callback ne blokkoljon.
 - [ ] Források, jelenetgyűjtemények, egymásba ágyazás és ciklusvédelem.
@@ -132,7 +134,7 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 | Mérés | Cél | Eredmény |
 | --- | --- | --- |
 | 1080p60 és UI | 16,67 ms képkockánként, 60 FPS | Mérésre vár |
-| Kép és hang eltérése | 20 ms alatt | Mérésre vár |
+| Kép és hang eltérése | 20 ms alatt | Szintetikus tesztjel 0,063 ms. Az élő mérés nyitott. |
 | Motor miatti képkockavesztés | 0,1% alatt | Mérésre vár |
 | 8 órás terhelés | Stabil memória, CPU/GPU/RAM napló | Mérésre vár |
 | További profilok | 1440p60, később 4K60 | Mérésre vár |
@@ -147,16 +149,20 @@ A [Tauri prototípus](https://github.com/spilo-music/StreamStudio/commit/ef3c352
 | Ellenőrzés | Állapot | Megjegyzés |
 | --- | --- | --- |
 | Tauri 2 és Vue build | 🟢 Kész | macOS 15+ cél, Intel debug csomag. A folyamat elindult. |
-| Rust | 🟢 Kész | 3 sikeres teszt, rustfmt és Clippy rendben |
-| Vue és TypeScript | 🟢 Kész | 213 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
+| Rust | 🟢 Kész | 10 egységteszt és 1 külön futtatott hardverteszt sikeres, rustfmt és Clippy rendben |
+| Vue és TypeScript | 🟢 Kész | 214 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
 | Előnézet | 🟡 Folyamatban | ScreenCaptureKit → BGRA → RGBA → Canvas. Legfeljebb 640 képpont a hosszú élen. A közvetlen GPU-út még nyitott. |
-| VideoToolbox | 🟡 Folyamatban | Önálló 1080p próba során a hardveres jelző aktív. Az alkalmazás tényleges kódolója és az FPS még mérendő. |
+| VideoToolbox | 🟡 Folyamatban | A tesztklip hardveres H.264 kódolása sikerült Intel Macen. Az élő rögzítés sebessége és az Apple Silicon teszt még nyitott. |
+| [Tesztklip](Platforms/MacOS/Calibration.rs) | 🟢 Kész | Két sikeres mentés és független AVAssetReader visszaolvasás. Mindkét fájl 2 s, 120 képkocka, 96 000 sztereó mintapár. |
 | Valós képernyő és hang | ⚪ Tesztre vár | A felület vizuális ellenőrzése, a jogosultságok, az MP4 lejátszása és a szinkron még nyitott. |
+
+**Mérési módszer** · A 1920 × 1080, 60 FPS tesztfájlban 0,5 és 1,5 másodpercnél jelenik meg a fehér sáv. A dekódolt 48 kHz-es AAC hangsávon az első 1200 feletti abszolút PCM16 amplitúdó mindkét alkalommal három mintával később jelent meg. Ez a tesztfájl szinkronját méri. A valós idejű 60 FPS, a hosszú távú stabilitás és a mikrofon késleltetése külön tesztet igényel.
 
 ## Változásnapló
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-17 | Közös médiaóra, előnézeti puffer, időmérő és hardveres MP4 tesztjel. Az Intel Macen mért eredmények fent láthatók. | Élő forrás ellenőrzése és közvetlen GPU-előnézet |
 | 2026-12-17 | A prototípus felkerült a GitHubra. | Közös médiaóra és külön tesztjel fejlesztése |
 | 2026-12-17 | Helyi Tauri prototípus, kijelzőlista, néma előnézet és kapcsolható hangú MP4 rögzítés kódja. | Kézi ellenőrzés engedélyezett tesztforrással, majd GPU-előnézet |
 | 2026-12-17 | A terv és az ág létrejött. A Vue és Tailwind marad. | A helyi Mac-prototípus fordítása és ellenőrzése |

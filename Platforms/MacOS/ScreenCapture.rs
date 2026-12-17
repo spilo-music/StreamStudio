@@ -3,12 +3,12 @@ use screencapturekit::{
 };
 use std::{
     path::PathBuf,
-    sync::{Arc, Mutex, mpsc},
-    time::{Duration, Instant},
+    sync::{Arc, mpsc},
+    time::Duration,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-type Latest = Arc<Mutex<Option<Vec<u8>>>>;
+type Latest = Arc<studio_engine::LatestFrame<apple_cf::cv::CVPixelBuffer>>;
 
 #[derive(serde::Serialize)]
 pub struct Display {
@@ -36,35 +36,12 @@ fn dimensions(w: u32, h: u32, limit: u32) -> (u32, u32) {
     (scale(w), scale(h))
 }
 
-struct Preview {
-    latest: Latest,
-    last: Mutex<Option<Instant>>,
-}
+struct Preview(Latest);
 
 impl SCStreamOutputTrait for Preview {
     fn did_output_sample_buffer(&self, sample: CMSampleBuffer, _: SCStreamOutputType) {
-        let Ok(mut last) = self.last.try_lock() else {
-            return;
-        };
-        if last.is_some_and(|t| t.elapsed() < Duration::from_millis(80)) {
-            return;
-        }
-        let Some(buffer) = sample.pixel_buffer() else {
-            return;
-        };
-        let Ok(lock) = buffer.lock(CVPixelBufferLockFlags::READ_ONLY) else {
-            return;
-        };
-        // SAFETY: ScreenCaptureKit retains this immutable BGRA sample for the callback.
-        // The read lock outlives the slice. Only owned, tightly packed pixels leave here.
-        let Some(bytes) = (unsafe { lock.as_slice() }) else {
-            return;
-        };
-        if let Some(frame) = pack(bytes, lock.width(), lock.height(), lock.bytes_per_row())
-            && let Ok(mut slot) = self.latest.try_lock()
-        {
-            *slot = Some(frame);
-            *last = Some(Instant::now());
+        if let Some(buffer) = sample.pixel_buffer() {
+            self.0.publish(buffer);
         }
     }
 }
@@ -145,13 +122,7 @@ impl Session {
         let (tx, errors) = mpsc::channel();
         let mut stream = SCStream::new_with_delegate(&filter, &config, Delegate(tx.clone()))?;
         let latest = Latest::default();
-        stream.add_output_handler(
-            Preview {
-                latest: latest.clone(),
-                last: Mutex::new(None),
-            },
-            SCStreamOutputType::Screen,
-        )?;
+        stream.add_output_handler(Preview(latest.clone()), SCStreamOutputType::Screen)?;
         let recording = if let Some(path) = path {
             if path.try_exists()? {
                 return Err("Recording already exists".into());
@@ -194,12 +165,17 @@ impl Session {
         if let Ok(error) = self.errors.try_recv() {
             return Err(error.into());
         }
-        Ok(self
-            .latest
-            .lock()
-            .map_err(|_| "Preview unavailable")?
-            .take()
-            .unwrap_or_default())
+        let Some(buffer) = self.latest.take() else {
+            return Ok(Vec::new());
+        };
+        let lock = buffer
+            .lock(CVPixelBufferLockFlags::READ_ONLY)
+            .map_err(|_| "Cannot read the preview surface")?;
+        // SAFETY: the retained BGRA pixel buffer stays read-locked while pack copies
+        // visible pixels. The borrowed bytes never escape this function.
+        let bytes = unsafe { lock.as_slice() }.ok_or("Cannot map the preview surface")?;
+        pack(bytes, lock.width(), lock.height(), lock.bytes_per_row())
+            .ok_or_else(|| "Invalid preview dimensions".into())
     }
 
     pub fn stop(self) -> Result<Option<PathBuf>> {
