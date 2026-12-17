@@ -15,7 +15,8 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 studio-engine = { path = "../../Crates/StudioEngine" }
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-global-shortcut = "2"
 serde = { version = "1", features = ["derive"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -31,7 +32,7 @@ objc2-metal = { version = "0.3", features = ["objc2-io-surface"] }
 objc2-io-surface = "0.3"
 block2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSGeometry", "NSProcessInfo", "NSString"] }
-objc2-app-kit = {version = "0.3", default-features = false, features = ["NSView", "NSWindow", "objc2-quartz-core", "NSOpenPanel", "NSSavePanel", "NSPanel", "NSApplication"] }
+objc2-app-kit = {version = "0.3", default-features = false, features = ["NSView", "NSWindow", "objc2-quartz-core", "NSOpenPanel", "NSSavePanel", "NSPanel", "NSApplication", "NSAlert"] }
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["CALayer", "CATransaction", "CAMetalLayer", "objc2-metal"] }
 videotoolbox = { version = "0.23", features = ["async"] }
 avassetwriter = "0.15"

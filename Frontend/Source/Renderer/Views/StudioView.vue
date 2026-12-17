@@ -57,7 +57,11 @@ const { selectedName } = storeToRefs(sources)
 
 function handleKey(event: KeyboardEvent): void {
   const target = event.target as HTMLElement
-  if (target.tagName === 'INPUT' || target.tagName === 'SELECT') {
+  if (
+    event.repeat ||
+    target.isContentEditable ||
+    ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
+  ) {
     return
   }
   if (dialog.value !== null) {
@@ -99,16 +103,21 @@ watch(
   () => [settings.current.general.globalHotkeys, JSON.stringify(settings.current.hotkeys)],
   () => {
     const bindings = settings.current.general.globalHotkeys ? globalBindings() : []
-    void window.desktop.setGlobalHotkeys(bindings).then((failed) => {
-      if (failed.length > 0) {
-        ui.notify(
-          t(
-            'Some hotkeys could not be reserved for use in the background. Another program may already use them.'
-          ),
-          'error'
-        )
-      }
-    })
+    void window.desktop
+      .setGlobalHotkeys(bindings)
+      .then((failed) => {
+        if (failed.length > 0) {
+          ui.notify(
+            t(
+              'Some hotkeys could not be reserved for use in the background. Another program may already use them.'
+            ),
+            'error'
+          )
+        }
+      })
+      .catch((error: unknown) => {
+        ui.reportError(error)
+      })
   },
   { immediate: true }
 )
@@ -138,7 +147,9 @@ watch(
   ([confirmExit, showTrayIcon, processPriority, language]) => {
     void window.desktop
       .setAppPreferences({ confirmExit, showTrayIcon, processPriority, language })
-      .catch(() => undefined)
+      .catch((error: unknown) => {
+        ui.reportError(error)
+      })
   },
   { immediate: true }
 )
@@ -208,6 +219,7 @@ watch(isOnline, (online) => {
 onMounted(() => {
   window.addEventListener('keydown', handleKey)
   unsubscribeGlobal = window.desktop.onGlobalHotkey((action) => {
+    if (dialog.value !== null) return
     lastGlobalPress.set(action, Date.now())
     hotkeyActions.run(action as HotkeyAction)
   })

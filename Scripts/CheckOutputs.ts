@@ -1,3 +1,4 @@
+import { interruptingProxy } from './LocalTls'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -42,8 +43,10 @@ function decode(path: string) {
     throw Error(path + ' failed decoding: ' + meta.slice(-1400))
   }
   console.log(path.split('/').pop(), frames, 'frames', level, 'dB')
+  return frames
 }
-for (const first of ['Record', 'Stream']) {
+const tls = process.argv.includes('--tls')
+for (const first of tls ? ['Record'] : ['Record', 'Stream']) {
   const dir = mkdtempSync(join(root, first))
   const fixture = Bun.spawnSync(
     [
@@ -70,51 +73,73 @@ for (const first of ['Record', 'Stream']) {
     { timeout: 15000 }
   )
   if (fixture.exitCode !== 0) throw Error(fixture.stderr.toString().slice(-600))
-  const flv = join(dir, 'Receiver.flv')
-  const socket = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } })
-  const port = socket.port
-  socket.stop(true)
-  const receiver = Bun.spawn(
-    [
-      ffmpeg,
-      '-hide_banner',
-      '-listen',
-      '1',
-      '-i',
-      'rtmp://127.0.0.1:' + port + '/live/fixture',
-      '-map',
-      '0',
-      '-c',
-      'copy',
-      flv
-    ],
-    { stderr: Bun.file(join(dir, 'Receiver.log')), timeout: 35000, killSignal: 'SIGKILL' }
-  )
+  const receivers = Array.from({ length: tls ? 2 : 1 }, (_, index) => {
+    const flv = join(dir, 'Receiver' + index + '.flv')
+    const socket = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } })
+    const port = socket.port
+    socket.stop(true)
+    const receiver = Bun.spawn(
+      [
+        ffmpeg,
+        '-hide_banner',
+        '-listen',
+        '1',
+        '-i',
+        'rtmp://127.0.0.1:' + port + '/live/fixture',
+        '-map',
+        '0',
+        '-c',
+        'copy',
+        flv
+      ],
+      {
+        stderr: Bun.file(join(dir, 'Receiver' + index + '.log')),
+        timeout: 55000,
+        killSignal: 'SIGKILL'
+      }
+    )
+    return { port, receiver, flv }
+  })
+  let proxy: Awaited<ReturnType<typeof interruptingProxy>> | undefined
   try {
+    if (tls)
+      proxy = await interruptingProxy(
+        dir,
+        receivers.map((r) => r.port)
+      )
+    const port = proxy?.port ?? receivers[0].port
     await Bun.sleep(500)
-    if (receiver.exitCode !== null) throw Error('Receiver failed to start')
+    if (receivers.some((r) => r.receiver.exitCode !== null)) throw Error('Receiver failed to start')
     const app = Bun.spawn(['target/debug/StreamStudio', '--ui-test'], {
       env: {
         ...process.env,
         STREAMSTUDIO_UI_DIR: dir,
+        STREAMSTUDIO_UI_TLS: tls ? '1' : undefined,
         STREAMSTUDIO_UI_PORT: String(port),
         STREAMSTUDIO_RECORD_FIRST: first === 'Record' ? '1' : undefined
       },
       stdout: 'pipe',
       stderr: 'inherit',
-      timeout: 33000
+      timeout: tls ? 48000 : 33000
     })
     const output = await new Response(app.stdout).text()
     if ((await app.exited) !== 0 || !output.includes('StreamStudio UI checks passed'))
       throw Error(first + ' first failed')
-    if ((await receiver.exited) !== 0) throw Error('Receiver failed')
+    if (proxy && proxy.connections() !== 2) throw Error('Expected two TLS sessions')
+    for (const { receiver } of receivers)
+      if ((await receiver.exited) !== 0) throw Error('Receiver failed')
     const files = readdirSync(dir).filter((name) => name.endsWith('.mp4'))
     if (files.length !== 1) throw Error('Expected one MP4')
-    decode(join(dir, files[0]))
-    decode(flv)
+    const recorded = decode(join(dir, files[0]))
+    const received = receivers.map(({ flv }) => decode(flv))
+    // The local recording spans both connections plus the two-second retry delay.
+    // Allow one second of variation in encoder startup and UI scheduling.
+    if (tls && recorded < received[0] + received[1] + 60)
+      throw Error('Recording did not span the outage')
   } finally {
-    if (receiver.exitCode === null) receiver.kill('SIGKILL')
+    proxy?.close()
+    for (const { receiver } of receivers) if (receiver.exitCode === null) receiver.kill('SIGKILL')
   }
 }
 rmSync(root, { recursive: true })
-console.log('Both UI output orders passed')
+console.log(tls ? 'RTMPS reconnect passed' : 'Both UI output orders passed')

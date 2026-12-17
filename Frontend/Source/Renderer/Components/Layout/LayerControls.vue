@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import { collection } from '../../Services/NativeStudio'
+import { capture, collection } from '../../Services/NativeStudio'
 import { defaultEffects, layerRect, type Effects } from '../../Services/SceneCollection'
 import { useSourceStore } from '../../Stores/SourceStore'
 import { useUiStore } from '../../Stores/UiStore'
@@ -16,10 +16,20 @@ const opposite = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' } 
 const edges = ['left', 'top', 'right', 'bottom'] as const
 async function apply(next: Effects) {
   const item = layer.value
-  if (!item || item.locked) return
+  if (!item || item.locked || capture.busy.value) return
   try {
     collection.transform(item.name, next)
-    await invoke('move_layer', { name: item.name, rect: layerRect(item), effects: next })
+    const update: Promise<void> = invoke('move_layer', {
+      name: item.name,
+      rect: layerRect(item),
+      effects: next
+    })
+    capture.pendingTransforms.add(update)
+    try {
+      await update
+    } finally {
+      capture.pendingTransforms.delete(update)
+    }
   } catch (e) {
     ui.reportError(e)
   }

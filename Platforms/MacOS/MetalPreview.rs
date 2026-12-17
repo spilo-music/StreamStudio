@@ -24,6 +24,8 @@ pub struct Bounds {
     height: f64,
     viewport: f64,
     viewport_height: f64,
+    #[serde(default)]
+    fill: bool,
 }
 
 impl Bounds {
@@ -42,8 +44,16 @@ impl Bounds {
         {
             return None;
         }
-        let w = self.width.min(self.height * aspect) * scale;
-        let h = w / aspect;
+        let w = if self.fill {
+            self.width
+        } else {
+            self.width.min(self.height * aspect)
+        } * scale;
+        let h = if self.fill {
+            self.height * scale
+        } else {
+            w / aspect
+        };
         let x = (self.x + self.width / 2.0) * scale - w / 2.0;
         // AppKit can include the title bar in the parent. WebView content is bottom aligned.
         let inset = parent.height - self.viewport_height * scale;
@@ -55,7 +65,21 @@ impl Bounds {
     }
 }
 
+// Keep the full-resolution Metal drawable. Clip only its presentation in the preview panel.
+fn content_frame(size: NSSize, aspect: f64, fill: bool) -> NSRect {
+    if !fill {
+        return NSRect::new(NSPoint::new(0., 0.), size);
+    }
+    let width = size.width.max(size.height * aspect);
+    let height = width / aspect;
+    NSRect::new(
+        NSPoint::new((size.width - width) / 2., (size.height - height) / 2.),
+        NSSize::new(width, height),
+    )
+}
+
 struct Preview {
+    content: Retained<NSView>,
     title: Option<Title>,
     view: Retained<NSView>,
     layer: Retained<CAMetalLayer>,
@@ -87,12 +111,16 @@ impl Preview {
         layer.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
         layer.setFramebufferOnly(false);
         let view = NSView::new(mtm);
-        view.setLayer(Some(&layer));
-        view.setWantsLayer(true);
+        view.setClipsToBounds(true);
+        let content = NSView::new(mtm);
+        content.setLayer(Some(&layer));
+        content.setWantsLayer(true);
+        view.addSubview(&content);
         view.setHidden(true);
         parent.addSubview(&view);
         Ok(Self {
             title,
+            content,
             view,
             layer,
             device,
@@ -131,12 +159,19 @@ impl Preview {
             return Ok(false);
         };
         let pixels = NSSize::new(width as f64, height as f64);
-        if self.view.frame() != rect || self.layer.drawableSize() != pixels || self.view.isHidden()
+        let content = content_frame(rect.size, width as f64 / height as f64, bounds.fill);
+        if self.view.frame() != rect
+            || self.content.frame() != content
+            || self.layer.drawableSize() != pixels
+            || self.view.isHidden()
         {
             CATransaction::begin();
             CATransaction::setDisableActions(true);
             if self.view.frame() != rect {
                 self.view.setFrame(rect)
+            }
+            if self.content.frame() != content {
+                self.content.setFrame(content)
             }
             if self.layer.drawableSize() != pixels {
                 self.layer.setDrawableSize(pixels);
@@ -265,6 +300,7 @@ mod tests {
             height: 100.,
             viewport: 200.,
             viewport_height: 120.,
+            fill: false,
         };
         let size = NSSize::new(200., 120.);
         let fit = rect.fit(size, true, 0.5).unwrap();
@@ -291,6 +327,7 @@ mod tests {
             height: 100.,
             viewport: 200.,
             viewport_height: 150.,
+            fill: false,
         };
         let size = NSSize::new(400., 300.);
         let titled = NSSize::new(400., 332.);
@@ -316,4 +353,20 @@ mod tests {
             .is_none()
         );
     }
+}
+
+#[test]
+fn fill_crops_the_center_without_stretching_the_frame() {
+    let size = NSSize::new(100., 100.);
+    let wide = content_frame(size, 2., true);
+    assert_eq!(
+        (wide.origin.x, wide.size.width, wide.size.height),
+        (-50., 200., 100.)
+    );
+    let portrait = content_frame(size, 0.5, true);
+    assert_eq!(
+        (portrait.origin.y, portrait.size.width, portrait.size.height),
+        (-50., 100., 200.)
+    );
+    assert_eq!(content_frame(size, 2., false).size, size);
 }

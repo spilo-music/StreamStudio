@@ -9,13 +9,13 @@
   const label = (name) => '[aria-label="' + name + '"]'
   const named = (selector, text) => all(selector).find((el) => el.textContent.trim() === text)
   const visible = (el) => el && el.clientWidth > 0 && el.clientHeight > 0
-  async function wait(description, condition) {
-    const end = performance.now() + 3000
+  async function wait(description, condition, timeout = 3000) {
+    const end = performance.now() + timeout
     do {
       if (one('[role=status].text-status-live'))
         throw Error(one('[role=status].text-status-live').innerText)
       if (errors.length) throw Error(errors[0])
-      const result = condition()
+      const result = await condition()
       if (result) return result
       await new Promise((resolve) => setTimeout(resolve, 40))
     } while (performance.now() < end)
@@ -59,7 +59,7 @@
     await click(dialog + ' button', previous ? 'Rename' : 'Add')
     await wait('created ' + name, () => one('.studio-grid').innerText.includes(name))
   }
-  async function outputs({ port, recordFirst }) {
+  async function outputs({ port, recordFirst, tls }) {
     await editName('Source', 'Test media', null, 'Media Source')
     await click(label('Browse'))
     await wait('fixture selection', () =>
@@ -72,12 +72,18 @@
     await click(label('Settings'))
     await click(dialog + ' button', 'Custom')
     for (const [field, value] of [
-      ['Server', 'rtmp://127.0.0.1:' + port + '/live'],
+      ['Server', (tls ? 'rtmps' : 'rtmp') + '://127.0.0.1:' + port + '/live'],
       ['Stream key', 'fixture']
     ]) {
       const input = await wait(field, () => one('input' + label(field)))
       input.value = value
       input.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    if (tls) {
+      await click(dialog + ' nav button', 'General')
+      const animations = await wait('animation switch', () => one('input' + label('Animations')))
+      if (animations.checked) animations.click()
+      await wait('animations off', () => !animations.checked)
     }
     await close('OK')
     if (localStorage.getItem('streamstudio.settings').includes('fixture'))
@@ -107,16 +113,66 @@
     await (recordFirst ? record() : stream())
     await pause()
     await (recordFirst ? stream() : record())
+    if (tls) {
+      await wait(
+        'stream interruption',
+        () => named('.studio-preview footer span', 'RECONNECTING'),
+        9000
+      )
+      await ready('Stop Recording')
+      await wait('RTMPS recovery', () => named('.studio-preview footer span', 'LIVE'), 10000)
+      await ready('Stop Recording')
+      await pause()
+    }
     await pause()
-    await (recordFirst ? stopRecord() : stopStream())
+    // The RTMPS recording must cover both receiver segments, including shutdown.
+    const stopRecordingFirst = recordFirst && !tls
+    await (stopRecordingFirst ? stopRecord() : stopStream())
     await pause()
-    await ready(recordFirst ? 'Stop Streaming' : 'Stop Recording')
-    await (recordFirst ? stopStream() : stopRecord())
+    await ready(stopRecordingFirst ? 'Stop Streaming' : 'Stop Recording')
+    await (stopRecordingFirst ? stopStream() : stopRecord())
     await wait('closed outputs', () => !one('#preview-canvas'))
     await click('.studio-sources .list-row', 'Test media')
+    await wait('selected media', () => named('.studio-sources .list-row-active', 'Test media'))
     await click(label('Remove Source'))
-    await wait('media removed', () => !one('.studio-sources').innerText.includes('Test media'))
+    await wait('media removed', () => !named('.studio-sources .list-row', 'Test media'), 8000)
     await click('.studio-sources .list-row', 'Title check')
+  }
+  async function preferences(enable) {
+    await click(label('Settings'))
+    const nav = dialog + ' nav button'
+    await click(nav, 'General')
+    for (const name of ['Hotkeys in the background', 'Show tray icon', 'Confirm on exit']) {
+      const input = await wait(name, () => one('input' + label(name)))
+      input.click()
+      await wait(name + ' toggle', () => input.checked === enable)
+    }
+    if (!enable) {
+      await click(nav, 'Video')
+      await click(label('Preview scaling'))
+      const fill = await wait('Fill option', () =>
+        named('[role="option"]', 'Fill (cover the preview)')
+      )
+      fill.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      await wait('Fill selected', () => one(label('Preview scaling')).textContent.includes('Fill'))
+    }
+    await click(nav, 'Hotkeys')
+    const field = await wait('shortcut field', () => one('[data-settings-page="Hotkeys"] input'))
+    field.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: enable ? 'F8' : 'Delete',
+        ctrlKey: true,
+        shiftKey: true,
+        metaKey: true,
+        bubbles: true
+      })
+    )
+    await wait('shortcut captured', () => field.value === (enable ? 'Ctrl+Shift+Meta+F8' : ''))
+    await close('OK')
+    await wait('desktop settings ' + enable, async () => {
+      const states = await window.__TAURI_INTERNALS__.invoke('test_preferences')
+      return states.every((value) => value === enable)
+    })
   }
   async function run() {
     await wait('studio panels', () => {
@@ -157,6 +213,10 @@
     await click(label('Settings'))
     await close('OK')
     await wait('settings saved', () => localStorage.getItem('streamstudio.settings'))
+    if (!window.uiOutputs.port) {
+      await preferences(true)
+      await preferences(false)
+    }
     await click('header button', 'Go Live')
     await close('Cancel')
     await wait('both audio channels', () => all(label('Unmute')).length === 2)
@@ -202,6 +262,9 @@
         all(label('Unmute')).length === 2
     )
     await click('#preview-tools button', 'Preview')
+    await wait('preview scaling', () =>
+      one(window.uiOutputs.port ? '#preview-canvas.object-contain' : '#preview-canvas.object-cover')
+    )
     await click('#preview-tools button', 'Edit layout')
     const layer = await wait('layer selector', () => one('select' + label('Layer')))
     layer.value = 'Title check'
@@ -220,7 +283,7 @@
     await click(label('Remove Source'))
     await wait('source removal', () => !one('.studio-sources').innerText.includes('Title check'))
     await click(label('Remove Scene'))
-    await wait('scene removal', () => !one('.studio-scenes').innerText.includes('Studio check'))
+    await wait('scene removal', () => !named('.studio-scenes .list-row', 'Studio check'), 8000)
   }
   const done = (failure) => window.__TAURI_INTERNALS__.invoke('ui_test_done', { failure })
   window.addEventListener('DOMContentLoaded', () =>

@@ -8,6 +8,7 @@
     "ui": "cd Frontend && bun run build",
     "build": "bun run ui && cargo build --locked --release",
     "check:local": "bun Scripts/LocalChecks.ts",
+    "check:rtmps": "bun run check:outputs --tls",
     "check:outputs": "bun run ui && cargo build --locked --bin StreamStudio && bun Scripts/CheckOutputs.ts",
     "test": "bun run ui && cargo test --workspace --locked && cd Frontend && bun test",
     "lint": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cd Frontend && bun run typecheck && bun run lint",

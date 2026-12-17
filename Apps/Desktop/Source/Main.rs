@@ -4,6 +4,8 @@ mod aac;
 #[cfg(target_os = "macos")]
 #[path = "../../../Platforms/MacOS/ColorEffects.rs"]
 mod color_effects;
+#[path = "DesktopSettings.rs"]
+mod desktop_settings;
 #[cfg(target_os = "macos")]
 #[path = "../../../Platforms/MacOS/MovieAudio.rs"]
 mod movie_audio;
@@ -647,8 +649,9 @@ fn main() -> tauri::Result<()> {
             .and_then(|s| s.parse::<u16>().ok())
             .unwrap_or_default();
         let record_first = std::env::var_os("STREAMSTUDIO_RECORD_FIRST").is_some();
+        let tls = std::env::var_os("STREAMSTUDIO_UI_TLS").is_some();
         let script = format!(
-            "window.uiOutputs = {{port:{port}, recordFirst:{record_first}}};\n{}",
+            "window.uiOutputs = {{port:{port}, recordFirst:{record_first}, tls:{tls}}};\n{}",
             include_str!("UiChecks.js")
         );
         let plugin = tauri::plugin::Builder::<tauri::Wry>::new("ui-test")
@@ -659,6 +662,19 @@ fn main() -> tauri::Result<()> {
         (builder, context)
     };
     let app = builder
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .manage(desktop_settings::Preferences::default())
+        .on_window_event(|window, event| {
+            if window.label() == "main"
+                && let tauri::WindowEvent::CloseRequested { api, .. } = event
+                && desktop_settings::should_confirm(window.app_handle())
+            {
+                api.prevent_close();
+                if desktop_settings::approved() {
+                    window.app_handle().exit(0)
+                }
+            }
+        })
         .manage(Active::default())
         .setup(|app| {
             if cfg!(debug_assertions)
@@ -717,6 +733,9 @@ fn main() -> tauri::Result<()> {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            desktop_settings::test_preferences,
+            desktop_settings::set_global_hotkeys,
+            desktop_settings::set_app_preferences,
             ui_test_done,
             copy_diagnostics,
             protect_window,
@@ -750,7 +769,14 @@ fn main() -> tauri::Result<()> {
         ])
         .build(context)?;
     app.run(|app, event| {
-        if let tauri::RunEvent::ExitRequested { api, .. } = event {
+        if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
+            if code.is_none()
+                && desktop_settings::should_confirm(app)
+                && !desktop_settings::approved()
+            {
+                api.prevent_exit();
+                return;
+            }
             let state = app.state::<Active>();
             if !matches!(state.try_lock(),Ok(slot) if slot.is_none()) {
                 api.prevent_exit();

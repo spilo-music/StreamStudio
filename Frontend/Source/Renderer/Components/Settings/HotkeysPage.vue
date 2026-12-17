@@ -14,7 +14,7 @@ const actions = Object.keys(HotkeyLabels) as HotkeyAction[]
 <template>
   <SettingsSection :title="t('Hotkeys')">
     <SettingsRow v-for="action in actions" :key="action" :label="t(HotkeyLabels[action])">
-      <HotkeyField v-model="model[action]" />
+      <HotkeyField v-model="model[action]" :aria-label="t(HotkeyLabels[action])" />
     </SettingsRow>
   </SettingsSection>
 </template>

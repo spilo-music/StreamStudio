@@ -8,7 +8,7 @@
 | Studio UI | Vue 3, TypeScript, Pinia, Tailwind CSS, PrimeVue |
 | macOS capture and output | ScreenCaptureKit, Metal, Core Image, VideoToolbox, AudioToolbox |
 
-The default branch is the macOS prototype. The original Vue StudioView from main loads at startup, including the scene and source panels, mixer, preview, settings and dialogs. NativeStudio connects the Pinia stores to Tauri. Scene edits persist in the local WebView profile. The Metal compositor mixes screen, camera, movie and bitmap layers at 1920 × 1080. Accounts, updates, global hotkeys and custom resolution profiles still need native services. The original Windows backend and installer remain on main. TypeScript migration tests still use selected legacy services.
+The default branch is the macOS prototype. The original Vue StudioView from main loads at startup, including the scene and source panels, mixer, preview, settings and dialogs. NativeStudio connects the Pinia stores to Tauri. Scene edits persist in the local WebView profile. The Metal compositor mixes screen, camera, movie and bitmap layers at 1920 × 1080. Accounts, updates and custom resolution profiles still need native services. The original Windows backend and installer remain on main. TypeScript migration tests still use selected legacy services.
 
 ## Local development
 
@@ -33,12 +33,21 @@ From the repository root after setup, choose one command.
 | `bun run check:local` | Build Vue, run Bun and workspace Rust tests, then launch the debug app in a private WebView on a logged-in Mac with Metal. |
 | `bun run check:local --lint` | Also run formatting, lint and type checks. |
 | `bun run check:outputs` | Run both start and stop orders through Record and Go Live, then decode the MP4 and local RTMP capture for each order. |
+| `bun run check:rtmps` | Interrupt a loopback TLS connection during recording, observe reconnection in the studio, then decode both received segments and the MP4. |
 
 The default desktop check creates a temporary text scene, opens the preview and edits the layer. Leave the window alone until it closes. It uses muted inputs and skips screen capture, recording and publishing. Each stage reports its duration. A failure stops the run and prints the temporary log directory. Closing the window early fails the check. See the [UI coverage table](RustRewriteTODO.md#ui-checks) for remaining gaps.
 
 The output test needs the Mac hardware encoder and FFmpeg with lavfi, libx264, AAC and RTMP support on PATH. Alternatively set `FFMPEG=/path/to/ffmpeg` before the command. FFmpeg generates a moving test clip with an 880 Hz tone, listens on loopback and checks the results. The app uses its native encoders. Both inputs stay muted. Successful runs remove the temporary files. Failures retain them under the printed directory.
 
 Choose a microphone in its mixer settings before starting an output. The selection lasts for the session. The desktop channel captures the system mix. Enable inputs before starting. During output, the headphone buttons isolate one or both enabled inputs after filters, gain and delay. The preview toolbar switches off monitoring or starts the full mix. Use headphones to prevent feedback.
+
+The RTMPS check also needs OpenSSL. It generates a one-day CA and server certificate in a temporary directory. Only the debug UI test accepts this CA for 127.0.0.1. No Keychain changes are made. The receiver closes the first connection after 4.2 seconds. The test requires LIVE → RECONNECTING → LIVE and a single recording spanning the outage.
+
+## Desktop preferences
+
+Assign shortcuts in **Settings → Hotkeys** and enable **Hotkeys in the background** in General. Use function keys or modified combinations. Meta means Command, Ctrl means Control. A conflicting shortcut remains unavailable globally. Backspace clears a binding. The general UI test briefly reserves Control + Shift + Command + F8 and restores the disabled state in its private profile.
+
+**Show tray icon** adds a macOS menu bar icon that restores the studio. **Confirm on exit** prompts before closing the main window or quitting. In **Video**, Fit preserves the entire frame and Fill crops the preview around its center. Both modes keep the encoded picture at 1080p60.
 
 ## Scenes and sources
 

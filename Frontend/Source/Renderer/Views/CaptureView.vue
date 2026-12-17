@@ -127,6 +127,7 @@ function probeOverlay() {
   }
 }
 const settings = useSettingsStore()
+const fillPreview = computed(() => settings.current.video.previewScaling === 'Fill')
 const optionsOpen = ref(false)
 const { destinationId } = capture
 let lastState: StreamState = 'Idle'
@@ -245,6 +246,7 @@ async function preview(token: number) {
             width,
             height,
             viewport: window.innerWidth,
+            fill: fillPreview.value,
             viewport_height: window.innerHeight
           }
         })
@@ -483,6 +485,8 @@ async function stop() {
   clearTimeout(meterTimer)
   busy.value = true
   try {
+    // A final control change can still be queued on the Tauri worker.
+    await Promise.allSettled(capture.pendingTransforms)
     presented = await invoke<number>('clear_preview').catch(() => 0)
     saved.value = (await invoke<string | null>('stop')) ?? saved.value
   } catch (e) {
@@ -755,7 +759,8 @@ onBeforeUnmount(() => {
         id="preview-canvas"
         ref="canvas"
         :style="{ visibility: metal && !editing ? 'hidden' : 'visible' }"
-        class="absolute inset-0 h-full w-full object-contain"
+        class="absolute inset-0 h-full w-full"
+        :class="fillPreview ? 'object-cover' : 'object-contain'"
       />
       <div
         v-else
@@ -781,7 +786,7 @@ onBeforeUnmount(() => {
           <span class="text-2xs">1920 × 1080 · 60 FPS</span>
         </button>
       </div>
-      <PreviewOverlay v-if="active && editing" :fit="true" />
+      <PreviewOverlay v-if="active && editing" :fit="!fillPreview" />
     </div>
     <div
       v-if="optionsOpen && !active"

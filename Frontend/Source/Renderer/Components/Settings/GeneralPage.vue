@@ -138,12 +138,12 @@ function installNow(): void {
       <ToggleSwitch v-model="model.confirmStopStreaming" />
     </SettingsRow>
     <SettingsRow :label="t('Confirm on exit')">
-      <ToggleSwitch v-model="model.confirmExit" />
+      <ToggleSwitch v-model="model.confirmExit" :aria-label="t('Confirm on exit')" />
     </SettingsRow>
   </SettingsSection>
   <SettingsSection :title="t('Interface')">
     <SettingsRow :label="t('Animations')" :hint="t('Turn off on slower computers')">
-      <ToggleSwitch v-model="model.animations" />
+      <ToggleSwitch v-model="model.animations" :aria-label="t('Animations')" />
     </SettingsRow>
   </SettingsSection>
   <SettingsSection :title="t('System')">
@@ -171,13 +171,13 @@ function installNow(): void {
         )
       "
     >
-      <ToggleSwitch v-model="model.globalHotkeys" />
+      <ToggleSwitch v-model="model.globalHotkeys" :aria-label="t('Hotkeys in the background')" />
     </SettingsRow>
     <SettingsRow :label="t('Show tray icon')">
-      <ToggleSwitch v-model="model.showTrayIcon" />
+      <ToggleSwitch v-model="model.showTrayIcon" :aria-label="t('Show tray icon')" />
     </SettingsRow>
     <SettingsRow :label="t('Check for updates automatically')">
-      <ToggleSwitch v-model="model.autoUpdates" />
+      <ToggleSwitch v-model="model.autoUpdates" :disabled="!updates.status?.supported" />
     </SettingsRow>
   </SettingsSection>
 

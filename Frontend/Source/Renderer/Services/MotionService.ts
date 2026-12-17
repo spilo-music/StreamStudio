@@ -48,13 +48,22 @@ export class MotionService {
       done()
       return
     }
-    gsap.to(element, {
+    // A covered WKWebView can suspend animation frames while timers and
+    // studio actions continue. Always finish Vue's removal in that case.
+    const tween = gsap.to(element, {
       opacity: 0,
       x: 12,
       duration: 0.2,
       ease: 'power2.in',
-      onComplete: done
+      onComplete: () => {
+        window.clearTimeout(deadline)
+        done()
+      }
     })
+    const deadline = window.setTimeout(() => {
+      tween.kill()
+      done()
+    }, 500)
   }
 
   public enterPage(element: Element, done: () => void): void {

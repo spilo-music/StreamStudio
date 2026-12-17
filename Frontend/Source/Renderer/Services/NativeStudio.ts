@@ -1,7 +1,7 @@
 import { defaults, nativeFilters } from './NativeFilters'
 import type { StreamStartMultiRequest, StreamState } from '@Protocol/ProtocolTypes'
 import { sceneLayers } from './SceneLayers'
-import { invoke } from '@tauri-apps/api/core'
+import { Channel, invoke } from '@tauri-apps/api/core'
 import type { DesktopBridge } from '@Common/BridgeContract'
 import type {
   AudioChannelInfo,
@@ -23,13 +23,15 @@ const unavailable = () => Promise.reject(new Error('This feature is pending in t
 const noop = () => undefined
 const ignore = () => Promise.resolve()
 const subscribe = () => noop
+const hotkeyListeners = new Set<(action: string) => void>()
 export const desktop: DesktopBridge = {
   getBackendEndpoint: unavailable,
   getSupervisorStatus: () =>
     Promise.resolve({ state: 'Running', restartCount: 0, lastExitCode: null }),
   pickFile: () => invoke<string | null>('pick_movie'),
   setCaptureProtection: (enabled) => invoke('protect_window', { enabled }),
-  setAppPreferences: ignore,
+  setAppPreferences: ({ confirmExit, showTrayIcon }) =>
+    invoke('set_app_preferences', { confirmExit, showTrayIcon }),
   onSupervisorStatus: subscribe,
   importPreviewSurface: unavailable,
   releasePreviewSurface: ignore,
@@ -84,8 +86,18 @@ export const desktop: DesktopBridge = {
   getWhatsNew: () => Promise.resolve(null),
   dismissWhatsNew: ignore,
   onUpdatesChanged: subscribe,
-  setGlobalHotkeys: (bindings) => Promise.resolve(bindings.map((b) => b.action)),
-  onGlobalHotkey: subscribe,
+  setGlobalHotkeys: (bindings) => {
+    const events = new Channel<string>((action) => {
+      for (const listener of hotkeyListeners) listener(action)
+    })
+    return invoke<string[]>('set_global_hotkeys', { bindings, events })
+  },
+  onGlobalHotkey(listener) {
+    hotkeyListeners.add(listener)
+    return () => {
+      hotkeyListeners.delete(listener)
+    }
+  },
   copyDiagnostics: () => invoke<number>('copy_diagnostics')
 }
 
@@ -94,6 +106,7 @@ const destinationId = ref('')
 export const capture = {
   start: unavailable as (request?: StreamStartMultiRequest) => Promise<void>,
   monitor: unavailable as (mask: number) => Promise<void>,
+  pendingTransforms: new Set<Promise<void>>(),
   rate: ref(0),
   stop: unavailable as (stream?: boolean) => Promise<void>,
   destinationId,

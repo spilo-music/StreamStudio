@@ -241,7 +241,18 @@ fn publish(
     addr.set_read_timeout(Some(Duration::from_secs(4)))?;
     let socket = addr.try_clone()?;
     let mut conn: Box<dyn Transport> = if tls {
-        Box::new(native_tls::TlsConnector::new()?.connect(host, addr)?)
+        let mut builder = native_tls::TlsConnector::builder();
+        // Trust the disposable test CA only for the debug UI's loopback receiver.
+        if cfg!(debug_assertions)
+            && host == "127.0.0.1"
+            && std::env::args().any(|a| a == "--ui-test")
+            && std::env::var_os("STREAMSTUDIO_UI_TLS").is_some()
+            && let Some(dir) = std::env::var_os("STREAMSTUDIO_UI_DIR")
+        {
+            let pem = std::fs::read(std::path::PathBuf::from(dir).join("Root.pem"))?;
+            builder.add_root_certificate(native_tls::Certificate::from_pem(&pem)?);
+        }
+        Box::new(builder.build()?.connect(host, addr)?)
     } else {
         Box::new(addr)
     };

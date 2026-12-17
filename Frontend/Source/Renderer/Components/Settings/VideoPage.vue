@@ -27,6 +27,9 @@ const previewScalings = [
 
 <template>
   <SettingsSection :title="t('Canvas')">
+    <p class="mb-2 text-xs text-content-muted">
+      macOS currently outputs 1920 × 1080 at 60 FPS. Preview scaling changes only the studio view.
+    </p>
     <SettingsRow :label="t('Base resolution')">
       <Select v-model="model.baseResolution" :options="resolutions" fluid />
     </SettingsRow>
@@ -44,6 +47,7 @@ const previewScalings = [
     >
       <Select
         v-model="model.previewScaling"
+        :aria-label="t('Preview scaling')"
         :options="previewScalings"
         option-label="label"
         option-value="value"
