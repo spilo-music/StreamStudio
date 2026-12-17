@@ -2,3 +2,6 @@
 *.png binary
 *.ico binary
 *.zip binary
+
+# Generated from Shared/Protocol/Protocol.json by Scripts/GenerateProtocol.ts
+Shared/Protocol/Generated/ProtocolTypes.ts linguist-generated=true
