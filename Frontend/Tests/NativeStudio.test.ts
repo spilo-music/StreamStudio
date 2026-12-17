@@ -52,3 +52,22 @@ test('meter events are scoped to active subscriptions', () => {
   publish('Audio.LevelsUpdated', { levels: [] })
   expect(peak).toBe(-5)
 })
+
+test('stream-only sessions keep the input lock when recording stops', async () => {
+  const client = nativeServices().ipcClient
+  capture.destinationId.value = 'Loopback'
+  try {
+    capture.recording.value = true
+    expect(capture.encoding.value).toBe(true)
+    capture.recording.value = false
+    expect(capture.encoding.value).toBe(true)
+    const result = await client
+      .request('Audio.SetMuted', { name: 'Microphone', muted: false })
+      .catch((e: unknown) => String(e))
+    expect(result).toContain('before recording or streaming')
+  } finally {
+    capture.destinationId.value = ''
+    capture.recording.value = false
+  }
+  expect(capture.encoding.value).toBe(false)
+})

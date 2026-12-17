@@ -46,11 +46,7 @@ function remove(index: number): void {
 <template>
   <SettingsSection :title="t('Destinations')">
     <p class="mb-3 text-2xs text-content-muted">
-      {{
-        t(
-          'Enable one RTMP or RTMPS destination. Go Live also saves an MP4. Stream keys stay in memory.'
-        )
-      }}
+      {{ t('Enable one RTMP or RTMPS destination. Stream keys stay in memory.') }}
     </p>
     <div
       v-for="(destination, index) in model.destinations"

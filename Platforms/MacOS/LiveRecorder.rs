@@ -117,7 +117,10 @@ impl VideoHandler {
     }
 }
 
+#[path = "OutputControl.rs"]
+pub mod control;
 pub struct Recording {
+    pub commands: mpsc::Sender<control::Request>,
     pub network: Arc<Status>,
     pub filters: Filters,
     pub stream_failed: Arc<AtomicBool>,
@@ -128,7 +131,7 @@ pub struct Recording {
     enabled: [bool; 2],
     stop: Arc<AtomicBool>,
     cutoff: Arc<AtomicI64>,
-    worker: Option<thread::JoinHandle<std::result::Result<PathBuf, String>>>,
+    worker: Option<thread::JoinHandle<std::result::Result<Option<PathBuf>, String>>>,
 }
 
 impl Drop for Recording {
@@ -140,12 +143,14 @@ impl Drop for Recording {
 impl Recording {
     pub fn create(
         mut stream: Option<&mut SCStream>,
-        path: PathBuf,
+        path: Option<PathBuf>,
         size: (u32, u32),
         inputs: Inputs,
         errors: mpsc::Sender<String>,
     ) -> Result<(Self, VideoHandler)> {
-        if path.try_exists()? {
+        if let Some(path) = &path
+            && path.try_exists()?
+        {
             return Err("Recording already exists".into());
         }
         let cutoff = Arc::new(AtomicI64::new(i64::MAX));
@@ -183,7 +188,9 @@ impl Recording {
         let stream_failed = Arc::<AtomicBool>::default();
         let network = Arc::<Status>::default();
         let filters = Arc::new(std::sync::Mutex::new(inputs.filters));
+        let (commands, requests) = mpsc::channel();
         let recorder = Recorder {
+            requests,
             network: network.clone(),
             events,
             speaker,
@@ -221,6 +228,7 @@ impl Recording {
         }
         Ok((
             Self {
+                commands,
                 channels,
                 network,
                 filters,
@@ -255,7 +263,7 @@ impl Recording {
         }
     }
 
-    pub fn finish(mut self) -> Result<PathBuf> {
+    pub fn finish(mut self) -> Result<Option<PathBuf>> {
         self.stop.store(true, Ordering::Release);
         Ok(self
             .worker
@@ -286,6 +294,7 @@ fn append(mut write: impl FnMut() -> std::result::Result<(), AVWriterError>) -> 
 }
 
 struct Recorder {
+    requests: mpsc::Receiver<control::Request>,
     network: Arc<Status>,
     events: mpsc::Receiver<(CMTime, Change)>,
     speaker: mpsc::SyncSender<[u8; BLOCK * 4]>,
@@ -312,9 +321,8 @@ struct Output {
     composite: Option<crate::compositor::Composite>,
     test_channel: Arc<[Channel; 2]>,
     encoder: CompressionSession,
-    writer: Writer,
-    video: InputId,
-    audio: Option<InputId>,
+    file: Option<control::FileOutput>,
+    audio: bool,
     mixer: Mixer,
     next: i64,
     sound_blocks: i64,
@@ -325,7 +333,7 @@ struct Output {
 
 impl Output {
     fn sound_until(&mut self, end: i64) -> Result<()> {
-        if let Some(track) = self.audio {
+        if self.audio {
             while self.sound_blocks < end {
                 let position = self.sound_blocks * TICKS;
                 objc2::rc::autoreleasepool(|_| -> std::result::Result<(), String> {
@@ -342,7 +350,7 @@ impl Output {
                 })?;
                 let mut pcm = [0; BLOCK * 4];
                 let pts = CMTime::new(self.mixer.render(&mut pcm), RATE as i32);
-                append(|| self.writer.append_audio_pcm(track, &pcm, BLOCK, pts))?;
+                self.write_audio(&pcm, pts)?;
                 if self.listening.load(Ordering::Acquire) {
                     let _ = self.speaker.try_send(pcm);
                 }
@@ -356,6 +364,7 @@ impl Output {
                     self.broadcast = None;
                 }
                 self.sound_blocks += 1;
+                self.drain_file();
             }
         }
         Ok(())
@@ -364,6 +373,7 @@ impl Output {
     fn emit(&mut self, buffer: &CVPixelBuffer) -> Result<()> {
         let pts = CMTime::new(self.next, FPS);
         let surface = buffer.io_surface().ok_or("Missing video surface")?;
+        let starting_file = self.starting_file();
         let image = match self.composite.as_mut() {
             Some(compositor) => compositor.render(&surface)?,
             None => &surface,
@@ -375,10 +385,10 @@ impl Output {
         let encoded = self.encoder.encode_with_properties(
             image,
             pts,
-            FrameProperties::new().with_force_key_frame(self.next == 0 || force),
+            FrameProperties::new().with_force_key_frame(self.next == 0 || force || starting_file),
         )?;
         let sample = encoded.cm_sample_buffer().ok_or("Missing H.264 sample")?;
-        append(|| self.writer.append_sample(self.video, sample))?;
+        self.write_video(sample)?;
         if let Some(stream) = &self.stream {
             stream.send(b'V', self.next * TICKS, &encoded.data);
         }
@@ -445,17 +455,17 @@ fn frame_index(delta: i64, next: i64) -> i64 {
 impl Recorder {
     fn run(
         mut self,
-        path: PathBuf,
+        path: Option<PathBuf>,
         (w, h): (u32, u32),
         ready: mpsc::Sender<()>,
-    ) -> Result<PathBuf> {
+    ) -> Result<Option<PathBuf>> {
         let playback = objc2::rc::autoreleasepool(|_| Playback::open(&self.inputs.movies))?;
         let stream = self
             .inputs
             .port
             .map(|port| Stream::connect(port, self.stream_failed.clone()))
             .transpose()?;
-        let writer = Writer::create(&path, FileType::Mp4)?;
+
         let make_encoder = |mode| {
             CompressionSession::builder(w as i32, h as i32, Codec::H264)
                 .with_hardware_acceleration(mode)
@@ -492,8 +502,7 @@ impl Recorder {
             None => &surface,
         };
         let warm = encoder.encode(warmup, CMTime::new(-1, FPS))?;
-        let video = writer
-            .add_video_input_from_sample(warm.cm_sample_buffer().ok_or("Missing H.264 format")?)?;
+        let sample = warm.cm_sample_buffer().ok_or("Missing H.264 format")?;
         if let Some(stream) = &stream {
             let desc = warm
                 .cm_sample_buffer()
@@ -525,20 +534,16 @@ impl Recorder {
         } else {
             None
         };
-        drop(warm);
-        drop(surface);
-        let audio = if broadcast.is_some()
+        let audio = broadcast.is_some()
             || self.inputs.studio
             || !self.inputs.movies.is_empty()
             || self.inputs.system.is_some()
             || self.inputs.mic.is_some()
-            || self.inputs.sync_test
-        {
-            Some(writer.add_audio_input_pcm(RATE as f64, 2, 16)?)
-        } else {
-            None
-        };
-        writer.start_session(CMTime::new(0, FPS))?;
+            || self.inputs.sync_test;
+        let file = path
+            .map(|path| control::FileOutput::open(path, sample, 0, audio))
+            .transpose()?;
+        drop(surface);
         ready.send(())?;
         let mut out = Output {
             broadcast,
@@ -550,8 +555,7 @@ impl Recorder {
             composite,
             test_channel: self.bus.channels.clone(),
             encoder,
-            writer,
-            video,
+            file,
             audio,
             mixer: Mixer::default(),
             next: 0,
@@ -568,6 +572,9 @@ impl Recorder {
         let mut max_delay = 0;
         let mut scratch = Vec::with_capacity(4096);
         loop {
+            for request in self.requests.try_iter() {
+                out.change(request, sample);
+            }
             let stopping = self.stop.load(Ordering::Acquire);
             let sample = self.frames.recv_timeout(Duration::from_millis(18));
             let idle = sample.is_err();
@@ -629,11 +636,7 @@ impl Recorder {
             )?;
         }
         out.sound_until(out.next)?;
-        out.writer.end_session(CMTime::new(out.next, FPS))?;
-        out.writer.finish()?;
-        if path.metadata()?.len() == 0 {
-            return Err("Recording is empty".into());
-        }
+        let path = out.finish_file()?;
         println!(
             "Recorder: max_latency_ticks={max_delay} samples={received} output={} repeats={} video_drops={} audio_drops={} audio_blocks={} late={} early={} peak={:.3}",
             out.next,

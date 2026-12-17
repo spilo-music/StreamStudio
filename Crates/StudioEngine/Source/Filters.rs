@@ -20,28 +20,64 @@ struct Speech {
     input: [f32; 480],
     output: [f32; 480],
     pos: usize,
+    block: usize,
+    previous_input: f32,
+    previous_output: f32,
 }
 fn amp(db: f32) -> f32 {
     10f32.powf(db / 20.)
 }
+// Both block sizes span exactly 10 ms. Use the previous sample at the
+// boundary so interpolation never needs a future packet.
+fn convert(input: &[f32], output: &mut [f32], previous: f32) {
+    let scale = input.len() as f32 / output.len() as f32;
+    for (i, sample) in output.iter_mut().enumerate() {
+        let x = (i + 1) as f32 * scale;
+        let end = (x.ceil() as usize).clamp(1, input.len());
+        let a = if end == 1 { previous } else { input[end - 2] };
+        *sample = a + (input[end - 1] - a) * (x - (end - 1) as f32);
+    }
+}
+impl Speech {
+    fn process(&mut self) {
+        if self.block == 480 {
+            self.state.process_frame(&mut self.output, &self.input);
+        } else {
+            let mut up = [0.; 480];
+            let mut filtered = [0.; 480];
+            convert(&self.input[..441], &mut up, self.previous_input);
+            self.previous_input = self.input[440];
+            self.state.process_frame(&mut filtered, &up);
+            convert(&filtered, &mut self.output[..441], self.previous_output);
+            self.previous_output = filtered[479];
+        }
+        self.pos = 0;
+    }
+}
 impl Chain {
     pub fn process(&mut self, settings: Settings, rate: u32, data: &mut [[f32; 2]]) {
-        if settings.denoise && rate == 48000 {
+        if settings.denoise && matches!(rate, 44100 | 48000) {
+            let block = rate as usize / 100;
+            if self.noise.as_ref().is_some_and(|s| s.block != block) {
+                self.noise = None;
+            }
             let n = self.noise.get_or_insert_with(|| {
                 Box::new(Speech {
                     state: DenoiseState::new(),
                     input: [0.; 480],
                     output: [0.; 480],
                     pos: 0,
+                    block,
+                    previous_input: 0.,
+                    previous_output: 0.,
                 })
             });
             for pair in data.iter_mut() {
                 n.input[n.pos] = (pair[0] + pair[1]) * 16384.;
                 *pair = [n.output[n.pos] / 32768.; 2];
                 n.pos += 1;
-                if n.pos == 480 {
-                    n.state.process_frame(&mut n.output, &n.input);
-                    n.pos = 0;
+                if n.pos == block {
+                    n.process();
                 }
             }
         } else {
@@ -131,5 +167,27 @@ fn speech_handles_split_frames_and_resets_on_bypass() {
     assert!(input.iter().all(|p| p[0].is_finite() && p[0] == p[1]));
     assert!(fx.noise.is_some());
     fx.process(settings, 44100, &mut input);
+    assert_eq!(fx.noise.as_ref().unwrap().pos, 117);
+    fx.process(settings, 32000, &mut input);
     assert!(fx.noise.is_none());
+}
+
+#[test]
+fn usb_denoise_is_independent_of_capture_packet_size() {
+    let settings = Settings {
+        denoise: true,
+        ..Default::default()
+    };
+    let mut whole: Vec<_> = (0..4410)
+        .map(|i| [(i as f32 * 0.05).sin() * 0.1; 2])
+        .collect();
+    let mut split = whole.clone();
+    Chain::default().process(settings, 44100, &mut whole);
+    let mut chain = Chain::default();
+    for packet in split.chunks_mut(512) {
+        chain.process(settings, 44100, packet);
+    }
+    assert_eq!(whole, split);
+    assert!(whole.iter().any(|frame| frame[0].abs() > 1e-7));
+    assert_eq!(chain.noise.unwrap().pos, 0);
 }

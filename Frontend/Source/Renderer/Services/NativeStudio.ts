@@ -13,7 +13,7 @@ import type {
 } from '@Protocol/ProtocolTypes'
 import type { ConnectionState, IIpcClient } from './IIpcClient'
 import type { ServiceContainer } from './ServiceContainer'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { SceneCollection, DisplayKind, WindowKind, CameraKind, layerRect } from './SceneCollection'
 export const collection = new SceneCollection(
   typeof window === 'undefined' ? undefined : window.localStorage
@@ -89,12 +89,16 @@ export const desktop: DesktopBridge = {
   copyDiagnostics: unavailable
 }
 
+const recording = ref(false)
+const destinationId = ref('')
 export const capture = {
   start: unavailable as (request?: StreamStartMultiRequest) => Promise<void>,
   rate: ref(0),
-  stop: unavailable as () => Promise<void>,
+  stop: unavailable as (stream?: boolean) => Promise<void>,
+  destinationId,
+  encoding: computed(() => recording.value || !!destinationId.value),
   active: ref(false),
-  recording: ref(false),
+  recording,
   paused: ref(false),
   display: collection.display,
   busy: ref(false),
@@ -150,9 +154,9 @@ async function adjust(name: string, patch: Partial<AudioChannelInfo>) {
   const channel = channels[index]
   if (!channel) throw new Error('Unknown input')
   const next = { ...channel, ...patch }
-  if (capture.recording.value) {
+  if (capture.encoding.value) {
     if (!capture.enabled.has(name) && !next.muted)
-      throw new Error('Enable this input before recording.')
+      throw new Error('Enable this input before recording or streaming.')
     if (capture.enabled.has(name))
       await invoke('adjust_audio', {
         index,
@@ -185,19 +189,18 @@ const commands: Commands = {
     if (!filter) throw new Error('Unknown filter')
     filter.enabled = p.enabled
     filter.values = JSON.parse(JSON.stringify(p.values)) as typeof filter.values
-    if (capture.recording.value) await invoke('set_filters', { filters: filterSettings() })
+    if (capture.encoding.value) await invoke('set_filters', { filters: filterSettings() })
     return {}
   },
   'Stream.StartMulti': async (request) => {
     if (request.destinations.length !== 1 || request.destinations[0]?.protocol !== 'Rtmp')
       throw new Error('Enable exactly one RTMP or RTMPS destination.')
     if (!request.destinations[0].key.trim()) throw new Error('Enter a separate stream key.')
-    if (capture.recording.value || capture.busy.value)
-      throw new Error('Stop the recording before going live.')
+    if (capture.busy.value) throw new Error('Output busy')
     await capture.start(request)
     return {}
   },
-  'Stream.Stop': () => capture.stop().then(() => ({})),
+  'Stream.Stop': () => capture.stop(true).then(() => ({})),
   'Audio.ListDevices': () => ({
     devices: channels.map((c) => ({
       id: 'default',

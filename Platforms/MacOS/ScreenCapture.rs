@@ -173,17 +173,14 @@ impl Session {
         {
             return Err("Invalid screen target".into());
         }
-        let inputs = if path.is_some() {
-            inputs
-        } else {
-            Inputs::default()
-        };
+        let encoding = path.is_some() || inputs.broadcast.is_some();
+        let inputs = if encoding { inputs } else { Inputs::default() };
         let (tx, errors) = mpsc::channel();
         let latest = Latest::default();
         let screen = Latest::default();
         let mut stream = if screen_needed || inputs.system.is_some() || inputs.mic.is_some() {
             let (filter, w, h, source) = Self::filter(target)?;
-            let config = Self::configuration(w, h, source, &inputs, path.is_some())?;
+            let config = Self::configuration(w, h, source, &inputs, encoding)?;
             let mut stream = SCStream::new_with_delegate(&filter, &config, Delegate(tx.clone()))?;
             if screen_needed {
                 stream.add_output_handler(
@@ -195,7 +192,7 @@ impl Session {
         } else {
             None
         };
-        let (recording, video) = if let Some(path) = path {
+        let (recording, video) = if encoding {
             let (recorder, handler) =
                 Recording::create(stream.as_mut(), path, (1920, 1080), inputs, tx.clone())?;
             (Some(recorder), Some(handler))
@@ -368,16 +365,13 @@ impl Session {
         if title.is_some() && (w < 416 || h < 80) {
             return Err("Display too small for title".into());
         }
-        let inputs = if path.is_some() {
-            inputs
-        } else {
-            Inputs::default()
-        };
-        let config = Self::configuration(w, h, source, &inputs, path.is_some())?;
+        let encoding = path.is_some() || inputs.broadcast.is_some();
+        let inputs = if encoding { inputs } else { Inputs::default() };
+        let config = Self::configuration(w, h, source, &inputs, encoding)?;
         let (tx, errors) = mpsc::channel();
         let mut stream = SCStream::new_with_delegate(&filter, &config, Delegate(tx.clone()))?;
         let latest = Latest::default();
-        let (recording, video) = if let Some(path) = path {
+        let (recording, video) = if encoding {
             let (recorder, handler) =
                 Recording::create(Some(&mut stream), path, (w, h), inputs, tx)?;
             (Some(recorder), Some(handler))
@@ -432,7 +426,7 @@ impl Session {
         drop(self.renderer);
         let stopped = self.stream.as_ref().map(SCStream::stop_capture).transpose();
         drop(self.stream);
-        let path = self.recording.map(Recording::finish).transpose()?;
+        let path = self.recording.map(Recording::finish).transpose()?.flatten();
         stopped?;
         Ok(path)
     }

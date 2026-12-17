@@ -273,11 +273,7 @@ async function goLive(): Promise<void> {
       v-if="stage !== 'review' && destinations.length > 0"
       class="mt-3 text-2xs text-content-muted"
     >
-      {{
-        t(
-          'Enable one RTMP or RTMPS destination. Go Live also saves an MP4. Stop Streaming finishes both.'
-        )
-      }}
+      {{ t('Enable one RTMP or RTMPS destination. Use Record separately to save an MP4.') }}
     </p>
     <div v-if="stage !== 'review'" class="mt-4 flex justify-end gap-2">
       <Button text severity="secondary" :label="t('Cancel')" @click="ui.closeDialog()" />

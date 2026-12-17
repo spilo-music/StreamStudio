@@ -36,15 +36,15 @@ During preview or recording, choose **Edit layout**. Drag an unlocked source or 
 - **Pause**, **Resume** and **Restart** affect all movie layers together. Pausing holds the picture and silences movie tracks. Live sources and recording continue.
 - In **Edit layout**, set **Key** to Green or Blue and adjust strength. Brightness, contrast and saturation apply after keying. **Reset effects** also clears the key and color controls.
 - Choose Cut, Fade, Slide or Swipe in Scenes. Timed transitions use 50–5000 ms and blend from the last outgoing frame. Incoming movies restart and their audio cuts over at the start. Keep the same display and camera for live changes. Stop capture to change devices or switch window scenes.
-- During recording, **Monitor** plays the stereo mix at quarter gain on the default output. Use headphones to prevent feedback. Monitoring starts off and stops with recording. The monitoring path includes the 250 ms mix buffer plus Web Audio scheduling latency.
+- During recording or streaming, **Monitor** plays the stereo mix at quarter gain on the default output. Use headphones to prevent feedback. Monitoring starts off and stops when the last output closes. The monitoring path includes the 250 ms mix buffer plus Web Audio scheduling latency.
 
 ## RTMP and RTMPS
 
 1. Open **Settings → Stream** and enable one destination. Use a server with an application path such as `rtmps://example.org/live`. Enter the key separately. Only the server address persists. Prefer RTMPS for encrypted transport. Default ports are 443 and 1935 respectively for RTMPS and RTMP.
 2. Set the video target (500–50000 kb/s) and **Adaptive bitrate**. **Output** controls the AAC bitrate, reconnect delay and retry limit. The preview footer shows the encoder target. Congestion reduces it by 25%. A healthy queue restores 5% of the configured maximum every two seconds.
-3. Select the capture source and unmute the inputs you need. **Go Live** starts a local MP4 alongside the stream. Both share the H.264 encoder. **Stop Streaming** ends both. After retry exhaustion, use **Stop Recording** to finish the remaining local file.
+3. Select the capture source and unmute the inputs you need. **Go Live** sends the stream without creating an MP4. **Record** starts a local file independently. Either can start first. Stop either output while the other continues. Each recording starts with a new keyframe. The shared H.264 encoder follows the network target while streaming, so adaptive bitrate also affects the local file. After the stream ends, a continuing recording returns to its 12 Mb/s target.
 
-In **Audio Mixer**, open a channel’s settings and select **Voice filters**. RNNoise processes 48 kHz input as mono. Other rates bypass it. Gate, compressor and limiter use linked stereo gain. Changes apply before the channel fader and last for the current session.
+In **Audio Mixer**, open a channel’s settings and select **Voice filters**. RNNoise processes 44.1 and 48 kHz inputs as mono. The 44.1 kHz path converts each 10 ms block to 480 samples and back. Other rates bypass noise suppression. Gate, compressor and limiter use linked stereo gain. Changes apply before the channel fader and last for the current session.
 
 To test without a public service, start a local listener in a temporary directory, then run the debug app from the repository in a second terminal.
 
@@ -54,6 +54,16 @@ STREAMSTUDIO_RTMP_TEST_PORT=19364 STREAMSTUDIO_TEST_SECONDS=12 cargo run --locke
 ```
 
 The fixture uses generated video and audio. Restart the listener with another filename during the run to test reconnection. Verify both segments with `ffmpeg -v error -xerror -i Fixture.flv -f null -`. FFmpeg is only a test receiver.
+
+### Independent output check
+
+Start two FFmpeg listeners as above on ports 19372 and 19373 with distinct output files. Run the following from the repository root.
+
+```sh
+STREAMSTUDIO_RTMP_TEST_PORT=19372 STREAMSTUDIO_SPLIT_TEST=1 STREAMSTUDIO_TEST_SECONDS=18 cargo run --locked -- --live-layer-test
+```
+
+The generated scene starts streaming alone. The probe starts and finishes a recording, starts a second file, disconnects, publishes to the second receiver, stops streaming and closes the file. The log lists both temporary MP4 paths. Decode all four outputs and check for a non-silent audio track. The separate SSP1 test port only connects when a session begins with recording enabled.
 
 ## Local stream prototype
 
@@ -65,11 +75,13 @@ With the listener running, use `STREAMSTUDIO_TEST_PORT=19420 STREAMSTUDIO_TEST_S
 
 ## Audio and recording
 
-Unmute Desktop Audio or Microphone in the original mixer before pressing **Record**. Both default to muted. During recording, adjust gain (0–200%), mute or set the channel delay (0–2000 ms) in audio settings. An input left off at startup requires a new recording. The peak and RMS meters report the loudest packet in each 50 ms interval. Each input clock adjusts the resampled packet length by up to one sample to compensate for slow drift. The Rust mixer places mono or stereo PCM16, packed PCM24 or Float32 packets on the video timeline, resamples to 48 kHz, sums the two inputs and clamps the result before AAC encoding. It buffers 250 ms of sound to accommodate late packets. The recording contains a single stereo mix. Starting a recording automatically stops silent preview. Stop recording before opening the MP4 in Movies/StreamStudio. Record only content you have permission to capture.
+Unmute Desktop Audio or Microphone in the original mixer before starting the first output. Both default to muted. During recording or streaming, adjust gain (0–200%), mute or set the channel delay (0–2000 ms) in audio settings. Stop both outputs to enable an input left off at startup. The peak and RMS meters report the loudest packet in each 50 ms interval. Each input clock adjusts the resampled packet length by up to one sample to compensate for slow drift. The Rust mixer places mono or stereo PCM16, packed PCM24 or Float32 packets on the video timeline, resamples to 48 kHz, sums the two inputs and clamps the result before AAC encoding. It buffers 250 ms of sound to accommodate late packets. The recording contains a single stereo mix. Starting a recording automatically stops silent preview. Stop recording before opening the MP4 in Movies/StreamStudio. Record only content you have permission to capture.
 
 Run `bun run test` for the Rust and frontend suites. Run `bun run lint` after building the UI. The Windows PowerShell updater tests run only on Windows. The old Electron main and preload sources are outside the Tauri build and type checks.
 
 ### Optional acoustic test
+
+Run `cargo test --locked -p streamstudio live_microphone_filters -- --ignored --nocapture` for six seconds of microphone level checks. Set `STREAMSTUDIO_SPEECH_TEST=1` for a 15-second speech check and speak normally with short pauses. It checks for a nonzero signal after the voice preset. Neither mode plays or saves microphone audio.
 
 Place a headphone cup near the default microphone and allow microphone and screen capture access. Run `STREAMSTUDIO_REQUIRE_LOOPBACK=1 cargo test -p streamstudio live_audio_inputs -- --ignored --nocapture`. The test plays three quiet 100 ms tones, compares their midpoints in the incoming system and microphone streams, and requires all three offsets to stay below 20 ms in magnitude. Analysis uses approximately 5 ms windows. Only the generated reference WAV is temporarily written to disk. The test does not change the default output or volume. Without the environment flag, missing acoustic coupling is reported separately from input delivery.
 

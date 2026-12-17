@@ -127,7 +127,7 @@ function probeOverlay() {
 }
 const settings = useSettingsStore()
 const optionsOpen = ref(false)
-let destinationId = ''
+const { destinationId } = capture
 let lastState: StreamState = 'Idle'
 const busy = capture.busy
 const ui = useUiStore()
@@ -135,24 +135,32 @@ const audio = useAudioStore()
 let meterTimer = 0
 let readings = 0
 let hidden = false
+function outputBusy() {
+  return busy.value
+}
 async function meters(token: number) {
   try {
     if (streaming.value && (await invoke<boolean>('stream_failed'))) {
       streaming.value = false
       error.value = 'Local stream disconnected. Recording continues.'
     }
-    if (destinationId) {
+    if (destinationId.value && !busy.value) {
+      const id = destinationId.value
       const [state, rate] = await invoke<[StreamState, number]>('broadcast_status')
-      if (token !== generation) return
+      if (token !== generation || id !== destinationId.value || outputBusy()) {
+        if (token === generation) meterTimer = window.setTimeout(() => void meters(token), 50)
+        return
+      }
       capture.rate.value = state === 'Live' ? rate : 0
       if (state !== lastState) {
         lastState = state
-        const reason =
-          state === 'Failed'
-            ? 'Streaming failed. Check the server and key. Local recording continues.'
-            : ''
+        const reason = state === 'Failed' ? 'Streaming failed. Check the server and key.' : ''
         if (reason) error.value = reason
-        broadcastState(destinationId, state, reason)
+        broadcastState(id, state, reason)
+        if (reason) {
+          await stopOutput(true, true)
+          if (token !== generation) return
+        }
       }
     }
     const levels = await invoke<[number, number][]>('audio_levels')
@@ -170,7 +178,7 @@ async function meters(token: number) {
   }
   if (token === generation) meterTimer = window.setTimeout(() => void meters(token), 50)
 }
-const active = ref<'preview' | 'recording' | null>(null)
+const active = ref<'preview' | 'encoding' | null>(null)
 const error = ref('')
 const saved = ref('')
 const canvas = ref<HTMLCanvasElement>()
@@ -339,6 +347,19 @@ async function start(record: boolean, probe = false, request?: StreamStartMultiR
   error.value = ''
   saved.value = ''
   try {
+    if (capture.encoding.value) {
+      if (broadcast && destination) {
+        if (destinationId.value) throw new Error('Already streaming')
+        await invoke('change_output', { action: { Publish: broadcast } })
+        destinationId.value = destination.id
+        lastState = 'Starting'
+        broadcastState(destinationId.value, lastState)
+      } else if (record && !capture.recording.value) {
+        await invoke('change_output', { action: 'Record' })
+        capture.recording.value = true
+      }
+      return
+    }
     editing.value = false
     metal.value = true
     submitted = 0
@@ -360,7 +381,7 @@ async function start(record: boolean, probe = false, request?: StreamStartMultiR
       scene.add(TextKind, 'Studio Layers')
       probeScene = scene
       await invoke('start', {
-        output: { record: true, port: probePort, broadcast, filters: filterSettings() },
+        output: { record, port: probePort, broadcast, filters: filterSettings() },
         target: { kind: 'Studio' },
         layers: sceneLayers(scene.current.value),
         gains: [null, null],
@@ -385,20 +406,21 @@ async function start(record: boolean, probe = false, request?: StreamStartMultiR
         delays: channels.map((c) => c.syncOffsetMs)
       })
     if (destination) {
-      destinationId = destination.id
+      destinationId.value = destination.id
       lastState = 'Starting'
-      broadcastState(destinationId, lastState)
+      broadcastState(destinationId.value, lastState)
     }
     streaming.value = record && !!(probePort ?? port.value)
-    active.value = record ? 'recording' : 'preview'
-    capture.active.value = true
     capture.recording.value = record
+    const encoding = record || !!broadcast
+    active.value = encoding ? 'encoding' : 'preview'
+    capture.active.value = true
     capture.enabled = new Set(channels.filter((c) => !c.muted).map((c) => c.name))
     started = performance.now()
     elapsed.value = 0
     await nextTick()
     void preview(++generation)
-    if (record) void meters(generation)
+    if (encoding) void meters(generation)
   } catch (e) {
     error.value = String(e)
   } finally {
@@ -406,6 +428,30 @@ async function start(record: boolean, probe = false, request?: StreamStartMultiR
   }
 }
 
+async function stopOutput(stream = false, failed = false) {
+  if (busy.value) throw new Error('Output busy')
+  if (stream ? !destinationId.value : !capture.recording.value) return
+  if (!destinationId.value || !capture.recording.value) {
+    if (failed) destinationId.value = ''
+    await stop()
+    return
+  }
+  busy.value = true
+  try {
+    if (stream) {
+      await invoke('change_output', { action: 'Disconnect' })
+      if (!failed) broadcastState(destinationId.value, 'Idle')
+      destinationId.value = ''
+      capture.rate.value = 0
+    } else {
+      saved.value = await invoke<string>('change_output', { action: 'Finish' })
+      capture.recording.value = false
+      streaming.value = false
+    }
+  } finally {
+    busy.value = false
+  }
+}
 async function stop() {
   closeMonitor()
   streaming.value = false
@@ -415,13 +461,13 @@ async function stop() {
   busy.value = true
   try {
     presented = await invoke<number>('clear_preview').catch(() => 0)
-    saved.value = (await invoke<string | null>('stop')) ?? ''
+    saved.value = (await invoke<string | null>('stop')) ?? saved.value
   } catch (e) {
     error.value = [error.value, String(e)].filter(Boolean).join(' · ')
   } finally {
-    if (destinationId) {
-      broadcastState(destinationId, 'Idle')
-      destinationId = ''
+    if (destinationId.value) {
+      broadcastState(destinationId.value, 'Idle')
+      destinationId.value = ''
       capture.rate.value = 0
     }
     capture.active.value = false
@@ -434,7 +480,12 @@ async function stop() {
 
 onMounted(async () => {
   capture.start = async (request) => {
-    if (busy.value || capture.recording.value) return
+    if (busy.value) throw new Error('Output busy')
+    if (capture.encoding.value) {
+      await start(!request, false, request)
+      if (error.value) throw new Error(error.value)
+      return
+    }
     if (active.value) await stop()
     if (!hasLayers.value) {
       error.value = 'Add a visible source.'
@@ -444,10 +495,10 @@ onMounted(async () => {
       await refresh()
       if (isWindow.value || !selected.value) return
     }
-    await start(true, false, request)
+    await start(!request, false, request)
     if (request && error.value) throw new Error(error.value)
   }
-  capture.stop = stop
+  capture.stop = stopOutput
   await stop()
   const duration = await invoke<number>('live_probe')
   if (!duration) return
@@ -466,8 +517,9 @@ onMounted(async () => {
     error.value = 'Studio panels, settings or mixer missing'
   } else {
     const testPort = await invoke<number | null>('rtmp_probe_port')
+    const split = testPort && (await invoke<boolean>('split_probe'))
     await start(
-      true,
+      !split,
       true,
       testPort
         ? {
@@ -483,6 +535,39 @@ onMounted(async () => {
           }
         : undefined
     )
+    if (split && active.value) {
+      await pause(1800)
+      const recordingNow = () => capture.recording.value
+      if (lastState !== 'Live' || recordingNow()) throw new Error('Stream-only start failed')
+      await capture.start()
+      await pause(2200)
+      await capture.stop()
+      const first = saved.value
+      if (!first || !capture.rate.value) throw new Error('Stream interrupted')
+      await pause(900)
+      await capture.start()
+      await pause(1000)
+      await capture.stop(true)
+      if (!recordingNow() || capture.rate.value) throw new Error('Recording interrupted')
+      await pause(1100)
+      await capture.start({
+        bitrateKbps: 4000,
+        destinations: [
+          {
+            id: 'Second',
+            protocol: 'Rtmp',
+            url: `rtmp://127.0.0.1:${String(testPort + 1)}/live`,
+            key: 'fixture'
+          }
+        ]
+      })
+      await pause(2100)
+      if (!capture.rate.value) throw new Error('Stream restart failed')
+      await capture.stop(true)
+      await pause(900)
+      await capture.stop()
+      saved.value = first + ' ' + saved.value
+    }
   }
   if (active.value) {
     const token = generation
@@ -608,7 +693,7 @@ onBeforeUnmount(() => {
       <span class="tabular-nums">{{ formatElapsed(elapsed) }}</span>
       <span v-if="streaming" class="text-green-400">Local stream</span>
       <button
-        v-if="active === 'recording'"
+        v-if="active === 'encoding'"
         title="Use headphones to avoid microphone feedback"
         class="rounded bg-surface-hover px-2 py-1.5"
         @click="toggleMonitor"

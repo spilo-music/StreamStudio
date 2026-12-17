@@ -68,25 +68,32 @@ impl Broadcast {
         Ok(Self {
             publisher,
             audio,
-            rate: opts.bitrate,
+            rate: 0,
         })
     }
     pub fn prepare(&mut self, encoder: &CompressionSession) -> bool {
         let status = &self.publisher.status;
         let rate = status.rate.load(Ordering::Acquire);
         if rate != self.rate {
-            let dict = CFDictionary::from_pairs(&[(
-                &CFString::new("AverageBitRate"),
-                &CFNumber::from_i64(i64::from(rate) * 1000),
-            )]);
-            if encoder.set_properties(&dict).is_ok() {
+            if set_rate(encoder, rate) {
                 self.rate = rate
             } else {
-                status.rate.store(self.rate, Ordering::Release)
+                if self.rate == 0 {
+                    status.fail();
+                } else {
+                    status.rate.store(self.rate, Ordering::Release)
+                }
             }
         }
         status.force_key()
     }
+}
+pub fn set_rate(encoder: &CompressionSession, rate: u32) -> bool {
+    let dict = CFDictionary::from_pairs(&[(
+        &CFString::new("AverageBitRate"),
+        &CFNumber::from_i64(i64::from(rate) * 1000),
+    )]);
+    encoder.set_properties(&dict).is_ok()
 }
 pub fn idr(mut bytes: &[u8]) -> bool {
     while bytes.len() >= 5 {

@@ -129,6 +129,9 @@ impl Encoder {
         }
         Ok(enc)
     }
+    pub fn set_origin(&mut self, ticks: i64) {
+        self.samples = ticks;
+    }
     pub fn push(&mut self, pcm: &[u8], publisher: &Publisher) -> Result<(), &'static str> {
         self.pending.extend_from_slice(pcm);
         while self.pending.len() >= 4096 {

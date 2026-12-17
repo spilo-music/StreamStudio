@@ -13,7 +13,7 @@ const props = defineProps<{ channel: string }>()
 
 const audio = useAudioStore()
 const filters = computed(() => audio.filters[props.channel] ?? [])
-const methods = [{ label: t('RNNoise · 48 kHz mono'), value: 'rnnoise' }]
+const methods = [{ label: t('RNNoise · 44.1 / 48 kHz mono'), value: 'rnnoise' }]
 
 onMounted(() => {
   void audio.loadFilters(props.channel)

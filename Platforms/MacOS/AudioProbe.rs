@@ -231,3 +231,112 @@ fn live_audio_inputs() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "uses the default microphone without playback or saving audio"]
+fn live_microphone_filters() -> Result<()> {
+    let display = SCShareableContent::get()?
+        .displays()
+        .into_iter()
+        .next()
+        .ok_or("No display")?;
+    let filter = SCContentFilter::create()
+        .with_display(&display)
+        .with_excluding_applications(&[], &[])
+        .build()?;
+    let config = SCStreamConfiguration::new()
+        .with_width(16)
+        .with_height(16)
+        .with_fps(1)
+        .with_captures_audio(false)
+        .with_captures_microphone(true)?;
+    let mut stream = SCStream::new(&filter, &config)?;
+    let (tx, rx) = mpsc::sync_channel(64);
+    let drops = Arc::<AtomicU64>::default();
+    stream.add_output_handler(
+        SoundHandler {
+            tx,
+            index: 1,
+            drops: drops.clone(),
+        },
+        SCStreamOutputType::Microphone,
+    )?;
+    let mut bus = Bus {
+        filters: Default::default(),
+        chains: Default::default(),
+        channels: Default::default(),
+        clocks: Default::default(),
+    };
+    let mut mixer = Mixer::default();
+    let mut scratch = Vec::new();
+    let mut fx = Chain::default();
+    let mut noise = Chain::default();
+    let mut suppressed = 0;
+    let mut signal = 0f32;
+    let settings = Settings {
+        denoise: true,
+        gate: Some((-30., -38., 150)),
+        compressor: Some((-18., 4., 4.)),
+        limiter: Some(-3.),
+    };
+    let mut frames = 0;
+    let mut rate = 0;
+    let mut dry = 0f32;
+    let mut wet = 0f32;
+    let mut changed = 0;
+    stream.start_capture()?;
+    let start = Instant::now();
+    let base = ticks(CMClock::host_time_clock().time())?;
+    let speech_test = std::env::var_os("STREAMSTUDIO_SPEECH_TEST").is_some();
+    let seconds = if speech_test { 15 } else { 6 };
+    while start.elapsed() < Duration::from_secs(seconds) {
+        if let Ok(packet) = rx.recv_timeout(Duration::from_millis(40)) {
+            rate = packet
+                .0
+                .format_description()
+                .and_then(|d| d.audio_sample_rate())
+                .ok_or("Missing rate")? as u32;
+            mix_packet(&mut bus, &mut mixer, packet, base, &mut scratch)?;
+            frames += scratch.len();
+            let original = scratch.clone();
+            let mut speech = original.clone();
+            noise.process(
+                Settings {
+                    denoise: true,
+                    ..Default::default()
+                },
+                rate,
+                &mut speech,
+            );
+            for (a, b) in original.iter().zip(speech) {
+                assert!(b[0].is_finite());
+                signal = signal.max(b[0].abs());
+                suppressed += usize::from(*a != b);
+            }
+            fx.process(settings, rate, &mut scratch);
+            for (a, b) in original.iter().zip(&scratch) {
+                dry = dry.max(a[0].abs());
+                wet = wet.max(b[0].abs());
+                changed += usize::from(a != b);
+                assert!(b.iter().all(|v| v.is_finite() && v.abs() <= 0.708));
+            }
+        }
+    }
+    stream.stop_capture()?;
+    println!("rnnoise changed={suppressed} peak={signal:.6}");
+    assert!(suppressed > 0 && signal > 0.);
+    println!(
+        "mic rate={rate} frames={frames} changed={changed} peak_in={dry:.6} peak_out={wet:.6} drops={}",
+        drops.load(Ordering::Relaxed)
+    );
+    assert!(
+        matches!(rate, 44100 | 48000)
+            && frames > rate as usize * (seconds as usize - 1)
+            && changed > 0
+    );
+    if speech_test {
+        assert!(wet > 0., "Speech did not open the gate");
+    }
+    assert_eq!(drops.load(Ordering::Relaxed), 0);
+    Ok(())
+}

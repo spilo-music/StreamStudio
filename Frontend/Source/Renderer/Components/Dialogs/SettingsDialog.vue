@@ -111,7 +111,7 @@ function accept(): void {
     </div>
     <template #footer>
       <span class="mr-auto text-2xs text-content-muted"
-        >macOS · H.264 at 60 FPS · Go Live also records locally.</span
+        >macOS · H.264 at 60 FPS · Independent stream and recording controls.</span
       >
       <Button text severity="secondary" :label="t('Cancel')" @click="ui.closeDialog()" />
       <Button label="OK" @click="accept" />

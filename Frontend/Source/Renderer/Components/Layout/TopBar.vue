@@ -39,7 +39,7 @@ const tone = computed(() => {
       <Button
         size="small"
         severity="secondary"
-        :disabled="!isOnline || recordingBusy || isStreaming"
+        :disabled="!isOnline || recordingBusy || streamBusy"
         @click="output.toggleRecording()"
       >
         <Square v-if="isRecording" :size="13" class="text-status-live" />
@@ -49,7 +49,7 @@ const tone = computed(() => {
       <Button
         size="small"
         :severity="isStreaming ? 'danger' : undefined"
-        :disabled="!isOnline || streamBusy || (isRecording && !isStreaming)"
+        :disabled="!isOnline || streamBusy || recordingBusy"
         @click="output.toggleStream()"
       >
         <Radio :size="14" />

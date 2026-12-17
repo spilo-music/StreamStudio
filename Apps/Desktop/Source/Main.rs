@@ -367,6 +367,67 @@ fn set_filters(state: State<'_, Active>, filters: [FilterSettings; 2]) -> Result
         .map_err(|_| "Filters unavailable")? = filters.map(FilterSettings::settings);
     Ok(())
 }
+#[derive(serde::Deserialize)]
+enum OutputAction {
+    Record,
+    Finish,
+    Publish(network_output::Options),
+    Disconnect,
+}
+
+#[tauri::command]
+async fn change_output(
+    app: tauri::AppHandle,
+    state: State<'_, Active>,
+    action: OutputAction,
+) -> live_recorder::control::Reply {
+    use live_recorder::control::Command;
+    let (reply, rx) = std::sync::mpsc::channel();
+    {
+        let mut slot = state.lock().map_err(|_| "Capture unavailable")?;
+        let recording = slot
+            .as_mut()
+            .and_then(|s| s.recording.as_mut())
+            .ok_or("Output inactive")?;
+        let command = match action {
+            OutputAction::Record => {
+                let path = if layer_probe() {
+                    std::env::temp_dir().join(format!(
+                        "StudioSegment-{}-{}.mp4",
+                        std::process::id(),
+                        SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .map_err(|e| e.to_string())?
+                            .as_millis()
+                    ))
+                } else {
+                    output_path(&app, "StreamStudio")?
+                };
+                Command::Record(path)
+            }
+            OutputAction::Finish => Command::Finish,
+            OutputAction::Publish(opts) => {
+                opts.target()?;
+                recording.network = Default::default();
+                Command::Publish(opts, recording.network.clone())
+            }
+            OutputAction::Disconnect => Command::Disconnect,
+        };
+        recording
+            .commands
+            .send((command, reply))
+            .map_err(|_| "Encoder stopped")?;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        rx.recv().map_err(|_| "Encoder stopped".to_string())?
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+fn split_probe() -> bool {
+    layer_probe() && std::env::var_os("STREAMSTUDIO_SPLIT_TEST").is_some()
+}
 #[tauri::command]
 fn broadcast_status(state: State<'_, Active>) -> Result<(&'static str, u32)> {
     let slot = state.lock().map_err(|_| "Capture unavailable")?;
@@ -397,9 +458,6 @@ async fn start(
         filters,
     } = output;
     if let Some(b) = &broadcast {
-        if !record {
-            return Err("Streaming requires recording".into());
-        }
         b.target()?;
     }
     if port.is_some_and(|p| p < 1024 || !record) {
@@ -541,6 +599,8 @@ fn main() -> tauri::Result<()> {
             monitor_pcm,
             stream_failed,
             set_filters,
+            change_output,
+            split_probe,
             broadcast_status,
             frame,
             stop
