@@ -4,7 +4,7 @@
 
 On `rust-rewrite`, build the macOS-first StreamStudio desktop app with Rust 2024 and Tauri 2. Keep Vue 3, Pinia, PrimeVue and Tailwind in `Frontend/Source/Renderer`. Shared TypeScript contracts live in `Frontend/Source/Common`. The app entry point is `Apps/Desktop/Source/Main.rs`. Keep Apple APIs in `Platforms/MacOS` and portable media logic independent of Tauri.
 
-Treat the Windows backend, Electron Main and Preload, and legacy installer as migration references. Keep Electron, libobs, OBS plugins and OBS code out of the new application. The original Windows workflow remains on main.
+Consult main for the former Windows backend and installer. Retain the TypeScript migration fixtures used by tests. Keep Electron, libobs, OBS plugins and OBS code out of the new application. The original Windows workflow remains on main.
 
 ## Build, Test, and Development Commands
 

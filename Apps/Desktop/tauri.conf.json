@@ -19,7 +19,7 @@
   },
   "bundle": {
     "icon": [
-      "../../Installer/Assets/Icon.png"
+      "Assets/Icon.png"
     ],
     "macOS": {
       "minimumSystemVersion": "15.0"

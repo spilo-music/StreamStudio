@@ -37,30 +37,6 @@ class ProtocolGenerator {
     return dotted.split(".").join("");
   }
 
-  private isEnum(name: string): boolean {
-    return name in this.schema.enums;
-  }
-
-  private cppType(type: string): string {
-    if (type.endsWith("[]")) {
-      return `std::vector<${this.cppType(type.slice(0, -2))}>`;
-    }
-    switch (type) {
-      case "string":
-        return "std::string";
-      case "int":
-        return "std::int64_t";
-      case "double":
-        return "double";
-      case "bool":
-        return "bool";
-      case "json":
-        return "nlohmann::json";
-      default:
-        return type;
-    }
-  }
-
   private tsType(type: string): string {
     if (type.endsWith("[]")) {
       return `${this.tsType(type.slice(0, -2))}[]`;
@@ -78,135 +54,6 @@ class ProtocolGenerator {
       default:
         return type;
     }
-  }
-
-  generateCpp(): string {
-    const lines: string[] = [];
-    lines.push("#pragma once");
-    lines.push("");
-    lines.push("#include <cstdint>");
-    lines.push("#include <optional>");
-    lines.push("#include <stdexcept>");
-    lines.push("#include <string>");
-    lines.push("#include <string_view>");
-    lines.push("#include <vector>");
-    lines.push("");
-    lines.push("#include <nlohmann/json.hpp>");
-    lines.push("");
-    lines.push("namespace StreamStudio::Protocol {");
-    lines.push("");
-    lines.push(
-      `inline constexpr int ProtocolVersion = ${this.schema.version};`,
-    );
-    lines.push("");
-
-    for (const [name, values] of Object.entries(this.schema.enums)) {
-      lines.push(`enum class ${name} {`);
-      lines.push(values.map((value) => `    ${value}`).join(",\n"));
-      lines.push("};");
-      lines.push("");
-      lines.push(`inline std::string_view ToString(${name} value) {`);
-      lines.push("    switch (value) {");
-      for (const value of values) {
-        lines.push(`    case ${name}::${value}:`);
-        lines.push(`        return "${value}";`);
-      }
-      lines.push("    }");
-      lines.push('    return "";');
-      lines.push("}");
-      lines.push("");
-      lines.push(
-        `inline std::optional<${name}> Parse${name}(std::string_view text) {`,
-      );
-      for (const value of values) {
-        lines.push(`    if (text == "${value}") {`);
-        lines.push(`        return ${name}::${value};`);
-        lines.push("    }");
-      }
-      lines.push("    return std::nullopt;");
-      lines.push("}");
-      lines.push("");
-      lines.push(
-        `inline void to_json(nlohmann::json& target, const ${name}& value) {`,
-      );
-      lines.push("    target = std::string(ToString(value));");
-      lines.push("}");
-      lines.push("");
-      lines.push(
-        `inline void from_json(const nlohmann::json& source, ${name}& value) {`,
-      );
-      lines.push(
-        `    const auto parsed = Parse${name}(source.get<std::string>());`,
-      );
-      lines.push("    if (!parsed) {");
-      lines.push(
-        `        throw std::invalid_argument("invalid ${name} value");`,
-      );
-      lines.push("    }");
-      lines.push("    value = *parsed;");
-      lines.push("}");
-      lines.push("");
-    }
-
-    for (const [name, fields] of Object.entries(this.allStructs())) {
-      lines.push(`struct ${name} {`);
-      for (const [field, type] of Object.entries(fields)) {
-        lines.push(`    ${this.cppType(type)} ${field}{};`);
-      }
-      lines.push("};");
-      lines.push("");
-      lines.push(
-        `inline void to_json(nlohmann::json& target, const ${name}& value) {`,
-      );
-      const entries = Object.keys(fields);
-      if (entries.length === 0) {
-        lines.push("    (void)value;");
-        lines.push("    target = nlohmann::json::object();");
-      } else {
-        lines.push("    target = nlohmann::json{");
-        lines.push(
-          entries
-            .map((field) => `        {"${field}", value.${field}}`)
-            .join(",\n"),
-        );
-        lines.push("    };");
-      }
-      lines.push("}");
-      lines.push("");
-      lines.push(
-        `inline void from_json(const nlohmann::json& source, ${name}& value) {`,
-      );
-      if (entries.length === 0) {
-        lines.push("    (void)source;");
-        lines.push("    (void)value;");
-      } else {
-        for (const field of entries) {
-          lines.push(`    source.at("${field}").get_to(value.${field});`);
-        }
-      }
-      lines.push("}");
-      lines.push("");
-    }
-
-    lines.push("namespace CommandNames {");
-    for (const command of Object.keys(this.schema.commands)) {
-      lines.push(
-        `inline constexpr std::string_view ${ProtocolGenerator.typeBaseName(command)} = "${command}";`,
-      );
-    }
-    lines.push("}");
-    lines.push("");
-    lines.push("namespace EventNames {");
-    for (const event of Object.keys(this.schema.events)) {
-      lines.push(
-        `inline constexpr std::string_view ${ProtocolGenerator.typeBaseName(event)} = "${event}";`,
-      );
-    }
-    lines.push("}");
-    lines.push("");
-    lines.push("}");
-    lines.push("");
-    return lines.join("\n");
   }
 
   generateTypeScript(): string {
@@ -306,17 +153,6 @@ const outputs: Array<[string, string]> = [
   [
     join(root, "Shared", "Protocol", "Generated", "ProtocolTypes.ts"),
     generator.generateTypeScript(),
-  ],
-  [
-    join(
-      root,
-      "Backend",
-      "Include",
-      "StreamStudio",
-      "Generated",
-      "ProtocolTypes.hpp",
-    ),
-    generator.generateCpp(),
   ],
 ];
 

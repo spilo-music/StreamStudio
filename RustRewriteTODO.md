@@ -51,9 +51,9 @@ A [protokoll](Shared/Protocol/Protocol.json) 42 parancsa és 5 eseménye szolgá
 
 **Események** · Stats.Updated, Stream.StateChanged, Scene.ListChanged, Audio.LevelsUpdated, Stream.DestinationsChanged.
 
-A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi az alkalmazás életciklusát, a fájlválasztást, a képernyővédelmet, az előnézetet, a fiókokat, a hálózati mérést, az Xboxot, a frissítéseket, a gyorsbillentyűket és a diagnosztikát. A korábbi [hibajegyzék](TODO.md) javított eseteit is regressziós tesztként kezeljük.
+A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi az alkalmazás életciklusát, a fájlválasztást, a képernyővédelmet, az előnézetet, a fiókokat, a hálózati mérést, az Xboxot, a frissítéseket, a gyorsbillentyűket és a diagnosztikát. A korábbi [hibajegyzék](https://github.com/spilo-music/StreamStudio/blob/cae4d79/TODO.md) javított eseteit is regressziós tesztként kezeljük.
 
-**Adatátvitel** · A [jelenettár](Backend/Source/Storage/SecureFileStorage.cpp) SSC1 fájljait Windows DPAPI védi. A régi Windows-profilban kell exportálni a jeleneteket. A [v1 adatok](Backend/Source/Collections/SceneCollectionService.cpp) közül a forrásokat, sorrendet, aktív jelenetet, átmenetet, eszközöket, szűrőket, hangprofilokat és késleltetéseket ellenőrizzük. A hiányzó eszközöket újra kell párosítani. A UI beállításai külön, a `streamstudio.settings` kulcsban vannak. Tokent és streamkulcsot nem exportálunk.
+**Adatátvitel** · A [jelenettár](https://github.com/spilo-music/StreamStudio/blob/cae4d79/Backend/Source/Storage/SecureFileStorage.cpp) SSC1 fájljait Windows DPAPI védi. A régi Windows-profilban kell exportálni a jeleneteket. A [v1 adatok](https://github.com/spilo-music/StreamStudio/blob/cae4d79/Backend/Source/Collections/SceneCollectionService.cpp) közül a forrásokat, sorrendet, aktív jelenetet, átmenetet, eszközöket, szűrőket, hangprofilokat és késleltetéseket ellenőrizzük. A hiányzó eszközöket újra kell párosítani. A UI beállításai külön, a `streamstudio.settings` kulcsban vannak. Tokent és streamkulcsot nem exportálunk.
 
 - [ ] Windows-oldali export és ellenőrzött import tesztprofilokkal, az eredeti fájlok módosítása nélkül.
 
@@ -236,6 +236,7 @@ A korábbi, kizárólag saját tesztablakot rögzítő `--live-sync-test` külö
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-17 | A C++ backend, az OBS buildszkriptek és a Windows-telepítő kikerültek a Rust-ágról. Az eredetiek a main ágon elérhetők. | A még tesztelt TypeScript-szolgáltatások migrációja. |
 | 2026-12-17 | Rétegszerkesztő, kameraadapter, ismétlődő videók és közös Metal-kimenet. | Fizikai kamera, médiahang és tartós többforrásos terhelés. |
 | 2026-12-17 | Akusztikus hangpróba, PCM16 és PCM24, jelenetmentés, ablak, szöveg, háttérszín és képlogó. | Többrétegű kompozíció és hosszú kép-hang terhelés. |
 | 2026-12-17 | Az eredeti StudioView visszakötése, élő csatornaszintek, bemeneti óraigazítás, Metal feliratsáv és ritkább képkockaismétlés. | Valódi mikrofon és rendszerhang közös mérése, további rétegek, jelenetek tartós mentése. |
