@@ -214,6 +214,7 @@ A [Tauri prototípus](https://github.com/spilo-music/StreamStudio/commit/ef3c352
 | 1080p60 · három terhelő folyamat | 🟢 45 s | Három folyamatos írás a /dev/null eszközre. 2703 kép, 2703 hangblokk, 0 kiesés vagy ismétlés a kimeneteken. Az előnézet 45 képet hagyott ki. |
 | Két alkalmazás · négy kódoló | 🟡 Cél felett · 30 s | A két példányban 666/1809 és 675/1810 érintett képidő a hálózati kihagyásokkal együtt. A sorból példányonként csak 5 kép esett ki, de mindkét kimeneti idővonalon 651 kitartás és 15 ismétlés volt. A kódolók átlagos ideje 25–26 ms. |
 | Visszaolvasás | 🟢 Kész | Az öt MP4 és öt fogadott FLV teljes kép- és hangsávja dekódolható. A képszám mindegyiknél egyezik a kódolónaplóval. A tesztklip mindkét NV12 képsíkja és időbélyege egyezett 121 képen át, a PCM három cikluson át mintára pontos volt. |
+| Kimenetek váltása · csomagolt Intel debug alkalmazás | 🟡 1/635 (0,157%) | A két MP4 és a két fogadott adásszakasz dekódolható. Egy bemeneti kép elveszett és egy időrés kitartott kép lett, hangblokk nem veszett el. A váltási terhelés külön vizsgálandó. |
 | Rövid videó ismétlése | 🟢 Kész | A két másodperces klip 120 képe 1 595 446 bájtra tömörült. Az előző, képtárolás nélküli változat két azonos terhelésű futásában 2/3003 és 117/3003 képidő veszett el. |
 | 1080p60 · helyi RTMP + MP4 | 🟢 32 másodperc | 1924 kép és hangblokk, 0 ismétlés, kitartott időrés, bemeneti vagy hálózati kiesés. Átlagosan 2,69 ms renderhívás, 11,78 ms fájlkódolás, 12,96 ms adáskódolás. |
 | Korábbi kétpéldányos mérés · 24 s | 🟡 Túlterhelés | A javítás előtt 2611, a megismételt próbában 1013 bemenet esett ki összesen. A legnagyobb késés 10,98 s-ról 0,325 s-ra csökkent. A két példány 22 ismétlést kódolt, 1066 időrésben kitartotta az előző képet. |
@@ -301,7 +302,7 @@ A korábbi, kizárólag saját tesztablakot rögzítő `--live-sync-test` külö
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
-| 2026-12-17 | Külön dekódolószál, NV12, veszteségmentes LZ4-képtárolás, rövid hangminták és időzített sorba küldés. A 0,1% alatti cél három rövid terhelt próbán teljesült. | Hosszú videó, kamera és képernyő ellenőrzése azonos terhelésen, majd hosszú RTMPS-próba. |
+| 2026-12-17 | [Külön dekódolószál](https://github.com/spilo-music/StreamStudio/commit/ad8a1b5599d475be1ec601b9df2fb51bd9007e9b), NV12, veszteségmentes LZ4-képtárolás, rövid hangminták és időzített sorba küldés. A 0,1% alatti cél három rövid terhelt próbán teljesült. | Hosszú videó, kamera és képernyő ellenőrzése azonos terhelésen, majd hosszú RTMPS-próba. |
 | 2026-12-17 | Elkülönített időmérések és kevesebb ismételt kódolás. A GitHub alapértelmezett ága a rust-rewrite, a Windows-verzió a main ágon maradt. | Tartós mérés és a túlterhelt kódolók vizsgálata. |
 | 2026-12-17 | Kétórás RTMPS és MP4, aktív macOS-munkamenet, hibánál részleges fájllezárási kísérlet. | A megakadások okának mérése, 0,1% alatti kiesés és nyolcórás próba. |
 | 2026-12-17 | Külön VideoToolbox-profilok és terhelésfüggő Metal-előnézet. | Kétórás helyi RTMPS-próba és fájlellenőrzés. |
