@@ -103,20 +103,35 @@ impl Broadcast {
                             status.rate.store(rate, Ordering::Release)
                         }
                     }
-                    let Some(surface) = buffer.io_surface() else {
-                        status.fail();
-                        break;
-                    };
                     let force = status.force_key() || count == 0;
-                    let Ok(encoded) = encoder.encode_with_properties(
-                        &surface,
-                        CMTime::new(index, 60),
-                        FrameProperties::new().with_force_key_frame(force),
-                    ) else {
+                    let encoded = crate::timings::Stage::StreamEncode.measure(|| {
+                        tauri::async_runtime::block_on(
+                            encoder.encode_frame_async(
+                                buffer,
+                                CMTime::new(index, 60),
+                                CMTime::INVALID,
+                                FrameProperties::new()
+                                    .with_force_key_frame(force)
+                                    .to_dictionary(),
+                            ),
+                        )
+                    });
+                    let Some(block) = encoded.ok().and_then(|sample| sample.data_buffer()) else {
                         status.fail();
                         break;
                     };
-                    sender.send(index * 800, true, idr(&encoded.data), &encoded.data);
+                    // SAFETY: the retained block owns immutable encoder output until send copies it.
+                    let fragmented;
+                    let data = if let Some(bytes) = unsafe { block.as_slice() } {
+                        bytes
+                    } else if let Some(bytes) = block.copy_data_bytes(0, block.data_length()) {
+                        fragmented = bytes;
+                        &fragmented
+                    } else {
+                        status.fail();
+                        break;
+                    };
+                    sender.send(index * 800, true, idr(data), data);
                     count += 1;
                 }
                 println!(

@@ -33,7 +33,7 @@ block2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSGeometry", "NSProcessInfo", "NSString"] }
 objc2-app-kit = {version = "0.3", default-features = false, features = ["NSView", "NSWindow", "objc2-quartz-core", "NSOpenPanel", "NSSavePanel", "NSPanel", "NSApplication"] }
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["CALayer", "CATransaction", "CAMetalLayer", "objc2-metal"] }
-videotoolbox = "0.23"
+videotoolbox = { version = "0.23", features = ["async"] }
 avassetwriter = "0.15"
 
 [features]

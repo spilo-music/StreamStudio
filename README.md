@@ -2,7 +2,13 @@
 
 [Migration checklist and status](RustRewriteTODO.md) · [Windows baseline](https://github.com/spilo-music/StreamStudio/tree/main)
 
-This branch is a Rust and Tauri 2 prototype. The original Vue StudioView from main loads at startup, including the scene and source panels, mixer, preview, settings and dialogs. NativeStudio connects the Pinia stores to Tauri. Scene edits persist in the local WebView profile. The Metal compositor mixes screen, camera, movie and bitmap layers at 1920 × 1080. Accounts, updates, global hotkeys and custom resolution profiles still need native services. The original Windows backend and installer remain on main. TypeScript migration tests still use selected legacy services.
+| Component | Technologies |
+| --- | --- |
+| Desktop and media engine | Rust 2024, Tauri 2 |
+| Studio UI | Vue 3, TypeScript, Pinia, Tailwind CSS, PrimeVue |
+| macOS capture and output | ScreenCaptureKit, Metal, Core Image, VideoToolbox, AudioToolbox |
+
+The default branch is the macOS prototype. The original Vue StudioView from main loads at startup, including the scene and source panels, mixer, preview, settings and dialogs. NativeStudio connects the Pinia stores to Tauri. Scene edits persist in the local WebView profile. The Metal compositor mixes screen, camera, movie and bitmap layers at 1920 × 1080. Accounts, updates, global hotkeys and custom resolution profiles still need native services. The original Windows backend and installer remain on main. TypeScript migration tests still use selected legacy services.
 
 ## Local development
 
@@ -56,6 +62,12 @@ STREAMSTUDIO_RTMP_TEST_PORT=19364 STREAMSTUDIO_TEST_SECONDS=12 cargo run --locke
 ```
 
 The fixture uses generated video and audio. Restart the listener with another filename during the run to test reconnection. Verify both segments with `ffmpeg -v error -xerror -i Fixture.flv -f null -`. FFmpeg is only a test receiver.
+
+### Frame diagnostics
+
+Set `STREAMSTUDIO_FRAME_TIMINGS=1` on the debug app command above. Each `Timing` line summarizes roughly one second as `count/total_us/peak_us/over_budget_count`. The 60 Hz budget is 16.67 ms. Compare source preparation, render submission, recorder queue age, file encoding, writer append, audio and network encoding. Stages run on different threads and can overlap. Render time measures the CPU call, not GPU completion. `LateWake` measures scheduling lateness. `Overflow` and `Repeat` are event counts.
+
+When a fresh frame arrives more than three ticks late and slots are missing, MP4 and RTMP can hold the previous image until the new timestamp. This reduces redundant encoding under load. Audio continues on its original clock. The resulting video can have variable frame durations. Subtract `held_slots` from the output timeline count for the number of submitted video frames. Check network skips separately.
 
 ### Extended local check
 

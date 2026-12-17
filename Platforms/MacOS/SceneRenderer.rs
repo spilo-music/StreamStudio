@@ -1,4 +1,5 @@
 //! A single Metal-backed Core Image pass produces both preview and encoder input.
+use crate::timings::Stage;
 use crate::{
     live_recorder::VideoHandler,
     video_sources::{Camera, Movie},
@@ -131,6 +132,7 @@ pub struct Layer {
 }
 struct Node {
     filters: std::cell::RefCell<crate::color_effects::Filters>,
+    static_layer: Option<Retained<CIImage>>,
     dirty: bool,
     spec: Layer,
     source: Source,
@@ -184,6 +186,7 @@ impl Node {
         };
         Ok(Self {
             filters: Default::default(),
+            static_layer: None,
             dirty: true,
             spec,
             source,
@@ -461,6 +464,7 @@ impl Graph {
         })
     }
     fn draw(&mut self, screen: &Slot, elapsed: f64) -> Result<CVPixelBuffer> {
+        let source_start = Instant::now();
         let mut changed = self.blend.is_some();
         if self
             .blend
@@ -478,14 +482,19 @@ impl Graph {
                     elapsed
                 },
             )?;
-            changed |= std::mem::take(&mut node.dirty);
+            if std::mem::take(&mut node.dirty) {
+                node.static_layer = None;
+                changed = true;
+            }
         }
+        Stage::Sources.from(source_start);
         if !changed && let Some(last) = &self.cached {
             self.reuses += 1;
             // SAFETY: retain the immutable completed surface for the next presentation.
             return unsafe { CVPixelBuffer::from_raw_borrowed(last.as_ptr()) }
                 .ok_or("Cannot retain cached frame".into());
         }
+        let render_start = Instant::now();
         let target = self
             .pool
             .create_pixel_buffer()
@@ -494,7 +503,12 @@ impl Graph {
         unsafe {
             let bounds = CGRect::new(CGPoint::new(0., 0.), CGSize::new(1920., 1080.));
             let mut canvas = CIImage::blackImage().imageByCroppingToRect(bounds);
-            for node in self.nodes.iter().rev() {
+            for i in (0..self.nodes.len()).rev() {
+                let node = &self.nodes[i];
+                if let Some(layer) = &node.static_layer {
+                    canvas = layer.imageByCompositingOverImage(&canvas);
+                    continue;
+                }
                 let source = match node.source {
                     Source::SharedMovie(index) => &self.nodes[index],
                     _ => node,
@@ -529,6 +543,10 @@ impl Graph {
                     );
                 }
                 canvas = layer.imageByCompositingOverImage(&canvas);
+                // Only immutable inputs can reuse a layer across movie and camera updates.
+                if matches!(node.source, Source::Static) {
+                    self.nodes[i].static_layer = Some(layer);
+                }
             }
             if let Some(blend) = &self.blend {
                 canvas = blend.apply(canvas, elapsed)
@@ -538,6 +556,7 @@ impl Graph {
                 &*target.as_ptr().cast(),
             );
         }
+        Stage::Render.from(render_start);
         self.renders += 1;
         // SAFETY: retain the rendered surface, never mutate while it is in use.
         self.cached = unsafe { CVPixelBuffer::from_raw_borrowed(target.as_ptr()) };
@@ -658,9 +677,9 @@ impl Renderer {
                     }
                     let wall = (start.elapsed().as_secs_f64() * 60.) as u64;
                     n = (n + 1).max(if live { wall } else { wall.saturating_sub(4) });
-                    thread::sleep(
-                        Duration::from_secs_f64(n as f64 / 60.).saturating_sub(start.elapsed()),
-                    );
+                    let due = start + Duration::from_secs_f64(n as f64 / 60.);
+                    thread::sleep(due.saturating_duration_since(Instant::now()));
+                    Stage::LateWake.from(due);
                 }
                 println!(
                     "Scene GPU renders={} cached={}",
@@ -808,6 +827,13 @@ fn transformed_pixels() -> std::result::Result<(), Box<dyn std::error::Error>> {
             drop(graph.draw(&slot, 0.)?);
         }
         assert_eq!((graph.renders, graph.reuses), (1, 60));
+        // Freeze the decoded fixture, then force a canvas redraw without a layer edit.
+        graph.nodes[0].source = Source::Static;
+        graph.nodes[0].dirty = true;
+        let frozen = read(&graph.draw(&slot, 0.)?, 960, 465);
+        assert!(graph.nodes[0].static_layer.is_some());
+        graph.cached = None;
+        assert_eq!(read(&graph.draw(&slot, 0.)?, 960, 465), frozen);
         graph.nodes[0].spec.effects.opacity = 50.;
         graph.nodes[0].dirty = true;
         let half = read(&graph.draw(&slot, 0.)?, 960, 465);

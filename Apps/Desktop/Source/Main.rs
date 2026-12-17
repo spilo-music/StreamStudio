@@ -14,6 +14,9 @@ mod network_output;
 #[path = "../../../Platforms/MacOS/SceneRenderer.rs"]
 mod scene_renderer;
 #[cfg(target_os = "macos")]
+#[path = "../../../Platforms/MacOS/FrameTimings.rs"]
+mod timings;
+#[cfg(target_os = "macos")]
 #[path = "../../../Platforms/MacOS/VideoSources.rs"]
 mod video_sources;
 #[tauri::command]

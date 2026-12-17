@@ -1,3 +1,4 @@
+use crate::timings::Stage;
 use studio_engine::{
     filters::{Chain, Settings},
     publish::Status,
@@ -137,13 +138,14 @@ impl PreviewBudget {
 pub struct VideoHandler {
     budget: Arc<PreviewBudget>,
     pub changes: mpsc::Sender<(CMTime, Change)>,
-    tx: mpsc::SyncSender<(CVPixelBuffer, CMTime)>,
+    tx: mpsc::SyncSender<(CVPixelBuffer, CMTime, Instant)>,
     drops: Arc<AtomicU64>,
 }
 impl VideoHandler {
     pub fn send(&self, buffer: CVPixelBuffer, pts: CMTime) {
         self.budget.tick();
-        if self.tx.try_send((buffer, pts)).is_err() {
+        if let Err(mpsc::TrySendError::Full(_)) = self.tx.try_send((buffer, pts, Instant::now())) {
+            Stage::Overflow.count();
             self.budget.pressure();
             self.drops.fetch_add(1, Ordering::Relaxed);
         }
@@ -346,7 +348,7 @@ struct Recorder {
     stream_failed: Arc<AtomicBool>,
 
     bus: Bus,
-    frames: mpsc::Receiver<(CVPixelBuffer, CMTime)>,
+    frames: mpsc::Receiver<(CVPixelBuffer, CMTime, Instant)>,
     sound: mpsc::Receiver<Audio>,
     stop: Arc<AtomicBool>,
     cutoff: Arc<AtomicI64>,
@@ -371,6 +373,7 @@ struct Output {
     next: i64,
     sound_blocks: i64,
     repeated: i64,
+    held_slots: i64,
     flashed: bool,
     sync_test: bool,
 }
@@ -422,27 +425,48 @@ impl Output {
         if let Some(file) = &self.file
             && file.closing.is_none()
         {
-            let surface = buffer.io_surface().ok_or("Missing video surface")?;
-            let image = match self.composite.as_mut() {
-                Some(c) => c.render(&surface)?,
-                None => &surface,
-            };
-            let encoded = file.encoder.encode_with_properties(
-                image,
-                pts,
-                FrameProperties::new().with_force_key_frame(file.start == self.next),
-            )?;
-            let sample = encoded.cm_sample_buffer().ok_or("Missing H.264 sample")?;
-            append(|| file.writer.append_sample(file.video, sample))?;
-            if let Some(stream) = &self.stream {
-                stream.send(b'V', self.next * TICKS, &encoded.data);
+            if self.composite.is_none() && self.stream.is_none() {
+                // SAFETY: buffer stays live for the retain and the renderer never mutates published frames.
+                let input = unsafe { CVPixelBuffer::from_raw_borrowed(buffer.as_ptr()) }
+                    .ok_or("Cannot retain recording frame")?;
+                let props = FrameProperties::new().with_force_key_frame(file.start == self.next);
+                // Pass the native sample straight to AVAssetWriter without copying the AVCC payload.
+                let sample = Stage::FileEncode.measure(|| {
+                    tauri::async_runtime::block_on(file.encoder.encode_frame_async(
+                        input,
+                        pts,
+                        CMTime::INVALID,
+                        props.to_dictionary(),
+                    ))
+                })?;
+                Stage::FileWrite
+                    .measure(|| append(|| file.writer.append_sample(file.video, &sample)))?;
+            } else {
+                let surface = buffer.io_surface().ok_or("Missing video surface")?;
+                let image = match self.composite.as_mut() {
+                    Some(c) => c.render(&surface)?,
+                    None => &surface,
+                };
+                let encoded = Stage::FileEncode.measure(|| {
+                    file.encoder.encode_with_properties(
+                        image,
+                        pts,
+                        FrameProperties::new().with_force_key_frame(file.start == self.next),
+                    )
+                })?;
+                let sample = encoded.cm_sample_buffer().ok_or("Missing H.264 sample")?;
+                Stage::FileWrite
+                    .measure(|| append(|| file.writer.append_sample(file.video, sample)))?;
+                if let Some(stream) = &self.stream {
+                    stream.send(b'V', self.next * TICKS, &encoded.data);
+                }
             }
         }
         self.next += 1;
-        self.sound_until(self.next - DELAY)
+        Stage::Audio.measure(|| self.sound_until(self.next - DELAY))
     }
 
-    fn hold_until(&mut self, buffer: &CVPixelBuffer, end: i64) -> Result<()> {
+    fn hold_until(&mut self, buffer: &CVPixelBuffer, end: i64, delay: i64) -> Result<()> {
         let gap = end - self.next;
         if gap > i64::from(FPS) * 2 {
             eprintln!("Video clock gap: {gap} frames at {}", self.next);
@@ -451,8 +475,20 @@ impl Output {
                 return Err("Video clock discontinuity".into());
             }
         }
+        // A fresh frame is already waiting. Let its PTS extend the prior image
+        // instead of spending scarce encoder time duplicating stale surfaces.
+        let opening_file = self
+            .file
+            .as_ref()
+            .is_some_and(|file| file.start == self.next);
+        if !opening_file && self.stream.is_none() && !self.sync_test && should_hold(gap, delay) {
+            self.held_slots += gap;
+            self.next = end;
+            return Stage::Audio.measure(|| self.sound_until(end - DELAY));
+        }
         while self.next < end {
             self.emit(buffer)?;
+            Stage::Repeat.count();
             self.repeated += 1;
         }
         Ok(())
@@ -482,6 +518,10 @@ impl Output {
         self.flashed = white;
         Ok(())
     }
+}
+
+fn should_hold(gap: i64, delay: i64) -> bool {
+    gap > 0 && delay > 3 * TICKS
 }
 
 // Prefer the next vacant slot when a capture arrives slightly late.
@@ -618,6 +658,7 @@ impl Recorder {
             next: 0,
             sound_blocks: 0,
             repeated: 0,
+            held_slots: 0,
             flashed: false,
             sync_test: self.inputs.sync_test,
         };
@@ -628,16 +669,22 @@ impl Recorder {
         let mut received = 0u64;
         let mut max_delay = 0;
         let mut report = Instant::now();
+        let mut timing = Instant::now();
         let mut scratch = Vec::with_capacity(4096);
         let result = (|| -> Result<()> {
             loop {
+                if timing.elapsed() >= Duration::from_secs(1) {
+                    crate::timings::report(out.next);
+                    timing = Instant::now();
+                }
                 for request in self.requests.try_iter() {
                     out.change(request);
                 }
                 let stopping = self.stop.load(Ordering::Acquire);
                 let sample = self.frames.recv_timeout(Duration::from_millis(18));
                 let idle = sample.is_err();
-                if let Ok((buffer, pts)) = sample {
+                if let Ok((buffer, pts, queued)) = sample {
+                    Stage::Queue.from(queued);
                     let time = ticks(pts)?;
                     if time >= self.cutoff.load(Ordering::Acquire) {
                         continue;
@@ -653,9 +700,10 @@ impl Recorder {
                     }
                     if report.elapsed() >= Duration::from_secs(60) {
                         eprintln!(
-                            "Output frames={} repeats={} video_drops={} audio_drops={} preview_skips={} network={} network_skips={}",
+                            "Output frames={} repeats={} held_slots={} video_drops={} audio_drops={} preview_skips={} network={} network_skips={}",
                             out.next,
                             out.repeated,
+                            out.held_slots,
                             self.drops.load(Ordering::Relaxed),
                             self.audio_drops.load(Ordering::Relaxed),
                             self.budget.skipped.load(Ordering::Relaxed),
@@ -682,7 +730,7 @@ impl Recorder {
                             previous = Some(candidate);
                         }
                         if let Some(ref last) = previous {
-                            out.hold_until(last, index)?;
+                            out.hold_until(last, index, delay)?;
                         }
                         out.test_pulse(&buffer, delta)?;
                         out.emit(&buffer)?;
@@ -698,7 +746,7 @@ impl Recorder {
                     if idle && let Some(ref last) = previous {
                         let wall =
                             ticks(clock.time())?.min(self.cutoff.load(Ordering::Acquire)) - epoch;
-                        out.hold_until(last, wall.div_euclid(TICKS) - 6)?;
+                        out.hold_until(last, wall.div_euclid(TICKS) - 6, 0)?;
                     }
                 }
             }
@@ -711,6 +759,7 @@ impl Recorder {
                     last,
                     (ticks(clock.time())?.min(self.cutoff.load(Ordering::Acquire)) - epoch)
                         .div_euclid(TICKS),
+                    0,
                 )?;
             }
             out.sound_until(out.next)?;
@@ -726,15 +775,17 @@ impl Recorder {
             }
             return Err(error);
         }
+        crate::timings::report(out.next);
         let path = out.finish_file()?;
         println!(
             "Preview pressure skips={}",
             self.budget.skipped.load(Ordering::Relaxed)
         );
         println!(
-            "Recorder: max_latency_ticks={max_delay} samples={received} output={} repeats={} video_drops={} audio_drops={} audio_blocks={} late={} early={} peak={:.3}",
+            "Recorder: max_latency_ticks={max_delay} samples={received} output={} repeats={} held_slots={} video_drops={} audio_drops={} audio_blocks={} late={} early={} peak={:.3}",
             out.next,
             out.repeated,
+            out.held_slots,
             self.drops.load(Ordering::Relaxed),
             self.audio_drops.load(Ordering::Relaxed),
             out.sound_blocks,
@@ -872,6 +923,14 @@ mod tests {
         assert_eq!(c.read(), [0., 0.]);
         assert_eq!(c.read(), [-100.; 2]);
     }
+    #[test]
+    fn only_coalesce_missing_slots_under_pressure() {
+        assert!(!should_hold(0, 7 * TICKS));
+        assert!(!should_hold(1, 3 * TICKS));
+        assert!(!should_hold(60, 0));
+        assert!(should_hold(1, 3 * TICKS + 1));
+    }
+
     #[test]
     fn corrects_small_jitter_without_skipping_real_gaps() {
         assert_eq!(frame_index(0, 0), 0);
