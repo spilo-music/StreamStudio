@@ -2,7 +2,7 @@
 
 [Migration checklist and status](RustRewriteTODO.md) · [Windows baseline](https://github.com/spilo-music/StreamStudio/tree/main)
 
-This branch is a Rust and Tauri 2 prototype. The original Vue StudioView from main loads at startup, including the scene and source panels, mixer, preview, settings and dialogs. NativeStudio connects the Pinia stores to Tauri. Scene changes last for this session. Each scene supports one visible display source. Streaming, accounts, updates, global hotkeys, audio monitoring, filters and custom encoder profiles still need native services. The legacy sources remain available for migration tests.
+This branch is a Rust and Tauri 2 prototype. The original Vue StudioView from main loads at startup, including the scene and source panels, mixer, preview, settings and dialogs. NativeStudio connects the Pinia stores to Tauri. Scene edits persist in the local WebView profile. Each scene supports one visible video input and a lower third. Streaming, accounts, updates, global hotkeys, audio monitoring, filters and custom encoder profiles still need native services. The legacy sources remain available for migration tests.
 
 ## Local development
 
@@ -17,11 +17,25 @@ Choose **Create test clip** to check the hardware H.264 encoder without granting
 
 Run `cargo test -p studio-engine` for the portable clock, signal and preview buffer tests. After building the renderer, run `cargo test -p streamstudio encode_calibration_clip -- --ignored --nocapture` on a Mac to write a temporary clip and verify that a second write cannot overwrite it. The test prints the file path for playback checks.
 
-Choose **Find displays** to request screen access. Select a display and start a silent preview or a recording. Enter an optional lower third before starting. The Metal compositor uploads the 384 × 48 title once per output and draws it over the display in both the native preview and MP4. Canvas fallback shows the source alone.
+## Scenes and sources
 
-Unmute Desktop Audio or Microphone in the original mixer before pressing **Record**. Both default to muted. During recording, adjust gain (0–200%), mute or set the channel delay (0–2000 ms) in audio settings. An input left off at startup requires a new recording. The peak and RMS meters report the loudest packet in each 50 ms interval. Each input clock adjusts the resampled packet length by up to one sample to compensate for slow drift. The Rust mixer places mono or stereo Float32 packets on the video timeline, resamples to 48 kHz, sums the two inputs and clamps the result before AAC encoding. It buffers 100 ms of sound to accommodate late packets. The recording contains a single stereo mix. Starting a recording automatically stops silent preview. Stop recording before opening the MP4 in Movies/StreamStudio. Record only content you have permission to capture.
+Use the original Scenes and Sources panels to add, rename, reorder and remove items while stopped. StreamStudio saves the active scene, source settings, visibility, lock state, list order and selected display in `streamstudio.scenes.v1` in local storage. Invalid documents are copied to a timestamped recovery key before defaults are restored. Clearing the app's WebView data removes the scenes.
+
+- **Display Capture** uses the display selected under **Find displays**.
+- **Window Capture** uses **Find windows** and an explicit choice in Stream Preview. The app checks the owner process and window ID before capture. Select the window again after switching scenes or restarting. Window titles and process IDs are excluded from the saved scene.
+- **Text**, **Color Source** and **Image** control the caption, background and logo in one fixed 384 × 48 lower third. Choose a PNG, JPEG or WebP up to 8 MB. Only the resized 40 × 40 bitmap is stored. The Metal preview and MP4 include the result. Canvas fallback shows the source alone.
+
+A scene accepts one source of each supported type. Enabling one video input hides the other. The panel order is saved independently of the fixed layout.
+
+## Audio and recording
+
+Unmute Desktop Audio or Microphone in the original mixer before pressing **Record**. Both default to muted. During recording, adjust gain (0–200%), mute or set the channel delay (0–2000 ms) in audio settings. An input left off at startup requires a new recording. The peak and RMS meters report the loudest packet in each 50 ms interval. Each input clock adjusts the resampled packet length by up to one sample to compensate for slow drift. The Rust mixer places mono or stereo PCM16, packed PCM24 or Float32 packets on the video timeline, resamples to 48 kHz, sums the two inputs and clamps the result before AAC encoding. It buffers 250 ms of sound to accommodate late packets. The recording contains a single stereo mix. Starting a recording automatically stops silent preview. Stop recording before opening the MP4 in Movies/StreamStudio. Record only content you have permission to capture.
 
 Run `bun run test` for the Rust and frontend suites. Run `bun run lint` after building the UI. The Windows PowerShell updater tests run only on Windows. The old Electron main and preload sources are outside the Tauri build and type checks.
+
+### Optional acoustic test
+
+Place a headphone cup near the default microphone and allow microphone and screen capture access. Run `STREAMSTUDIO_REQUIRE_LOOPBACK=1 cargo test -p streamstudio live_audio_inputs -- --ignored --nocapture`. The test plays three quiet 100 ms tones, compares their midpoints in the incoming system and microphone streams, and requires all three offsets to stay below 20 ms in magnitude. Analysis uses approximately 5 ms windows. Only the generated reference WAV is temporarily written to disk. The test does not change the default output or volume. Without the environment flag, missing acoustic coupling is reported separately from input delivery.
 
 ## Native preview and live recording checks
 

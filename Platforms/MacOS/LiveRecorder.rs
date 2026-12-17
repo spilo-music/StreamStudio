@@ -20,7 +20,8 @@ use videotoolbox::prelude::{Codec, CompressionSession, FrameProperties, Hardware
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const FPS: i32 = 60;
-const DELAY: i64 = 6;
+// Wait 250 ms for late system packets without shifting their presentation times.
+const DELAY: i64 = 15;
 const TICKS: i64 = BLOCK as i64;
 
 #[derive(Clone, Default)]
@@ -513,11 +514,20 @@ fn mix_packet(
     if !(1..=2).contains(&channels)
         || !(8000..=192000).contains(&rate)
         || !desc.is_pcm()
-        || !desc.audio_is_float()
-        || desc.audio_bits_per_channel() != Some(32)
         || desc.audio_is_big_endian()
     {
-        return Err("Expected mono or stereo little-endian float32 PCM".into());
+        return Err("Expected mono or stereo little-endian PCM".into());
+    }
+    let flags = desc.audio_format_flags().ok_or("Missing format flags")?;
+    let format = match (flags & 5, desc.audio_bits_per_channel()) {
+        (1, Some(32)) => Pcm::Float32,
+        (4, Some(16)) => Pcm::Signed16,
+        (4, Some(24)) => Pcm::Signed24,
+        _ => return Err("Unsupported PCM format".into()),
+    };
+    let stride = format as u32 * if flags & 32 != 0 { 1 } else { channels as u32 };
+    if desc.audio_bytes_per_frame() != Some(stride) {
+        return Err("Unsupported padded PCM".into());
     }
     let list = sample
         .audio_buffer_list()
@@ -525,7 +535,7 @@ fn mix_packet(
     let first = list.get(0).ok_or("Missing PCM channel")?.data();
     let second = list.get(1).map(|p| p.data());
     let frames = usize::try_from(sample.num_samples())?;
-    decode_float_pcm(channels, frames, first, second, scratch)?;
+    decode_pcm(format, channels, frames, first, second, scratch)?;
     let channel = &bus.channels[index];
     let gain = f32::from_bits(channel.gain.load(Ordering::Relaxed));
     let offset = i64::from(channel.delay.load(Ordering::Relaxed)) * 48;
@@ -540,21 +550,37 @@ fn mix_packet(
     Ok(())
 }
 
-fn decode_float_pcm(
+#[derive(Clone, Copy)]
+enum Pcm {
+    Signed16 = 2,
+    Signed24 = 3,
+    Float32 = 4,
+}
+fn decode_pcm(
+    format: Pcm,
     channels: usize,
     frames: usize,
     first: &[u8],
     second: Option<&[u8]>,
     scratch: &mut Vec<[f32; 2]>,
 ) -> Result<()> {
+    let size = format as usize;
     if !(1..=2).contains(&channels)
         || frames > RATE
-        || frames * 4 > first.len()
-        || (channels == 2 && second.map_or(first.len() < frames * 8, |p| p.len() < frames * 4))
+        || frames * size > first.len()
+        || (channels == 2
+            && second.map_or(first.len() < frames * size * 2, |p| p.len() < frames * size))
     {
         return Err("Malformed PCM packet".into());
     }
-    let read = |bytes: &[u8], i: usize| f32::from_le_bytes(bytes.as_chunks::<4>().0[i]);
+    let read = |bytes: &[u8], i: usize| match format {
+        Pcm::Signed16 => f32::from(i16::from_le_bytes(bytes.as_chunks::<2>().0[i])) / 32768.,
+        Pcm::Signed24 => {
+            let [a, b, c] = bytes.as_chunks::<3>().0[i];
+            i32::from_le_bytes([0, a, b, c]) as f32 / 2147483648.
+        }
+        Pcm::Float32 => f32::from_le_bytes(bytes.as_chunks::<4>().0[i]),
+    };
     scratch.clear();
     for i in 0..frames {
         scratch.push(match (channels, second) {
@@ -569,6 +595,19 @@ fn decode_float_pcm(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn decodes_packed_stereo_pcm24() {
+        let mut data = Vec::new();
+        decode_pcm(Pcm::Signed24, 2, 1, &[0, 0, 128, 0, 0, 64], None, &mut data).unwrap();
+        assert_eq!(data, [[-1., 0.5]]);
+    }
+    #[test]
+    fn decodes_usb_mic_signed_pcm16() {
+        let mut data = Vec::new();
+        decode_pcm(Pcm::Signed16, 1, 3, &[0, 128, 0, 0, 0, 64], None, &mut data).unwrap();
+        assert_eq!(data, [[-1.; 2], [0.; 2], [0.5; 2]]);
+        assert!(decode_pcm(Pcm::Signed16, 2, 2, &[0; 7], None, &mut data).is_err());
+    }
     #[test]
     fn holds_the_loudest_packet_until_polled_and_bounds_controls() {
         let c = Channel::default();
@@ -594,13 +633,25 @@ mod tests {
         let mut scratch = Vec::new();
         let data = [0.25f32, -0.5, 0.75, -1.].map(f32::to_le_bytes);
         let bytes = data.as_flattened();
-        decode_float_pcm(1, 2, &bytes[..8], None, &mut scratch).unwrap();
+        decode_pcm(Pcm::Float32, 1, 2, &bytes[..8], None, &mut scratch).unwrap();
         assert_eq!(scratch, [[0.25; 2], [-0.5; 2]]);
-        decode_float_pcm(2, 2, &bytes[..8], Some(&bytes[8..]), &mut scratch).unwrap();
+        decode_pcm(
+            Pcm::Float32,
+            2,
+            2,
+            &bytes[..8],
+            Some(&bytes[8..]),
+            &mut scratch,
+        )
+        .unwrap();
         assert_eq!(scratch, [[0.25, 0.75], [-0.5, -1.]]);
-        decode_float_pcm(2, 2, bytes, None, &mut scratch).unwrap();
+        decode_pcm(Pcm::Float32, 2, 2, bytes, None, &mut scratch).unwrap();
         assert_eq!(scratch, [[0.25, -0.5], [0.75, -1.]]);
-        assert!(decode_float_pcm(2, 2, &bytes[..8], None, &mut scratch).is_err());
-        assert!(decode_float_pcm(2, 2, bytes, Some(&bytes[..4]), &mut scratch).is_err());
+        assert!(decode_pcm(Pcm::Float32, 2, 2, &bytes[..8], None, &mut scratch).is_err());
+        assert!(decode_pcm(Pcm::Float32, 2, 2, bytes, Some(&bytes[..4]), &mut scratch).is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "AudioProbe.rs"]
+mod audio_probe;

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ImageKind } from '../../Services/SceneCollection'
 import { Crop, Layers2, Move3d, SlidersHorizontal } from 'lucide-vue-next'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
@@ -63,6 +64,40 @@ function asRecord(values: JsonValue): Record<string, JsonValue> {
     : {}
 }
 
+const loadingLogo = ref(false)
+async function selectLogo(event: Event) {
+  const element = event.target as HTMLInputElement
+  const file = element.files?.[0]
+  if (!file || loadingLogo.value) return
+  loadingLogo.value = true
+  try {
+    if (
+      !['image/png', 'image/jpeg', 'image/webp'].includes(file.type) ||
+      file.size > 8 * 1024 * 1024
+    )
+      throw new Error('Choose a PNG, JPEG or WebP up to 8 MB.')
+    const bitmap = await createImageBitmap(file)
+    try {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 40
+      const ctx = canvas.getContext('2d')
+      if (!ctx) throw new Error('Image decoder unavailable')
+      const scale = 40 / Math.max(bitmap.width, bitmap.height)
+      const w = bitmap.width * scale,
+        h = bitmap.height * scale
+      ctx.drawImage(bitmap, (40 - w) / 2, (40 - h) / 2, w, h)
+      await setValue('value', canvas.toDataURL('image/png'))
+    } finally {
+      bitmap.close()
+    }
+  } catch (e) {
+    ui.reportError(e)
+  } finally {
+    loadingLogo.value = false
+    element.value = ''
+  }
+}
+
 function pickFile(): Promise<string | null> {
   return connection.services.desktop.pickFile()
 }
@@ -107,6 +142,7 @@ function resetToDefaults(): void {
 }
 
 async function apply(): Promise<boolean> {
+  if (loadingLogo.value) return false
   const changed: Record<string, JsonValue> = {}
   for (const [key, value] of Object.entries(draft.value)) {
     if (!sameValue(value, saved.value[key])) {
@@ -209,6 +245,13 @@ onMounted(() => {
         </button>
       </nav>
       <div class="min-w-0 flex-1 overflow-y-auto px-4 py-2">
+        <p
+          v-if="!loading && (kind === 'window_capture' || kind === 'monitor_capture')"
+          class="p-6 text-center text-content-muted"
+        >
+          Choose the capture target in Stream Preview. Window selections expire when you leave the
+          scene.
+        </p>
         <p v-if="loading" class="p-6 text-center text-content-muted">
           {{ t('Loading properties...') }}
         </p>
@@ -228,7 +271,24 @@ onMounted(() => {
                 :hint="definition.description === '' ? undefined : definition.description"
               >
                 <fieldset class="contents" :disabled="definition.disabled">
+                  <div v-if="kind === ImageKind" class="flex items-center gap-2">
+                    <img
+                      v-if="typeof draft.value === 'string' && draft.value"
+                      :src="draft.value"
+                      width="40"
+                      height="40"
+                      alt="Logo"
+                    />
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      :disabled="loadingLogo"
+                      aria-label="Logo"
+                      @change="selectLogo"
+                    />
+                  </div>
                   <PropertyField
+                    v-else
                     :model-value="draft[definition.key] ?? null"
                     :definition="definition"
                     :pick-file="pickFile"

@@ -255,6 +255,7 @@ export const useSourceStore = defineStore('sources', {
           sourceName: name,
           ...flags
         })
+        await this.refresh()
       } catch (error) {
         entry.visible = previous.visible
         entry.locked = previous.locked

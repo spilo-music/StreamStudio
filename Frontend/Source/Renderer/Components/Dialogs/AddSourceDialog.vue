@@ -136,7 +136,10 @@ async function submit(): Promise<void> {
   const added = await sourceStore.add(kind.value, trimmed)
   submitting.value = false
   if (added) {
-    ui.openSourceProperties(trimmed)
+    if (kind.value === 'monitor_capture' || kind.value === 'window_capture') {
+      ui.closeDialog()
+      ui.notify('Choose the capture target in Stream Preview.')
+    } else ui.openSourceProperties(trimmed)
   }
 }
 </script>

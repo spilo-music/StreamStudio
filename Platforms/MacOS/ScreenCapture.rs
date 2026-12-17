@@ -9,7 +9,7 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 enum Source {
     Display,
-    TestWindow,
+    Window,
     TestDisplay(CGRect),
 }
 
@@ -32,6 +32,44 @@ pub fn displays() -> Result<Vec<Display>> {
             height: d.height(),
         })
         .collect())
+}
+
+#[derive(serde::Serialize)]
+pub struct WindowChoice {
+    id: u32,
+    pid: i32,
+    label: String,
+}
+
+pub fn windows() -> Result<Vec<WindowChoice>> {
+    Ok(SCShareableContent::get()?
+        .windows()
+        .iter()
+        .filter_map(|w| {
+            let owner = w.owning_application()?;
+            let pid = owner.process_id();
+            let name = w.title()?;
+            if !w.is_on_screen()
+                || w.window_layer() != 0
+                || pid as u32 == std::process::id()
+                || name.trim().is_empty()
+            {
+                return None;
+            }
+            Some(WindowChoice {
+                id: w.window_id(),
+                pid,
+                label: format!("{} · {}", owner.application_name(), name),
+            })
+        })
+        .collect())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "kind")]
+pub enum Target {
+    Display { id: u32 },
+    Window { id: u32, pid: i32 },
 }
 
 fn display_crop(display: CGRect, window: CGRect) -> Option<CGRect> {
@@ -106,7 +144,7 @@ impl SCStreamDelegateTrait for Delegate {
 
 impl Session {
     pub fn start(
-        id: u32,
+        target: Target,
         path: Option<PathBuf>,
         audio: Option<f32>,
         microphone: Option<f32>,
@@ -114,6 +152,34 @@ impl Session {
         title: Option<Vec<u8>>,
     ) -> Result<Self> {
         let content = SCShareableContent::get()?;
+        let inputs = Inputs {
+            title: title.map(Arc::from),
+            system: audio,
+            mic: microphone,
+            delays,
+            sync_test: false,
+        };
+        let id = match target {
+            Target::Display { id } => id,
+            Target::Window { id, pid } => {
+                let window = content
+                    .windows()
+                    .into_iter()
+                    .find(|win| {
+                        win.window_id() == id
+                            && win.is_on_screen()
+                            && win.window_layer() == 0
+                            && win.owning_application().is_some_and(|app| {
+                                app.process_id() == pid && pid as u32 != std::process::id()
+                            })
+                    })
+                    .ok_or("Window unavailable. Select it again.")?;
+                let size = window.frame().size;
+                let (w, h) = dimensions(size.width as u32, size.height as u32, 1920);
+                let filter = SCContentFilter::create().with_window(&window).build()?;
+                return Self::open(filter, w, h, path, inputs, Source::Window);
+            }
+        };
         let display = content
             .displays()
             .into_iter()
@@ -129,20 +195,7 @@ impl Session {
             .with_excluding_applications(&excluded, &[])
             .build()?;
         let (w, h) = dimensions(display.width(), display.height(), 1920);
-        Self::open(
-            filter,
-            w,
-            h,
-            path,
-            Inputs {
-                title: title.map(Arc::from),
-                system: audio,
-                mic: microphone,
-                delays,
-                sync_test: false,
-            },
-            Source::Display,
-        )
+        Self::open(filter, w, h, path, inputs, Source::Display)
     }
 
     pub fn test_window(
@@ -196,7 +249,7 @@ impl Session {
             540,
             Some(path),
             Inputs::default(),
-            Source::TestWindow,
+            Source::Window,
         )
     }
 
@@ -233,7 +286,7 @@ impl Session {
             .with_captures_microphone(inputs.mic.is_some())?;
         let config = match source {
             Source::Display => config,
-            Source::TestWindow => config.with_ignores_shadows_single_window(true)?,
+            Source::Window => config.with_ignores_shadows_single_window(true)?,
             Source::TestDisplay(crop) => config
                 .with_ignores_shadows_display(true)?
                 .with_source_rect(crop),

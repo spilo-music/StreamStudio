@@ -37,11 +37,11 @@ export const SourceCatalog: readonly SourceKindDefinition[] = [
   { kind: XboxSourceKind, label: 'Xbox Console', icon: Tv },
   { kind: 'dshow_input', label: 'Video Capture Device', icon: Camera },
   { kind: 'ffmpeg_source', label: 'Media Source', icon: Film },
-  { kind: 'image_source', label: 'Image', icon: Image },
-  { kind: 'text_gdiplus', label: 'Text (GDI+)', icon: Type },
+  { kind: 'image_source', label: 'Image (logo)', icon: Image },
+  { kind: 'text_gdiplus', label: 'Text', icon: Type },
   { kind: 'browser_source', label: 'Browser', icon: Globe },
   { kind: SceneSourceKind, label: 'Scene', icon: Layers },
-  { kind: 'color_source_v3', label: 'Color Source', icon: Square },
+  { kind: 'color_source_v3', label: 'Color Source (lower third)', icon: Square },
   { kind: 'wasapi_input_capture', label: 'Audio Input Capture', icon: Mic },
   { kind: 'wasapi_output_capture', label: 'Audio Output Capture', icon: Volume2 }
 ]

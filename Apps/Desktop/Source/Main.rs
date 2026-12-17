@@ -189,6 +189,11 @@ async fn calibration_clip(app: tauri::AppHandle) -> Result<std::path::PathBuf> {
 }
 
 #[tauri::command]
+async fn capture_windows() -> Result<Vec<capture::WindowChoice>> {
+    capture::windows().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn displays() -> Result<Vec<capture::Display>> {
     capture::displays().map_err(|e| e.to_string())
 }
@@ -197,7 +202,7 @@ async fn displays() -> Result<Vec<capture::Display>> {
 async fn start(
     app: tauri::AppHandle,
     state: State<'_, Active>,
-    id: u32,
+    target: capture::Target,
     record: bool,
     gains: [Option<f32>; 2],
     delays: [u32; 2],
@@ -213,7 +218,7 @@ async fn start(
         None
     };
     *slot = Some(
-        capture::Session::start(id, path, gains[0], gains[1], delays, title)
+        capture::Session::start(target, path, gains[0], gains[1], delays, title)
             .map_err(|e| e.to_string())?,
     );
     Ok(())
@@ -284,6 +289,7 @@ fn main() -> tauri::Result<()> {
             probe_done,
             start_probe,
             calibration_clip,
+            capture_windows,
             displays,
             start,
             frame,

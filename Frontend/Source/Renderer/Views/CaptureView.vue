@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { invoke } from '@tauri-apps/api/core'
-import { capture, channels, hasDisplay, publish } from '../Services/NativeStudio'
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { capture, channels, collection, publish } from '../Services/NativeStudio'
+import {
+  WindowKind,
+  TextKind,
+  ColorKind,
+  ImageKind,
+  SceneCollection,
+  sceneKey
+} from '../Services/SceneCollection'
+import { computed, watch, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useUiStore } from '../Stores/UiStore'
 import { useAudioStore } from '../Stores/AudioStore'
 import { drawFrame, formatElapsed } from '../Services/CapturePreview'
@@ -12,23 +20,57 @@ interface Display {
   height: number
 }
 const displays = ref<Display[]>([])
+interface Choice {
+  id: number
+  pid: number
+  label: string
+}
+const choices = ref<Choice[]>([])
+const picked = ref<Choice>()
+const isWindow = computed(() => collection.video.value === WindowKind)
+const hasVideo = computed(() => collection.video.value !== undefined)
 const selected = capture.display
-const title = ref('')
-function titleBitmap(text: string) {
-  if (!text.trim()) return null
+const ready = computed(() => hasVideo.value && (isWindow.value ? !!picked.value : !!selected.value))
+const title = collection.title
+const textLayer = computed(() => collection.current.value.layers.find((l) => l.kind === TextKind))
+watch(
+  () => [collection.current.value.name, collection.video.value] as const,
+  ([name, kind], [old, prev]) => {
+    if (name !== old || kind !== prev) {
+      choices.value = []
+      picked.value = undefined
+    }
+  }
+)
+async function titleBitmap({
+  text,
+  color,
+  image
+}: {
+  text: string
+  color: string | undefined
+  image?: string
+}) {
+  if (!text.trim() && !color && !image) return null
   const bitmap = document.createElement('canvas')
   bitmap.width = 384
   bitmap.height = 48
   const ctx = bitmap.getContext('2d')
   if (!ctx) throw new Error('Title renderer unavailable')
-  ctx.fillStyle = '#111827'
+  ctx.fillStyle = color ?? '#111827'
   ctx.fillRect(0, 0, 384, 48)
   ctx.fillStyle = '#34d399'
   ctx.fillRect(0, 0, 8, 48)
   ctx.font = '600 22px system-ui'
   ctx.fillStyle = 'white'
   ctx.textBaseline = 'middle'
-  ctx.fillText(text.trim(), 20, 24, 352)
+  if (image) {
+    const img = new Image()
+    img.src = image
+    await img.decode()
+    ctx.drawImage(img, 16, 4, 40, 40)
+  }
+  ctx.fillText(text.trim(), image ? 66 : 20, 24, image ? 306 : 352)
   const bytes = ctx.getImageData(0, 0, 384, 48).data
   for (let i = 0; i < bytes.length; i += 4) {
     const red = bytes[i] ?? 0
@@ -36,6 +78,34 @@ function titleBitmap(text: string) {
     bytes[i + 2] = red
   }
   return Array.from(bytes)
+}
+// Exercise persistence using a separate test key. Never edit the user's collection.
+function probeOverlay() {
+  const key = sceneKey + '.probe'
+  const storage = {
+    getItem: () => localStorage.getItem(key),
+    setItem: (_: string, value: string) => {
+      localStorage.setItem(key, value)
+    }
+  }
+  localStorage.removeItem(key)
+  try {
+    const scene = new SceneCollection(storage)
+    scene.add(TextKind, 'StreamStudio · Metal')
+    scene.add(ColorKind, 'Color')
+    scene.setProperties('Color', { value: '#111827' })
+    const logo = document.createElement('canvas')
+    logo.width = logo.height = 40
+    const ctx = logo.getContext('2d')
+    if (!ctx) throw new Error('Missing canvas')
+    ctx.fillStyle = '#34d399'
+    ctx.fillRect(6, 6, 28, 28)
+    scene.add(ImageKind, 'Logo')
+    scene.setProperties('Logo', { value: logo.toDataURL() })
+    return new SceneCollection(storage).overlay.value
+  } finally {
+    localStorage.removeItem(key)
+  }
 }
 const busy = capture.busy
 const ui = useUiStore()
@@ -78,8 +148,14 @@ async function refresh() {
   busy.value = true
   error.value = ''
   try {
+    if (isWindow.value) {
+      picked.value = undefined
+      choices.value = await invoke<Choice[]>('capture_windows')
+      if (!choices.value.length) error.value = 'No eligible window available.'
+      return
+    }
     displays.value = await invoke<Display[]>('displays')
-    selected.value = displays.value[0]?.id
+    if (!displays.value.some((d) => d.id === selected.value)) selected.value = displays.value[0]?.id
     if (!selected.value) error.value = 'No display available.'
   } catch (e) {
     error.value = String(e)
@@ -158,14 +234,14 @@ async function start(record: boolean, probe = false) {
     metal.value = true
     submitted = 0
     fallbackReason = ''
-    if (!probe && !hasDisplay())
-      throw new Error('Add a visible Display Capture to the active scene.')
-    if (!probe && !selected.value) throw new Error('Choose a display first.')
-    if (probe) await invoke('start_probe', { title: titleBitmap('StreamStudio · Metal') })
+    if (!probe && !ready.value) throw new Error('Choose a visible display or window first.')
+    if (probe) await invoke('start_probe', { title: await titleBitmap(probeOverlay()) })
     else
       await invoke('start', {
-        id: selected.value,
-        title: titleBitmap(title.value),
+        target: isWindow.value
+          ? { kind: 'Window', id: picked.value?.id, pid: picked.value?.pid }
+          : { kind: 'Display', id: selected.value },
+        title: await titleBitmap(collection.overlay.value),
         record,
         gains: channels.map((c) => (c.muted ? null : c.volume)),
         delays: channels.map((c) => c.syncOffsetMs)
@@ -209,8 +285,14 @@ onMounted(async () => {
   capture.start = async () => {
     if (busy.value || capture.recording.value) return
     if (active.value) await stop()
-    if (!selected.value) await refresh()
-    if (!selected.value) return
+    if (!hasVideo.value) {
+      error.value = 'Add a Display Capture or Window Capture source.'
+      return
+    }
+    if (!ready.value) {
+      await refresh()
+      if (isWindow.value || !selected.value) return
+    }
     await start(true)
   }
   capture.stop = stop
@@ -256,11 +338,30 @@ onBeforeUnmount(() => {
       <canvas v-if="active" ref="canvas" class="h-full w-full object-contain" />
       <div v-else class="flex flex-col items-center gap-2 text-xs text-content-secondary">
         <div class="flex items-center gap-2">
-          <button :disabled="busy" class="rounded bg-surface-hover px-3 py-2" @click="refresh">
-            {{ displays.length ? 'Refresh displays' : 'Find displays' }}
+          <span v-if="!hasVideo">Add a Display Capture or Window Capture source</span>
+          <button
+            v-else
+            :disabled="busy"
+            class="rounded bg-surface-hover px-3 py-2"
+            @click="refresh"
+          >
+            <template v-if="isWindow">Find windows</template>
+            <template v-else>
+              {{ displays.length ? 'Refresh displays' : 'Find displays' }}</template
+            >
           </button>
           <select
-            v-if="displays.length"
+            v-if="isWindow && choices.length"
+            v-model="picked"
+            aria-label="Window"
+            :disabled="busy"
+            class="max-w-72 rounded bg-surface-field p-2"
+          >
+            <option :value="undefined" disabled>Select window</option>
+            <option v-for="item in choices" :key="item.id" :value="item">{{ item.label }}</option>
+          </select>
+          <select
+            v-if="!isWindow && hasVideo && displays.length"
             v-model="selected"
             :disabled="busy"
             class="rounded bg-surface-field p-2"
@@ -271,7 +372,7 @@ onBeforeUnmount(() => {
             </option>
           </select>
           <button
-            v-if="selected"
+            v-if="ready"
             :disabled="busy"
             class="rounded bg-surface-hover px-3 py-2"
             @click="start(false)"
@@ -282,7 +383,11 @@ onBeforeUnmount(() => {
             {{ calibrating ? 'Encoding…' : 'Create test clip' }}
           </button>
         </div>
+        <button v-if="textLayer" :disabled="busy" @click="ui.openSourceProperties(textLayer.name)">
+          Edit text · {{ textLayer.name }}
+        </button>
         <input
+          v-else
           v-model="title"
           type="text"
           maxlength="48"

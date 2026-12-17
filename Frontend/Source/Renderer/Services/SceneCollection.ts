@@ -1,0 +1,282 @@
+import { computed, shallowRef } from 'vue'
+import type { SourceInfo, SceneInfo, PropertyDefinition, JsonValue } from '@Protocol/ProtocolTypes'
+
+export const sceneKey = 'streamstudio.scenes.v1'
+export const DisplayKind = 'monitor_capture'
+export const WindowKind = 'window_capture'
+export const TextKind = 'text_gdiplus'
+export const ColorKind = 'color_source_v3'
+export const ImageKind = 'image_source'
+const kinds = [DisplayKind, WindowKind, TextKind, ColorKind, ImageKind]
+interface Layer extends SourceInfo {
+  value: string
+}
+interface Scene extends SceneInfo {
+  layers: Layer[]
+  display: number | null
+  title: string
+}
+type Collection = { version: number; scenes: Scene[] }
+export type StoragePort = Pick<Storage, 'getItem' | 'setItem'>
+function check(condition: unknown, message = 'Invalid scene collection'): asserts condition {
+  if (!condition) throw new Error(message)
+}
+function unique(items: { name: string }[]) {
+  check(
+    items.every((s) => typeof s.name === 'string' && s.name.trim()) &&
+      new Set(items.map((s) => s.name)).size === items.length,
+    'Names must be nonempty and unique'
+  )
+}
+function validate(data: Collection) {
+  check(
+    data.version === 1 &&
+      Array.isArray(data.scenes) &&
+      data.scenes.filter((s) => s.isActive).length === 1,
+    'Keep exactly one active scene'
+  )
+  unique(data.scenes)
+  for (const s of data.scenes) {
+    check(
+      typeof s.isActive === 'boolean' &&
+        Array.isArray(s.layers) &&
+        typeof s.title === 'string' &&
+        s.title.length <= 48
+    )
+    check(s.display === null || (Number.isSafeInteger(s.display) && s.display > 0))
+    unique(s.layers)
+    const used = new Set<string>()
+    for (const l of s.layers) {
+      check(
+        kinds.includes(l.kind),
+        'Supported sources: Display Capture, Window Capture, Text, Image and Color Source.'
+      )
+      check(!used.has(l.kind), 'One source of each type per scene is supported.')
+      used.add(l.kind)
+      check(
+        typeof l.visible === 'boolean' &&
+          typeof l.locked === 'boolean' &&
+          typeof l.value === 'string'
+      )
+      if (l.kind === ColorKind)
+        check(/^#[0-9a-f]{6}$/i.test(l.value), 'Enter a six-digit hex color.')
+      if (l.kind === ImageKind)
+        check(
+          !l.value ||
+            (l.value.length <= 20000 && /^data:image\/png;base64,[a-zA-Z0-9+/]+=*$/.test(l.value)),
+          'Choose a valid logo.'
+        )
+      if (l.kind === TextKind) check(l.value.length <= 48, 'Use up to 48 characters.')
+    }
+    check(
+      s.layers.filter((l) => l.visible && isVideo(l)).length <= 1,
+      'Hide the current video source before enabling another.'
+    )
+  }
+  return data
+}
+function isVideo(l: Layer) {
+  return l.kind === DisplayKind || l.kind === WindowKind
+}
+function active(data: Collection) {
+  const scene = data.scenes.find((s) => s.isActive)
+  check(scene)
+  return scene
+}
+function ordered<T extends { name: string }>(items: T[], names: string[]) {
+  check(items.length === names.length)
+  return names.map((name) => {
+    const item = items.find((i) => i.name === name)
+    check(item)
+    return item
+  })
+}
+function makeLayer(kind: string, name: string): Layer {
+  return {
+    name,
+    kind,
+    locked: false,
+    visible: true,
+    value: kind === TextKind ? name.slice(0, 48) : kind === ColorKind ? '#2563EB' : ''
+  }
+}
+function defaults(): Collection {
+  return {
+    version: 1,
+    scenes: [
+      {
+        name: 'Scene',
+        isActive: true,
+        layers: [makeLayer(DisplayKind, 'Display Capture')],
+        display: null,
+        title: ''
+      }
+    ]
+  }
+}
+export class SceneCollection {
+  private readonly data = shallowRef<Collection>(defaults())
+  public readonly current = computed(() => active(this.data.value))
+  public readonly video = computed(
+    () => this.current.value.layers.find((l) => l.visible && isVideo(l))?.kind
+  )
+  public readonly display = computed({
+    get: () => this.current.value.display ?? undefined,
+    set: (id: number | undefined) => {
+      this.edit((s) => {
+        s.display = id ?? null
+      })
+    }
+  })
+  public readonly title = computed({
+    get: () => this.current.value.title,
+    set: (text: string) => {
+      this.edit((s) => {
+        s.title = text
+      })
+    }
+  })
+  public readonly overlay = computed(() => {
+    const { layers, title } = this.current.value
+    const text = layers.find((l) => l.kind === TextKind)
+    const color = layers.find((l) => l.visible && l.kind === ColorKind)
+    const image = layers.find((l) => l.visible && l.kind === ImageKind)?.value
+    return {
+      ...(image ? { image } : {}),
+      text: text ? (text.visible ? text.value : '') : title,
+      color: color?.value
+    }
+  })
+  public constructor(private readonly storage?: StoragePort) {
+    const raw = storage?.getItem(sceneKey)
+    if (raw !== null && raw !== undefined) {
+      try {
+        this.data.value = validate(JSON.parse(raw) as Collection)
+      } catch {
+        storage?.setItem(sceneKey + '.invalid.' + String(Date.now()), raw)
+        storage?.setItem(sceneKey, JSON.stringify(this.data.value))
+      }
+    }
+  }
+  private change(fn: (data: Collection) => void) {
+    const draft = structuredClone(this.data.value)
+    fn(draft)
+    validate(draft)
+    this.storage?.setItem(sceneKey, JSON.stringify(draft))
+    this.data.value = draft
+  }
+  private edit(fn: (s: Scene) => void) {
+    this.change((d) => {
+      fn(active(d))
+    })
+  }
+  public list() {
+    return this.data.value.scenes.map(({ name, isActive }) => ({ name, isActive }))
+  }
+  public scene(name: string) {
+    const scene = this.data.value.scenes.find((s) => s.name === name)
+    check(scene, 'Scene missing')
+    return scene
+  }
+  public create(name: string) {
+    this.change((d) =>
+      d.scenes.push({ name, isActive: false, layers: [], display: null, title: '' })
+    )
+  }
+  public activate(name: string) {
+    this.change((d) => {
+      for (const scene of d.scenes) scene.isActive = scene.name === name
+    })
+  }
+  public remove(name: string) {
+    this.change((d) => {
+      const i = d.scenes.findIndex((s) => s.name === name)
+      check(i >= 0 && d.scenes.length > 1, 'Keep at least one scene')
+      if (d.scenes.splice(i, 1)[0]?.isActive && d.scenes[0]) d.scenes[0].isActive = true
+    })
+  }
+  public rename(name: string, newName: string) {
+    this.change((d) => {
+      const scene = d.scenes.find((s) => s.name === name)
+      check(scene)
+      scene.name = newName
+    })
+  }
+  public order(names: string[]) {
+    this.change((d) => {
+      d.scenes = ordered(d.scenes, names)
+    })
+  }
+  public orderLayers(names: string[]) {
+    this.edit((s) => {
+      s.layers = ordered(s.layers, names)
+    })
+  }
+  public add(kind: string, name: string) {
+    this.edit((s) => {
+      const layer = makeLayer(kind, name)
+      if (isVideo(layer)) for (const item of s.layers) if (isVideo(item)) item.visible = false
+      s.layers.unshift(layer)
+    })
+  }
+  public update(
+    name: string,
+    patch: Partial<Pick<Layer, 'name' | 'locked' | 'visible' | 'value'>>
+  ) {
+    this.edit((s) => {
+      const layer = s.layers.find((l) => l.name === name)
+      check(layer, 'Source missing')
+      if (layer.locked && patch.value !== undefined) throw new Error('Unlock this source first.')
+      if (patch.visible && isVideo(layer))
+        for (const other of s.layers) if (isVideo(other)) other.visible = false
+      Object.assign(layer, patch)
+    })
+  }
+  public removeLayer(name: string) {
+    this.edit((s) => {
+      s.layers = s.layers.filter((l) => l.name !== name)
+    })
+  }
+  public properties(name: string) {
+    const item = this.current.value.layers.find((l) => l.name === name)
+    check(item, 'Source missing')
+    const definitions: PropertyDefinition[] = []
+    if (!isVideo(item)) {
+      const color = item.kind === ColorKind
+      const image = item.kind === ImageKind
+      definitions.push({
+        key: 'value',
+        label: image ? 'Lower third logo' : color ? 'Lower third background' : 'Lower third text',
+        type: image ? 'Path' : color ? 'Color' : 'Text',
+        group: 'Source',
+        description: image
+          ? 'PNG, JPEG or WebP · 40 × 40 px'
+          : color
+            ? '384 × 48 px'
+            : 'Up to 48 characters',
+        min: 0,
+        max: 48,
+        step: 1,
+        suffix: '',
+        options: [],
+        allowCustomValue: false,
+        defaultValue: makeLayer(item.kind, item.name).value,
+        showWhenKey: '',
+        showWhenValue: null,
+        hidden: false,
+        disabled: item.locked
+      })
+    }
+    return { kind: item.kind, values: { value: item.value }, definitions }
+  }
+  public setProperties(name: string, values: JsonValue) {
+    check(
+      values &&
+        typeof values === 'object' &&
+        !Array.isArray(values) &&
+        typeof values.value === 'string'
+    )
+    this.update(name, { value: values.value })
+    return { values: this.properties(name).values }
+  }
+}

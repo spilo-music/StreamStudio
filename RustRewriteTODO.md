@@ -40,8 +40,8 @@ A [protokoll](Shared/Protocol/Protocol.json) 42 parancsa és 5 eseménye szolgá
 | Terület | Régi műveletek | Ellenőrzés |
 | --- | --- | --- |
 | System | Ping, GetInfo, Shutdown | ⚪ Nyitott |
-| Scene | List, Create, Remove, Activate, Rename, SetOrder, GetTransition, SetTransition | 🟡 Munkameneten belüli jelenetkezelés |
-| Source | Add, Rename, Remove, List, GetProperties, SetProperties, SetFlags, GetLayout, SetGeometry, SetOrder | 🟡 Jelenetenként egy kijelzőforrás |
+| Scene | List, Create, Remove, Activate, Rename, SetOrder, GetTransition, SetTransition | 🟡 Helyi mentés, visszatöltés és sorrend |
+| Source | Add, Rename, Remove, List, GetProperties, SetProperties, SetFlags, GetLayout, SetGeometry, SetOrder | 🟡 Kijelző, ablak, feliratszöveg, szín és logó |
 | Stream | Start, Stop, StartMulti | ⚪ Nyitott |
 | Recording | Start, Stop | 🟡 A felső sáv a Tauri rögzítőt vezérli |
 | Audio | List, SetVolume, SetMuted, ListDevices, SetDevice, SetMonitoring, GetFilters, SetFilter, SetSyncOffset | 🟡 Hangerő, némítás, késleltetés, szintmérők |
@@ -69,7 +69,7 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [x] [Élő rögzítő](Platforms/MacOS/LiveRecorder.rs) előkészített VideoToolbox kódolóval, 60 FPS-es MP4 idővonallal és külön ismétlésszámlálóval.
 - [x] Legfeljebb nyolc Metal-textúra újrafelhasználása IOSurface-azonosító szerint.
 - [x] Az élő tesztablak villanásaihoz generált hangjel és a kész fájl időbélyegeinek ellenőrzése.
-- [ ] Rendszerhang és külön kapcsolható mikrofon élő próbája.
+- [x] Rendszerhang és USB-mikrofon valódi akusztikus szinkronpróbája. Három egymást követő mérés eredménye lent.
 - [x] Szintetikus 1080p60 tesztjel mentése és visszaolvasása képernyő és mikrofon nélkül.
 - [x] Élő képernyőről készült H.264 MP4, fájlzárás megvárása és visszajátszás ellenőrzése.
 - [x] Natív macOS-előnézet. Az IOSurface felületből Metal-textúra készül. A GPU átmásolja a képet a CAMetalLayer felületére, a Vue csak a panel méreteit és helyét adja át.
@@ -89,7 +89,8 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [x] [Rust hangkeverő](Crates/StudioEngine/Source/AudioEngine.rs) 48 kHz-es sztereó f32 pufferrel, lineáris újramintavételezéssel, bemenetenkénti erősítéssel, csúcsszintméréssel és kimeneti korlátozással.
 - [x] Nem blokkoló hangátadás, időbélyeg szerinti illesztés és videóképenként 800 sztereó mintapár a közös AAC-sávon.
 - [x] Bemenetenkénti óraigazítás, 0–2000 ms késleltetés és csúcs/RMS kijelzés felvétel közben. A teszt két órairány eltérését ellenőrzi egy órányi szimulált időbélyegen.
-- [ ] Fizikai bemenetek együttes mérése, monitorozás és külön hangsávok.
+- [x] Monó PCM16 USB-mikrofon, sztereó tömörítetlen PCM24 beépített bemenet és Float32 rendszerhang dekódolása. A 250 ms-os puffer a későn érkező csomagokra vár, az időbélyegek megmaradnak.
+- [ ] Hosszú fizikai óraeltérés mérése, monitorozás és külön hangsávok.
 - [ ] Források, jelenetgyűjtemények, egymásba ágyazás és ciklusvédelem.
 - [ ] Serde, SQLite, migrációk, strukturált hibák, naplózás és diagnosztika.
 
@@ -100,7 +101,10 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [x] A main ágról átvett [StudioView](Frontend/Source/Renderer/Views/StudioView.vue), felső sáv, négy panel, régi párbeszédablakok és hét beállítási oldal betöltése.
 - [x] [Tauri-adapter](Frontend/Source/Renderer/Services/NativeStudio.ts), kijelzőválasztás, Record gomb, élő hangerő, némítás és csatornakésleltetés. Felvétel előtt a kívánt bemeneteket engedélyezni kell.
 - [x] [Metal kompozitor](Platforms/MacOS/MetalCompositor.rs) első változata. Egy kijelző fölé 384 × 48 pixeles, átlátszatlan felirat kerül az előnézeten és a mentett fájlban.
-- [ ] Jelenetek tartós mentése, további forrástípusok, szabadon dokkolható panelek és a többi háttérszolgáltatás. A régi kimeneti profilok még nem vezérlik a rögzítőt.
+- [x] [Jelenetgyűjtemény](Frontend/Source/Renderer/Services/SceneCollection.ts) verziózott helyi mentéssel, visszatöltéssel, hibás adatok biztonsági másolatával és sorrendkezeléssel.
+- [x] Window Capture a régi forráslistában. Az ablak és a tulajdonos folyamat azonosítóját indításkor ellenőrizzük. A kiválasztást jelenetváltás és újraindítás után meg kell ismételni.
+- [x] Text, Color Source és Image a régi tulajdonságablakban. A 384 × 48-as sáv szövege, háttérszíne és 40 × 40-es logója külön szerkeszthető.
+- [ ] Tetszőlegesen elhelyezhető és méretezhető rétegek, több egyidejű képi forrás, kamera, média, böngésző és dokkolható panelek. A régi kimeneti profilok még nem vezérlik a rögzítőt.
 - [ ] Kijelölés, csoportosítás, zárolás, sorrend, segédvonalak, másolás, visszavonás és ismétlés.
 - [ ] Beállítások, gyorsbillentyűk, fordítások, sötét téma, Retina és akadálymentesség. WKWebView regressziós tesztek.
 
@@ -146,7 +150,7 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 | Mérés | Cél | Eredmény |
 | --- | --- | --- |
 | 1080p60 és UI | 16,67 ms képkockánként, 60 FPS | 60,07 s, 3604 szabályos időbélyeg, 7 ismétlés. A folyamatosan friss kép még ellenőrzés alatt. |
-| Kép és hang eltérése | 20 ms alatt | Szintetikus tesztjel 0,063 ms. Élő képpel és generált hanggal legfeljebb 8,81 ms. A fizikai bemenet mérése nyitott. |
+| Kép és hang eltérése | 20 ms alatt | Szintetikus tesztjel 0,063 ms. Élő képpel és generált hanggal legfeljebb 8,81 ms. A két valódi hangbemenet között legfeljebb 5,67 ms. A három jelút közös, hosszú próbája nyitott. |
 | Motor miatti képkockavesztés | 0,1% alatt | Az egyperces próbán 5054 beérkezett kép, 0 túlcsordulás. A tartós terhelés nyitott. |
 | 8 órás terhelés | Stabil memória, CPU/GPU/RAM napló | Mérésre vár |
 | További profilok | 1440p60, később 4K60 | Mérésre vár |
@@ -161,11 +165,13 @@ A [Tauri prototípus](https://github.com/spilo-music/StreamStudio/commit/ef3c352
 | Ellenőrzés | Állapot | Megjegyzés |
 | --- | --- | --- |
 | Tauri 2 és Vue build | 🟢 Kész | macOS 15+ cél, Intel debug csomag. A folyamat elindult. |
-| Rust | 🟢 Kész | 23 egységteszt és 1 külön futtatott hardverteszt sikeres, rustfmt és Clippy rendben |
-| Vue és TypeScript | 🟢 Kész | 217 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
+| Rust | 🟢 Kész | 26 egységteszt és 2 külön futtatott hardverteszt sikeres, rustfmt és Clippy rendben |
+| Vue és TypeScript | 🟢 Kész | 221 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
 | StudioView | 🟢 Betöltve | A csomagolt alkalmazás ellenőrizte a négy fő panelt, a két keverőcsatornát és a Beállítások ablak hét menüpontját. |
 | Metal feliratsáv | 🟢 Kész | A dekóder 3604/3604 képen azonosította a feliratsáv színes szélét és hátterét. |
-| Hangmérők | 🟡 Folyamatban | A tesztjel 60 leolvasásban jelent meg. A fizikai jelutat még mérni kell. |
+| USB-mikrofon és rendszerhang | 🟢 Rövid próba kész | Három mérés, kilenc jel, legfeljebb 5,67 ms becsült eltérés. |
+| Jelenetek és új források | 🟢 Alapfunkciók | A csomagolt alkalmazás külön tesztkulcsról töltötte vissza a szöveget, színt és logót. A dekódolt videón 605/605 képen látszott a sáv és a logó, 10 generált hangjel mellett legfeljebb 4,50 ms eltérést mértünk. |
+| Hangmérők | 🟡 Folyamatban | A tesztjel 60 leolvasásban jelent meg. A valódi bemeneteken a mérőszámok is megérkeztek. |
 | [Metal-előnézet](Platforms/MacOS/MetalPreview.rs) | 🟢 Kész | Intel Macen a GPU visszaigazolta a képkockák megjelenítését. A Canvas a tartalék útvonal. |
 | [Élő MP4](Platforms/MacOS/LiveRecorder.rs) | 🟢 Kész | A négy Intel debug próba minden képkockája dekódolható volt. A H.264 időbélyegek végig az n/60 s ütemet követték. |
 | Stabil élő 1080p60 | 🟡 Folyamatban | A kimenet 60 FPS. Az egyperces próbán 3597 friss és 7 ismételt kép volt. A teljes kijelző és a tartós terhelés még nyitott. |
@@ -173,7 +179,23 @@ A [Tauri prototípus](https://github.com/spilo-music/StreamStudio/commit/ef3c352
 | [Hangkeverő](Crates/StudioEngine/Source/AudioEngine.rs) | 🟢 Alapfunkciók | Két kapcsolható bemenet, 0–200% erősítés. Monó, síkonkénti és összefűzött sztereó PCM tesztelve. |
 | Élő kép és teszthang | 🟢 Kész | 60 villanás, 60 hangjel, 2 883 200 dekódolt sztereó mintapár. A legnagyobb eltérés 8,81 ms. |
 | [Tesztklip](Platforms/MacOS/Calibration.rs) | 🟢 Kész | Két sikeres mentés és független AVAssetReader visszaolvasás. Mindkét fájl 2 s, 120 képkocka, 96 000 sztereó mintapár. |
-| Teljes asztal és hang | ⚪ Tesztre vár | A kijelzőtesztbe csak a saját tesztablak került be. A teljes asztal, a saját ablak kizárása és a valódi rendszerhang és mikrofon késleltetésének ellenőrzése nyitott. |
+| Teljes asztal és hang | ⚪ Tesztre vár | A kijelzőtesztbe csak a saját tesztablak került be. A teljes asztal, a saját ablak kizárása és a képpel együtt mentett fizikai hang hosszú próbája nyitott. |
+
+### Valódi hangbemenetek · Intel Mac
+
+Az [akusztikus próba](Platforms/MacOS/AudioProbe.rs) az Arctis fejhallgató mellett elhelyezett 44,1 kHz-es USB-mikrofon és a 48 kHz-es rendszerhang eredeti időbélyegeit hasonlítja össze. A számok a mikrofon és a rendszerhang közötti előjeles különbségek. A detektor nagyjából 5 ms-os ablakokból becsüli a 100 ms-os hangok közepét. Egy korai próba téves találata után a rövid zajokat kizártuk.
+
+| Próba | 1200 Hz | 1800 Hz | 1400 Hz | Közös időtartam | Eldobott csomag |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | −3,35 ms | −3,29 ms | −4,90 ms | 2966 ms | 0 |
+| 2 | −5,67 ms | −3,94 ms | −1,40 ms | 2976 ms | 0 |
+| 3 | +0,17 ms | −3,92 ms | −1,38 ms | 2976 ms | 0 |
+
+Mind a kilenc jel a 20 ms-os célon belül volt. A próba nem ment mikrofonhangot. A beépített bemeneten a PCM24 dekódolás működött, de azon a teszthangok nem voltak biztosan azonosíthatók.
+
+### Jelenetek és források
+
+A külső, statikus 800 × 450-es tesztablak felvételén 181/181 képen helyes volt a minta és az időbélyeg. A változatlan ablakhoz egy friss képet kaptunk, a többi 180 képet a rögzítő ismételte. Az automatikus tesztek ellenőrzik a mentett tulajdonságokat, az aktív jelenetet, a sorrendet, a hibás adatok és a megtelt tárhely kezelését.
 
 ### Élő tesztek az Intel Macen
 
@@ -181,6 +203,7 @@ A [tesztmódok](README.md#native-preview-and-live-recording-checks) csak a sajá
 
 | Próba | Idő | MP4 képek | FPS | Ismétlés | Videósor vesztesége | Metal beküldve / megjelent |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Visszatöltött jelenet + logó + teszthang | 10,083 s | 605 | 60 | 3 | 0 | 643 / 640 |
 | StudioView + felirat + hang | 60,067 s | 3604 | 60 | 7 | 0 | 3878 / 3876 |
 | StudioView 1080p néma | 4,067 s | 244 | 60 | 2 | 0 | 253 / 252 |
 | StudioView 540p ablak | 4,050 s | 243 | 60 | 0 | 0 | 254 / 252 |
@@ -202,6 +225,7 @@ A Metal számláló a leállításig visszaigazolt megjelenítéseket mutatja. A
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-17 | Akusztikus hangpróba, PCM16 és PCM24, jelenetmentés, ablak, szöveg, háttérszín és képlogó. | Többrétegű kompozíció és hosszú kép-hang terhelés. |
 | 2026-12-17 | Az eredeti StudioView visszakötése, élő csatornaszintek, bemeneti óraigazítás, Metal feliratsáv és ritkább képkockaismétlés. | Valódi mikrofon és rendszerhang közös mérése, további rétegek, jelenetek tartós mentése. |
 | 2026-12-17 | Hardveres 60 FPS-es rögzítő, Metal-textúrák újrafelhasználása, saját Rust hangkeverő, egyperces kép-hang próba. | Képkockaismétlések csökkentése, eszközök késleltetése és tartós terhelés. |
 | 2026-12-17 | Natív Metal-előnézet, két élő tesztmód, a fekete képszélek javítása. | Stabil képkockasebesség és hangszinkron mérése. |

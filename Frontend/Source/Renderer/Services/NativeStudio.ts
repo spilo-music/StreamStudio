@@ -6,12 +6,15 @@ import type {
   CommandName,
   EventMap,
   EventName,
-  SceneInfo,
   SourceInfo
 } from '@Protocol/ProtocolTypes'
 import type { ConnectionState, IIpcClient } from './IIpcClient'
 import type { ServiceContainer } from './ServiceContainer'
 import { ref } from 'vue'
+import { SceneCollection, DisplayKind, WindowKind } from './SceneCollection'
+export const collection = new SceneCollection(
+  typeof window === 'undefined' ? undefined : window.localStorage
+)
 
 const unavailable = () => Promise.reject(new Error('This feature is pending in the macOS preview.'))
 const noop = () => undefined
@@ -88,7 +91,7 @@ export const capture = {
   stop: unavailable as () => Promise<void>,
   active: ref(false),
   recording: ref(false),
-  display: ref<number>(),
+  display: collection.display,
   busy: ref(false),
   enabled: new Set<string>()
 }
@@ -105,25 +108,23 @@ const listeners = new EventTarget()
 export function publish<K extends EventName>(name: K, detail: EventMap[K]) {
   listeners.dispatchEvent(new CustomEvent(name, { detail }))
 }
-const sceneList: SceneInfo[] = [{ name: 'Scene', isActive: true }]
-const sources = new Map<string, SourceInfo>()
-const displaySource = (name: string) => ({
-  name,
-  kind: 'monitor_capture',
-  visible: true,
-  locked: false
-})
-sources.set('Scene', displaySource('Display Capture'))
-const screens = new Map<string, number>()
-function saveDisplay() {
-  const scene = sceneList.find((s) => s.isActive)
-  if (scene && capture.display.value) screens.set(scene.name, capture.display.value)
-}
-function updateScenes() {
-  publish('Scene.ListChanged', { scenes: sceneList.map((s) => ({ ...s })) })
+function updateScenes(op: () => void) {
+  editable()
+  op()
+  publish('Scene.ListChanged', { scenes: collection.list() })
+  return {}
 }
 export function hasDisplay() {
-  return sources.get(sceneList.find((s) => s.isActive)?.name ?? '')?.visible === true
+  return collection.video.value === DisplayKind
+}
+function editSource(scene: string, op: () => void) {
+  editable()
+  if (scene !== collection.current.value.name) throw new Error('Scene changed')
+  op()
+  return {}
+}
+function info({ name, kind, visible, locked }: SourceInfo) {
+  return { name, kind, visible, locked }
 }
 function editable() {
   if (capture.active.value || capture.busy.value)
@@ -171,87 +172,68 @@ const commands: Commands = {
   'Audio.SetVolume': (p) => adjust(p.name, { volume: p.volume }),
   'Audio.SetMuted': (p) => adjust(p.name, { muted: p.muted }),
   'Audio.SetSyncOffset': (p) => adjust(p.name, { syncOffsetMs: p.offsetMs }),
-  'Scene.List': () => ({ scenes: sceneList.map((s) => ({ ...s })) }),
+  'Scene.List': () => ({ scenes: collection.list() }),
   'Scene.GetTransition': () => ({ kind: 'cut', durationMs: 0 }),
-  'Scene.Create': ({ name }) => {
-    editable()
-    if (sceneList.some((s) => s.name === name)) throw new Error('Scene already exists')
-    sceneList.push({ name, isActive: false })
-    updateScenes()
-    return {}
-  },
-  'Scene.Activate': ({ name }) => {
-    editable()
-    if (!sceneList.some((s) => s.name === name)) throw new Error('Scene missing')
-    saveDisplay()
-    for (const s of sceneList) s.isActive = s.name === name
-    capture.display.value = screens.get(name)
-    updateScenes()
-    return {}
-  },
-  'Scene.Remove': ({ name }) => {
-    editable()
-    const i = sceneList.findIndex((s) => s.name === name)
-    if (i < 0 || sceneList.length === 1) throw new Error('Keep at least one scene')
-    sources.delete(name)
-    screens.delete(name)
-    if (sceneList.splice(i, 1)[0]?.isActive && sceneList[0]) {
-      sceneList[0].isActive = true
-      capture.display.value = screens.get(sceneList[0].name)
-    }
-    updateScenes()
-    return {}
-  },
-  'Scene.Rename': ({ name, newName }) => {
-    editable()
-    const s = sceneList.find((s) => s.name === name)
-    if (!s || sceneList.some((item) => item.name === newName)) throw new Error('Invalid scene name')
-    saveDisplay()
-    const src = sources.get(name)
-    const id = screens.get(name)
-    if (src) sources.set(newName, src)
-    if (id) screens.set(newName, id)
-    sources.delete(name)
-    screens.delete(name)
-    s.name = newName
-    updateScenes()
-    return {}
-  },
-  'Source.List': ({ sceneName }) => {
-    const src = sources.get(sceneName)
-    return { sources: src ? [{ ...src }] : [] }
-  },
-  'Source.GetLayout': ({ sceneName }) => {
-    const src = sources.get(sceneName)
-    return {
-      canvasWidth: 1920,
-      canvasHeight: 1080,
-      items: src ? [{ ...src, x: 0, y: 0, width: 1920, height: 1080, rotation: 0 }] : []
-    }
-  },
-  'Source.Add': ({ kind, sceneName, sourceName }) => {
-    editable()
-    if (kind !== 'monitor_capture' || sources.has(sceneName))
-      throw new Error('This build supports one Display Capture per scene.')
-    sources.set(sceneName, displaySource(sourceName))
-    return {}
-  },
-  'Source.Remove': ({ sceneName }) => {
-    editable()
-    sources.delete(sceneName)
-    return {}
-  },
-  'Source.SetFlags': ({ sceneName, visible, locked }) => {
-    editable()
-    const src = sources.get(sceneName)
-    if (src) Object.assign(src, { visible, locked })
-    return {}
-  },
-  'Source.Rename': ({ sceneName, newName }) => {
-    editable()
-    const src = sources.get(sceneName)
-    if (src) src.name = newName
-    return {}
+  'Scene.Create': (p) =>
+    updateScenes(() => {
+      collection.create(p.name)
+    }),
+  'Scene.Activate': (p) =>
+    updateScenes(() => {
+      collection.activate(p.name)
+    }),
+  'Scene.Remove': (p) =>
+    updateScenes(() => {
+      collection.remove(p.name)
+    }),
+  'Scene.Rename': (p) =>
+    updateScenes(() => {
+      collection.rename(p.name, p.newName)
+    }),
+  'Scene.SetOrder': (p) =>
+    updateScenes(() => {
+      collection.order(p.names)
+    }),
+  'Source.List': (p) => ({ sources: collection.scene(p.sceneName).layers.map(info) }),
+  'Source.GetLayout': (p) => ({
+    canvasWidth: 1920,
+    canvasHeight: 1080,
+    items: collection.scene(p.sceneName).layers.map((l) => {
+      const full = l.kind === DisplayKind || l.kind === WindowKind
+      return {
+        ...info(l),
+        x: full ? 0 : 16,
+        y: full ? 0 : 1016,
+        width: full ? 1920 : 384,
+        height: full ? 1080 : 48,
+        rotation: 0
+      }
+    })
+  }),
+  'Source.Add': (p) =>
+    editSource(p.sceneName, () => {
+      collection.add(p.kind, p.sourceName)
+    }),
+  'Source.Remove': (p) =>
+    editSource(p.sceneName, () => {
+      collection.removeLayer(p.sourceName)
+    }),
+  'Source.SetFlags': (p) =>
+    editSource(p.sceneName, () => {
+      collection.update(p.sourceName, { visible: p.visible, locked: p.locked })
+    }),
+  'Source.Rename': (p) =>
+    editSource(p.sceneName, () => {
+      collection.update(p.sourceName, { name: p.newName })
+    }),
+  'Source.SetOrder': (p) =>
+    editSource(p.sceneName, () => {
+      collection.orderLayers(p.sourceNames)
+    }),
+  'Source.GetProperties': (p) => collection.properties(p.sourceName),
+  'Source.SetProperties': (p) => {
+    editSource(p.sceneName, () => collection.setProperties(p.sourceName, p.values))
+    return { values: collection.properties(p.sourceName).values }
   },
   'Recording.Start': () => capture.start().then(() => ({})),
   'Recording.Stop': () => capture.stop().then(() => ({}))
