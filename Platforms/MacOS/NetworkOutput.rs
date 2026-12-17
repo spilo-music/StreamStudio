@@ -1,5 +1,6 @@
 use crate::live_recorder::control::WarmEncoder;
 use apple_cf::cf::{CFDictionary, CFNumber, CFString};
+use apple_cf::cm::{CMSampleBuffer, CMVideoParameterSets};
 use apple_cf::{cm::CMTime, cv::CVPixelBuffer};
 use std::sync::mpsc;
 use std::sync::{Arc, atomic::Ordering};
@@ -30,10 +31,30 @@ impl Options {
         )
     }
 }
+enum Video {
+    Raw(CVPixelBuffer),
+    Shared(CMSampleBuffer),
+}
+
+fn fixed_profile(bitrate: u32, key_seconds: u32, dynamic: bool) -> Option<u32> {
+    (!dynamic && matches!(key_seconds, 0 | 2)).then_some(bitrate)
+}
+
+#[test]
+fn only_fixed_two_second_profiles_can_share() {
+    assert_eq!(fixed_profile(4000, 0, false), Some(4000));
+    assert_eq!(fixed_profile(4000, 2, false), Some(4000));
+    assert_eq!(fixed_profile(4000, 2, true), None);
+    assert_eq!(fixed_profile(4000, 1, false), None);
+}
+
 pub struct Broadcast {
+    fixed_kbps: Option<u32>,
+    config: CMVideoParameterSets,
+    sharing: bool,
     pub publisher: Arc<Publisher>,
     pub audio: crate::aac::Encoder,
-    frames: mpsc::SyncSender<(CVPixelBuffer, i64)>,
+    frames: mpsc::SyncSender<(Video, i64)>,
     drops: Arc<std::sync::atomic::AtomicU64>,
 }
 impl Broadcast {
@@ -55,13 +76,14 @@ impl Broadcast {
         let WarmEncoder {
             session: encoder,
             sample: warm,
+            ..
         } = warm;
         let config = warm
             .format_description()
             .ok_or("Missing video format")?
             .video_parameter_sets()
             .map_err(|_| "Missing AVC headers")?;
-        let sets = config.parameter_sets;
+        let sets = &config.parameter_sets;
         let width = config.nal_unit_header_length;
         let sps = sets
             .iter()
@@ -91,8 +113,7 @@ impl Broadcast {
         let sender = publisher.clone();
         // Absorb short bursts while the file writer catches up. Keep this
         // below the shared pixel pool capacity so conversion stays bounded.
-        let (frames, rx) =
-            mpsc::sync_channel::<(CVPixelBuffer, i64)>(crate::live_recorder::STUDIO_QUEUE);
+        let (frames, rx) = mpsc::sync_channel::<(Video, i64)>(crate::live_recorder::STUDIO_QUEUE);
         let drops = Arc::<std::sync::atomic::AtomicU64>::default();
         let skipped = drops.clone();
         let mut rate = opts.bitrate;
@@ -103,34 +124,46 @@ impl Broadcast {
                 let mut count = 0u64;
                 let mut suspended = 0u64;
                 let mut rejected = 0u64;
+                let mut shared = 0u64;
+                let mut resume = false;
                 while let Ok((buffer, index)) = rx.recv() {
                     if status.video_suspended() {
                         suspended += 1;
                         skipped.fetch_add(1, Ordering::Relaxed);
                         continue;
                     }
-                    let next = status.rate.load(Ordering::Acquire);
-                    if rate != next {
-                        if set_rate(&encoder, next) {
-                            rate = next
-                        } else {
-                            status.rate.store(rate, Ordering::Release)
+                    let encoded = match buffer {
+                        Video::Shared(sample) => {
+                            shared += 1;
+                            resume = true;
+                            Some(sample)
                         }
-                    }
-                    let force = status.force_key() || count == 0;
-                    let encoded = crate::timings::Stage::StreamEncode.measure(|| {
-                        tauri::async_runtime::block_on(
-                            encoder.encode_frame_async(
-                                buffer,
-                                CMTime::new(index, 60),
-                                CMTime::INVALID,
-                                FrameProperties::new()
-                                    .with_force_key_frame(force)
-                                    .to_dictionary(),
-                            ),
-                        )
-                    });
-                    let Some(block) = encoded.ok().and_then(|sample| sample.data_buffer()) else {
+                        Video::Raw(buffer) => {
+                            let next = status.rate.load(Ordering::Acquire);
+                            if rate != next {
+                                if set_rate(&encoder, next) {
+                                    rate = next
+                                } else {
+                                    status.rate.store(rate, Ordering::Release)
+                                }
+                            }
+                            let force = status.force_key() || count == 0 || resume;
+                            resume = false;
+                            crate::timings::Stage::StreamEncode.measure(|| {
+                                tauri::async_runtime::block_on(
+                                    encoder.encode_frame_async(
+                                        buffer,
+                                        CMTime::new(index, 60),
+                                        CMTime::INVALID,
+                                        FrameProperties::new()
+                                            .with_force_key_frame(force)
+                                            .to_dictionary(),
+                                    ),
+                                )
+                            }).ok()
+                        }
+                    };
+                    let Some(block) = encoded.and_then(|sample| sample.data_buffer()) else {
                         status.fail();
                         break;
                     };
@@ -153,11 +186,14 @@ impl Broadcast {
                     }
                 }
                 println!(
-                    "Network video frames={count} skipped={} suspended={suspended} rejected={rejected}",
+                    "Network video frames={count} skipped={} suspended={suspended} rejected={rejected} shared={shared}",
                     skipped.load(Ordering::Relaxed)
                 );
             })?;
         Ok(Self {
+            fixed_kbps: fixed_profile(opts.bitrate, opts.key_seconds, opts.dynamic),
+            config,
+            sharing: false,
             publisher,
             audio,
             frames,
@@ -167,10 +203,23 @@ impl Broadcast {
     pub fn skipped(&self) -> u64 {
         self.drops.load(Ordering::Relaxed)
     }
-    pub fn submit(&self, buffer: &CVPixelBuffer, index: i64) {
+    pub fn matches_file(&self, kbps: u32, config: Option<&CMVideoParameterSets>) -> bool {
+        self.fixed_kbps == Some(kbps) && config == Some(&self.config)
+    }
+    pub fn shared_key(&self) -> bool {
+        self.publisher.status.force_key() || !self.sharing
+    }
+    pub fn submit_shared(&mut self, sample: CMSampleBuffer, index: i64) {
+        self.sharing = self.frames.try_send((Video::Shared(sample), index)).is_ok();
+        if !self.sharing {
+            self.drops.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    pub fn submit(&mut self, buffer: &CVPixelBuffer, index: i64) {
+        self.sharing = false;
         // SAFETY: retain the pool allocation until the network encoder has consumed it.
         if let Some(frame) = unsafe { CVPixelBuffer::from_raw_borrowed(buffer.as_ptr()) }
-            && self.frames.try_send((frame, index)).is_ok()
+            && self.frames.try_send((Video::Raw(frame), index)).is_ok()
         {
             return;
         }

@@ -12,6 +12,7 @@ pub type Reply = std::result::Result<Option<PathBuf>, String>;
 pub type Request = (Command, mpsc::Sender<Reply>);
 
 pub(crate) struct WarmEncoder {
+    pub kbps: u32,
     pub session: CompressionSession,
     pub sample: CMSampleBuffer,
 }
@@ -40,7 +41,11 @@ impl WarmEncoder {
             CMTime::INVALID,
             None,
         ))?;
-        Ok(Self { session, sample })
+        Ok(Self {
+            session,
+            sample,
+            kbps,
+        })
     }
 }
 
@@ -100,6 +105,8 @@ impl Drop for Switches {
 }
 
 pub(super) struct FileOutput {
+    pub(super) kbps: u32,
+    pub(super) config: Option<apple_cf::cm::CMVideoParameterSets>,
     pub(super) encoder: CompressionSession,
     pub(super) writer: Writer,
     pub(super) video: InputId,
@@ -120,6 +127,7 @@ impl FileOutput {
             return Err("Recording already exists".into());
         }
         let WarmEncoder {
+            kbps,
             session: encoder,
             sample: warm,
         } = warm;
@@ -145,6 +153,10 @@ impl FileOutput {
         };
         writer.start_session(CMTime::new(start, FPS))?;
         Ok(Self {
+            kbps,
+            config: sample
+                .format_description()
+                .and_then(|d| d.video_parameter_sets().ok()),
             encoder,
             writer,
             video,

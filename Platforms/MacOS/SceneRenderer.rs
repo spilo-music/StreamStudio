@@ -28,6 +28,97 @@ use std::{
 
 type Result<T> = std::result::Result<T, String>;
 type Slot = Arc<studio_engine::LatestFrame<CVPixelBuffer>>;
+// Retain at most four of the seven capture buffers. Arrival time uses the
+// renderer's monotonic clock, so a late wake never borrows a future frame.
+type Arrivals<T> = std::collections::VecDeque<(Instant, T)>;
+#[derive(Clone, Default)]
+pub struct History(Arc<std::sync::Mutex<ScreenQueue>>);
+const RECOVERY: u64 = 3;
+#[derive(Default)]
+struct ScreenQueue {
+    epoch: Option<Instant>,
+    frames: Arrivals<CVPixelBuffer>,
+}
+
+fn enqueue<T>(
+    queue: &mut Arrivals<T>,
+    epoch: Option<Instant>,
+    now: Instant,
+    frame: T,
+) -> Option<(Instant, T)> {
+    // At 120 Hz, keep just the latest arrival per output interval.
+    let slot = |t: Instant, origin: Instant| {
+        t.saturating_duration_since(origin).as_nanos() * 60 / 1_000_000_000
+    };
+    let stale = if let (Some(t), Some((last, _))) = (epoch, queue.back())
+        && *last >= t
+        && slot(*last, t) == slot(now, t)
+    {
+        queue.pop_back()
+    } else if queue.len() > RECOVERY as usize {
+        queue.pop_front()
+    } else {
+        None
+    };
+    queue.push_back((now, frame));
+    stale
+}
+
+#[test]
+fn oversampling_preserves_four_distinct_screen_intervals() {
+    let t = Instant::now();
+    let mut q = Arrivals::new();
+    for ms in [1, 5, 18, 24, 39, 42, 55, 59, 68, 70] {
+        enqueue(&mut q, Some(t), t + Duration::from_millis(ms), ms);
+    }
+    assert_eq!(
+        q.into_iter().map(|(_, i)| i).collect::<Vec<_>>(),
+        [24, 42, 59, 70]
+    );
+}
+
+fn select_frame<T>(queue: &mut Arrivals<T>, deadline: Instant) -> Option<T> {
+    let i = queue.iter().rposition(|(time, _)| *time <= deadline)?;
+    queue.drain(..=i).next_back().map(|(_, frame)| frame)
+}
+impl History {
+    pub fn push(&self, frame: CVPixelBuffer) {
+        if let Ok(mut q) = self.0.try_lock() {
+            let epoch = q.epoch;
+            let stale = enqueue(&mut q.frames, epoch, Instant::now(), frame);
+            drop(q);
+            drop(stale);
+        }
+    }
+    fn deliver(&self, slot: &Slot, deadline: Instant) -> bool {
+        let frame = self
+            .0
+            .lock()
+            .ok()
+            .and_then(|mut q| select_frame(&mut q.frames, deadline));
+        if let Some(frame) = frame {
+            slot.publish(frame);
+            true
+        } else {
+            false
+        }
+    }
+}
+#[cfg(test)]
+#[test]
+fn screen_deadlines_keep_future_buffers_and_never_replay() {
+    let t = Instant::now();
+    let mut q: Arrivals<_> = (1..=3).map(|i| (t + Duration::from_millis(i), i)).collect();
+    assert_eq!(select_frame(&mut q, t), None);
+    let due = t + Duration::from_millis(2);
+    assert_eq!(select_frame(&mut q, due), Some(2));
+    assert_eq!(select_frame(&mut q, due), None);
+    assert_eq!(
+        select_frame(&mut q, due + Duration::from_millis(1)),
+        Some(3)
+    );
+}
+
 #[derive(serde::Deserialize, Clone, Copy, Debug)]
 pub struct Rect {
     x: f64,
@@ -591,7 +682,7 @@ pub struct Renderer {
 impl Renderer {
     pub fn spawn(
         layers: Vec<Layer>,
-        screen: Slot,
+        history: History,
         preview: Slot,
         video: Option<VideoHandler>,
         errors: mpsc::Sender<String>,
@@ -605,6 +696,7 @@ impl Renderer {
             .name("StudioScene".into())
             .spawn(move || {
                 crate::live_recorder::media_priority();
+                let screen = Slot::default();
                 let mut graph = match autoreleasepool(|_| Graph::new(layers)) {
                     Ok(graph) => graph,
                     Err(e) => {
@@ -627,6 +719,7 @@ impl Renderer {
                     if !active.load(Ordering::Acquire) {
                         return;
                     }
+                    history.deliver(&screen, Instant::now());
                     let result = autoreleasepool(|_| {
                         graph
                             .nodes
@@ -645,14 +738,34 @@ impl Renderer {
                 let live = graph.has_live_input();
                 // The initial draw preceded SCStream startup. Compile the actual
                 // live graph (including the first captured image) before epoch.
-                if live && let Err(e) = autoreleasepool(|_| graph.draw(&screen, 0.)) {
-                    let _ = errors.send(e);
-                    return;
+                if live {
+                    // Start presenting real surfaces before the recording epoch.
+                    // Keep media paused at zero while Metal allocates its drawables.
+                    for _ in 0..8 {
+                        if !active.load(Ordering::Acquire) {
+                            return;
+                        }
+                        history.deliver(&screen, Instant::now());
+                        match autoreleasepool(|_| graph.draw(&screen, 0.)) {
+                            Ok(frame) => preview.publish(frame),
+                            Err(e) => {
+                                let _ = errors.send(e);
+                                return;
+                            }
+                        }
+                        thread::sleep(Duration::from_secs_f64(1. / 60.));
+                    }
                 }
                 let start = Instant::now();
                 let clock = CMClock::host_time_clock();
-                // File-only scenes can replay a few missed slots after short decoder stalls.
-                // Live sources must stay on the host clock instead of replaying old input.
+                let screen_clock = live
+                    && !graph
+                        .nodes
+                        .iter()
+                        .any(|n| matches!(n.source, Source::Camera(_)));
+                if screen_clock && let Ok(mut q) = history.0.lock() {
+                    q.epoch = Some(start);
+                }
                 let epoch = clock.time().convert_scale(48000);
                 let mut n = 0u64;
                 while active.load(Ordering::Acquire) {
@@ -667,7 +780,21 @@ impl Renderer {
                             }
                         }
                     }
-                    let (pts, elapsed) = if live {
+                    if screen_clock {
+                        // Only catch up with distinct images available by
+                        // their deadlines. Missing slots remain visible in PTS.
+                        let wall = (start.elapsed().as_secs_f64() * 60.) as u64;
+                        n = n.max(wall.saturating_sub(RECOVERY));
+                        while !history
+                            .deliver(&screen, start + Duration::from_secs_f64(n as f64 / 60.))
+                            && n < wall
+                        {
+                            n += 1;
+                        }
+                    } else if live {
+                        history.deliver(&screen, Instant::now());
+                    }
+                    let (pts, elapsed) = if live && !screen_clock {
                         (clock.time(), start.elapsed().as_secs_f64())
                     } else {
                         (epoch.add(CMTime::new(n as i64, 60)), n as f64 / 60.)
@@ -681,7 +808,14 @@ impl Renderer {
                             });
                         let _ = reply.send(result);
                     }
+                    let render_start = Instant::now();
                     let frame = autoreleasepool(|_| graph.draw(&screen, elapsed));
+                    if let Some(v) = &video
+                        && live
+                        && (n < 60 || render_start.elapsed() >= Duration::from_millis(12))
+                    {
+                        v.limit_preview();
+                    }
                     match frame {
                         Err(e) => {
                             let _ = errors.send(e);
@@ -700,7 +834,9 @@ impl Renderer {
                         }
                     }
                     let wall = (start.elapsed().as_secs_f64() * 60.) as u64;
-                    n = (n + 1).max(if live {
+                    n = (n + 1).max(if screen_clock {
+                        wall.saturating_sub(RECOVERY)
+                    } else if live {
                         wall
                     } else {
                         wall.saturating_sub(crate::live_recorder::MOVIE_WINDOW as u64)

@@ -465,6 +465,15 @@ async fn start(
         broadcast,
         filters,
     } = output;
+    let mut broadcast = broadcast;
+    if layer_probe()
+        && std::env::var_os("STREAMSTUDIO_MATCH_PROFILES").is_some()
+        && let Some(b) = &mut broadcast
+    {
+        b.bitrate = recording_kbps.unwrap_or(12000);
+        b.dynamic = false;
+        b.key_seconds = 2;
+    }
     if let Some(b) = &broadcast {
         b.target()?;
     }

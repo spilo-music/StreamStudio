@@ -147,6 +147,9 @@ pub struct VideoHandler {
     drops: Arc<AtomicU64>,
 }
 impl VideoHandler {
+    pub fn limit_preview(&self) {
+        self.budget.pressure();
+    }
     pub fn send(&self, buffer: CVPixelBuffer, pts: CMTime) {
         self.send_rendered(buffer, pts, false);
     }
@@ -474,8 +477,19 @@ impl Output {
             .as_ref()
             .and_then(|color| Stage::Convert.measure(|| color.convert(buffer)));
         let buffer = shared.as_ref().unwrap_or(buffer);
-        if let Some(b) = &self.broadcast {
-            b.submit(buffer, self.next);
+        // The stream worker stays ready for file stop. Only share immutable
+        // encoded samples when both fixed profiles and AVC headers agree.
+        let mut shared_stream = None;
+        if let Some(b) = &mut self.broadcast {
+            if self.shared_color.is_some()
+                && self.file.as_ref().is_some_and(|f| {
+                    f.closing.is_none() && b.matches_file(f.kbps, f.config.as_ref())
+                })
+            {
+                shared_stream = Some(b);
+            } else {
+                b.submit(buffer, self.next);
+            }
         }
         if let Some(file) = &self.file
             && file.closing.is_none()
@@ -491,7 +505,10 @@ impl Output {
                 // SAFETY: buffer stays live for the retain and the renderer never mutates published frames.
                 let input = unsafe { CVPixelBuffer::from_raw_borrowed(buffer.as_ptr()) }
                     .ok_or("Cannot retain recording frame")?;
-                let props = FrameProperties::new().with_force_key_frame(file.start == self.next);
+                let props = FrameProperties::new().with_force_key_frame(
+                    shared_stream.as_ref().is_some_and(|b| b.shared_key())
+                        || file.start == self.next,
+                );
                 // Pass the native sample straight to AVAssetWriter without copying the AVCC payload.
                 let sample = Stage::FileEncode.measure(|| {
                     tauri::async_runtime::block_on(file.encoder.encode_frame_async(
@@ -503,6 +520,9 @@ impl Output {
                 })?;
                 Stage::FileWrite
                     .measure(|| append(|| file.writer.append_sample(file.video, &sample)))?;
+                if let Some(b) = shared_stream {
+                    b.submit_shared(sample, self.next);
+                }
             } else {
                 let surface = buffer.io_surface().ok_or("Missing video surface")?;
                 let image = match self.composite.as_mut() {
@@ -513,7 +533,10 @@ impl Output {
                     file.encoder.encode_with_properties(
                         image,
                         pts,
-                        FrameProperties::new().with_force_key_frame(file.start == self.next),
+                        FrameProperties::new().with_force_key_frame(
+                            shared_stream.as_ref().is_some_and(|b| b.shared_key())
+                                || file.start == self.next,
+                        ),
                     )
                 })?;
                 let sample = encoded.cm_sample_buffer().ok_or("Missing H.264 sample")?;

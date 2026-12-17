@@ -101,6 +101,18 @@ fn dimensions(w: u32, h: u32, limit: u32) -> (u32, u32) {
     (scale(w), scale(h))
 }
 
+// Only the scene renderer needs a short history. Raw preview stays latest-only.
+#[derive(Clone, Default)]
+struct SceneCapture(crate::scene_renderer::History);
+impl SCStreamOutputTrait for SceneCapture {
+    fn did_output_sample_buffer(&self, sample: CMSampleBuffer, _: SCStreamOutputType) {
+        if let Some(buffer) = sample.pixel_buffer() {
+            crate::timings::Stage::Screen.count();
+            self.0.push(buffer);
+        }
+    }
+}
+
 struct Preview(Latest, Option<VideoHandler>);
 
 impl SCStreamOutputTrait for Preview {
@@ -185,16 +197,13 @@ impl Session {
         let inputs = if encoding { inputs } else { Inputs::default() };
         let (tx, errors) = mpsc::channel();
         let latest = Latest::default();
-        let screen = Latest::default();
+        let screen = SceneCapture::default();
         let mut stream = if screen_needed || inputs.system.is_some() || inputs.mic.is_some() {
             let (filter, w, h, source) = Self::filter(target)?;
             let config = Self::configuration(w, h, source, &inputs, encoding)?;
             let mut stream = SCStream::new_with_delegate(&filter, &config, Delegate(tx.clone()))?;
             if screen_needed {
-                stream.add_output_handler(
-                    Preview(screen.clone(), None),
-                    SCStreamOutputType::Screen,
-                )?;
+                stream.add_output_handler(screen.clone(), SCStreamOutputType::Screen)?;
             }
             Some(stream)
         } else {
@@ -207,7 +216,7 @@ impl Session {
         } else {
             (None, None)
         };
-        let renderer = Renderer::spawn(layers, screen, latest.clone(), video, tx)?;
+        let renderer = Renderer::spawn(layers, screen.0, latest.clone(), video, tx)?;
         if let Some(stream) = &stream {
             stream.start_capture()?;
         }
