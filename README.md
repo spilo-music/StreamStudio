@@ -59,7 +59,7 @@ The fixture uses generated video and audio. Restart the listener with another fi
 
 ### Extended local check
 
-Use the local listener above and set `STREAMSTUDIO_TEST_SECONDS=7200` for two hours of generated layers. Run `caffeinate -i env STREAMSTUDIO_RTMP_TEST_PORT=19364 STREAMSTUDIO_TEST_SECONDS=7200 cargo run --locked -- --live-layer-test`. Monitor free space for both the temporary recording and the receiver file. The probe prints frame counts, repeats, queue drops, preview skips and stream state once per minute. Long runs leave the window free to move behind other windows. Keep the desktop session active. Only generated-layer checks support durations beyond two minutes.
+Use the local listener above and set `STREAMSTUDIO_TEST_SECONDS=7200` for two hours of generated layers. Run `caffeinate -i env STREAMSTUDIO_RTMP_TEST_PORT=19364 STREAMSTUDIO_TEST_SECONDS=7200 cargo run --locked -- --live-layer-test`. Monitor free space for both the temporary recording and the receiver file. The probe prints frame counts, repeats, queue drops, preview skips and stream state once per minute. Long runs leave the window free to move behind other windows. A macOS activity token limits App Nap while an output is active. The recorder attempts to finalize the partial file after an error. Check the log before using a partial recording. Keep the desktop session active. Only generated-layer checks support durations beyond two minutes.
 
 ### Independent output check
 

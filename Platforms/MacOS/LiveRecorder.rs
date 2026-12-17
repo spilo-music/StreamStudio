@@ -251,8 +251,12 @@ impl Recording {
             .name("StudioRecorder".into())
             .spawn(move || {
                 media_priority();
+                let _activity = OutputActivity::begin();
                 recorder.run(path, size, ready).map_err(|e| {
                     let text = e.to_string();
+                    if crate::layer_probe() {
+                        eprintln!("Recorder failed: {text}");
+                    }
                     let _ = errors.send(text.clone());
                     text
                 })
@@ -439,8 +443,13 @@ impl Output {
     }
 
     fn hold_until(&mut self, buffer: &CVPixelBuffer, end: i64) -> Result<()> {
-        if end - self.next > FPS as i64 * 2 {
-            return Err("Video clock discontinuity".into());
+        let gap = end - self.next;
+        if gap > i64::from(FPS) * 2 {
+            eprintln!("Video clock gap: {gap} frames at {}", self.next);
+            // Bound recovery work on bad timestamps or a long system suspension.
+            if gap > i64::from(FPS) * 30 {
+                return Err("Video clock discontinuity".into());
+            }
         }
         while self.next < end {
             self.emit(buffer)?;
@@ -483,6 +492,29 @@ fn frame_index(delta: i64, next: i64) -> i64 {
         next
     } else {
         nearest
+    }
+}
+
+// App Nap may coalesce frame timers when the preview is covered. Scope the
+// activity to the recorder thread so errors and normal stops release it alike.
+struct OutputActivity(
+    objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2::runtime::NSObjectProtocol>>,
+);
+impl OutputActivity {
+    fn begin() -> Self {
+        use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
+        Self(
+            NSProcessInfo::processInfo().beginActivityWithOptions_reason(
+                NSActivityOptions::UserInitiated,
+                &NSString::from_str("StreamStudio live video and audio output"),
+            ),
+        )
+    }
+}
+impl Drop for OutputActivity {
+    fn drop(&mut self) {
+        // SAFETY: this is the unique activity token returned by beginActivity above.
+        unsafe { objc2_foundation::NSProcessInfo::processInfo().endActivity(&self.0) }
     }
 }
 
@@ -597,90 +629,103 @@ impl Recorder {
         let mut max_delay = 0;
         let mut report = Instant::now();
         let mut scratch = Vec::with_capacity(4096);
-        loop {
-            for request in self.requests.try_iter() {
-                out.change(request);
-            }
-            let stopping = self.stop.load(Ordering::Acquire);
-            let sample = self.frames.recv_timeout(Duration::from_millis(18));
-            let idle = sample.is_err();
-            if let Ok((buffer, pts)) = sample {
-                let time = ticks(pts)?;
-                if time >= self.cutoff.load(Ordering::Acquire) {
-                    continue;
+        let result = (|| -> Result<()> {
+            loop {
+                for request in self.requests.try_iter() {
+                    out.change(request);
                 }
-                let epoch = *base.get_or_insert(time);
-                for (pts, change) in self.events.try_iter() {
-                    out.pending.push_back((ticks(pts)? - epoch, change));
-                }
-                let delay = ticks(clock.time())? - time;
-                max_delay = max_delay.max(delay);
-                if delay > 3 * TICKS {
-                    self.budget.pressure();
-                }
-                if report.elapsed() >= Duration::from_secs(60) {
-                    eprintln!(
-                        "Output frames={} repeats={} video_drops={} audio_drops={} preview_skips={} network={} network_skips={}",
-                        out.next,
-                        out.repeated,
-                        self.drops.load(Ordering::Relaxed),
-                        self.audio_drops.load(Ordering::Relaxed),
-                        self.budget.skipped.load(Ordering::Relaxed),
-                        out.broadcast
-                            .as_ref()
-                            .map_or("off", |b| b.publisher.status.state()),
-                        out.broadcast.as_ref().map_or(0, |b| b.skipped())
-                    );
-                    report = Instant::now();
-                }
-                let delta = time - epoch;
-                let index = frame_index(delta, out.next);
-                received += 1;
-                if index < out.next {
-                    // Save an unused oversampled image for a gap in the next slot.
-                    spare = Some((buffer, delta));
-                } else {
-                    if let Some((candidate, pts)) = spare.take()
-                        && index > out.next
-                        && (out.next * TICKS - pts).abs() <= TICKS
-                    {
-                        out.test_pulse(&candidate, pts)?;
-                        out.emit(&candidate)?;
-                        previous = Some(candidate);
+                let stopping = self.stop.load(Ordering::Acquire);
+                let sample = self.frames.recv_timeout(Duration::from_millis(18));
+                let idle = sample.is_err();
+                if let Ok((buffer, pts)) = sample {
+                    let time = ticks(pts)?;
+                    if time >= self.cutoff.load(Ordering::Acquire) {
+                        continue;
                     }
-                    if let Some(ref last) = previous {
-                        out.hold_until(last, index)?;
+                    let epoch = *base.get_or_insert(time);
+                    for (pts, change) in self.events.try_iter() {
+                        out.pending.push_back((ticks(pts)? - epoch, change));
                     }
-                    out.test_pulse(&buffer, delta)?;
-                    out.emit(&buffer)?;
-                    previous = Some(buffer);
+                    let delay = ticks(clock.time())? - time;
+                    max_delay = max_delay.max(delay);
+                    if delay > 3 * TICKS {
+                        self.budget.pressure();
+                    }
+                    if report.elapsed() >= Duration::from_secs(60) {
+                        eprintln!(
+                            "Output frames={} repeats={} video_drops={} audio_drops={} preview_skips={} network={} network_skips={}",
+                            out.next,
+                            out.repeated,
+                            self.drops.load(Ordering::Relaxed),
+                            self.audio_drops.load(Ordering::Relaxed),
+                            self.budget.skipped.load(Ordering::Relaxed),
+                            out.broadcast
+                                .as_ref()
+                                .map_or("off", |b| b.publisher.status.state()),
+                            out.broadcast.as_ref().map_or(0, |b| b.skipped())
+                        );
+                        report = Instant::now();
+                    }
+                    let delta = time - epoch;
+                    let index = frame_index(delta, out.next);
+                    received += 1;
+                    if index < out.next {
+                        // Save an unused oversampled image for a gap in the next slot.
+                        spare = Some((buffer, delta));
+                    } else {
+                        if let Some((candidate, pts)) = spare.take()
+                            && index > out.next
+                            && (out.next * TICKS - pts).abs() <= TICKS
+                        {
+                            out.test_pulse(&candidate, pts)?;
+                            out.emit(&candidate)?;
+                            previous = Some(candidate);
+                        }
+                        if let Some(ref last) = previous {
+                            out.hold_until(last, index)?;
+                        }
+                        out.test_pulse(&buffer, delta)?;
+                        out.emit(&buffer)?;
+                        previous = Some(buffer);
+                    }
+                } else if stopping {
+                    break;
                 }
-            } else if stopping {
-                break;
+                if let Some(epoch) = base {
+                    for packet in self.sound.try_iter().take(64) {
+                        mix_packet(&mut self.bus, &mut out.mixer, packet, epoch, &mut scratch)?;
+                    }
+                    if idle && let Some(ref last) = previous {
+                        let wall =
+                            ticks(clock.time())?.min(self.cutoff.load(Ordering::Acquire)) - epoch;
+                        out.hold_until(last, wall.div_euclid(TICKS) - 6)?;
+                    }
+                }
             }
-            if let Some(epoch) = base {
-                for packet in self.sound.try_iter().take(64) {
-                    mix_packet(&mut self.bus, &mut out.mixer, packet, epoch, &mut scratch)?;
-                }
-                if idle && let Some(ref last) = previous {
-                    let wall =
-                        ticks(clock.time())?.min(self.cutoff.load(Ordering::Acquire)) - epoch;
-                    out.hold_until(last, wall.div_euclid(TICKS) - 6)?;
-                }
+            let epoch = base.ok_or("Recording stopped before the first video frame")?;
+            for packet in self.sound.try_iter() {
+                mix_packet(&mut self.bus, &mut out.mixer, packet, epoch, &mut scratch)?
             }
+            if let Some(ref last) = previous {
+                out.hold_until(
+                    last,
+                    (ticks(clock.time())?.min(self.cutoff.load(Ordering::Acquire)) - epoch)
+                        .div_euclid(TICKS),
+                )?;
+            }
+            out.sound_until(out.next)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            // End at the last accepted video timestamp. Preserve the original
+            // capture error even when the asset writer itself has failed.
+            match out.finish_file() {
+                Ok(Some(_)) => eprintln!("Partial recording finalized at frame {}", out.next),
+                Err(_) => eprintln!("Partial recording could not be finalized"),
+                _ => {}
+            }
+            return Err(error);
         }
-        let epoch = base.ok_or("Recording stopped before the first video frame")?;
-        for packet in self.sound.try_iter() {
-            mix_packet(&mut self.bus, &mut out.mixer, packet, epoch, &mut scratch)?
-        }
-        if let Some(ref last) = previous {
-            out.hold_until(
-                last,
-                (ticks(clock.time())?.min(self.cutoff.load(Ordering::Acquire)) - epoch)
-                    .div_euclid(TICKS),
-            )?;
-        }
-        out.sound_until(out.next)?;
         let path = out.finish_file()?;
         println!(
             "Preview pressure skips={}",
