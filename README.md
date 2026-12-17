@@ -1,4 +1,26 @@
-# StreamStudio
+# StreamStudio 2.0 for macOS
+
+[Migration checklist and status](RustRewriteTODO.md) · [Windows baseline](https://github.com/spilo-music/StreamStudio/tree/main)
+
+This branch is a Rust and Tauri 2 prototype. The capture view reuses Vue 3, Pinia, PrimeVue, Tailwind and the existing studio theme. The full StudioView, streaming, accounts and updates are pending. The legacy sources remain available for migration tests.
+
+## Local development
+
+Use macOS 15+, Rust stable (2024 edition), Apple Command Line Tools with Swift, and Bun 1.3+. Run from the repository root.
+
+```sh
+bun run setup
+bun run dev
+```
+
+Choose **Find displays** to request screen access. Select a display and start a silent preview or a recording. Audio inputs default to off. Stop preview before recording. Stop recording before opening the MP4 in Movies/StreamStudio. Record only content you have permission to capture.
+
+Run `bun run test` for the Rust and frontend suites. Run `bun run lint` after building the UI. The Windows PowerShell updater tests run only on Windows. The old Electron main and preload sources are outside the Tauri build and type checks.
+
+## Windows 0.3.28 reference
+
+The remaining sections describe the historical Windows implementation on main. Its build commands do not apply to this branch.
+
 
 A Windows desktop streaming application built on libobs (OBS Studio's core library). A native C++ backend owns capture, encoding and output. An Electron + Vue + Tailwind frontend owns the UI. The two are separate processes joined by a versioned JSON protocol over a loopback WebSocket.
 

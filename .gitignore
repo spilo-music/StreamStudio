@@ -16,3 +16,5 @@ Frontend/Resources/oauth.default.json
 
 /ThirdParty/
 /Website/
+/target/
+/Apps/Desktop/gen/

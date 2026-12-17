@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "Source/Renderer/**/*.ts",
+    "Source/Renderer/**/*.vue",
+    "Source/Common/**/*.ts",
+    "vite.config.ts",
+    "tailwind.config.ts"
+  ]
+}

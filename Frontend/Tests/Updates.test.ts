@@ -332,7 +332,7 @@ function runApply(root: string): { ok: boolean; message: string } {
   }
 }
 
-describe('apply script', () => {
+describe.skipIf(process.platform !== 'win32')('apply script', () => {
   function fakeInstall(folder: string): { root: string; install: string; stage: string } {
     const root = temporary()
     const install = join(root, folder, 'StreamStudio')

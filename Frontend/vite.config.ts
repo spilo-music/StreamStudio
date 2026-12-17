@@ -19,6 +19,7 @@ export default defineConfig({
   build: {
     outDir: resolve(import.meta.dirname, 'Dist/Renderer'),
     emptyOutDir: true,
-    target: 'chrome140'
+    rollupOptions: { input: resolve(import.meta.dirname, 'Source/Renderer/Index.html') },
+    target: 'safari18'
   }
 })

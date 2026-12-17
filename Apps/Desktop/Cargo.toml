@@ -1,0 +1,25 @@
+[package]
+name = "streamstudio"
+version = "2.0.0-alpha.1"
+edition = "2024"
+publish = false
+default-run = "StreamStudio"
+build = "Build.rs"
+
+[[bin]]
+name = "StreamStudio"
+path = "Source/Main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+screencapturekit = { version = "12", features = ["macos_15_0"] }
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]

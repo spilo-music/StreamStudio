@@ -3,31 +3,24 @@
   "version": "0.3.28",
   "private": true,
   "type": "module",
-  "main": "Dist/Main/Main.js",
   "scripts": {
-    "build:main": "bun build Source/Main/Main.ts --outdir Dist/Main --target node --format esm --external electron",
-    "build:preload": "bun build Source/Preload/Preload.ts --outfile Dist/Preload/Preload.cjs --target node --format cjs --external electron && bun build Source/Preload/AuthPreload.ts --outfile Dist/Preload/AuthPreload.cjs --target node --format cjs --external electron",
     "build:renderer": "bunx --bun vite build",
-    "build:xbox": "bun build Source/XboxPlayer/Player.ts --outfile Dist/XboxPlayer/Player.js --target browser && bun Scripts/CopyXboxPlayer.ts",
-    "build": "bun run build:main && bun run build:preload && bun run build:xbox && bun run build:renderer",
     "dev:renderer": "bunx --bun vite --port 5173 --strictPort",
-    "start": "bunx --bun electron .",
-    "typecheck": "bunx --bun vue-tsc --noEmit",
-    "lint": "bunx --bun eslint Source Tests && bunx --bun prettier --check Source Tests",
+    "lint": "bunx --bun eslint Source/Renderer Source/Common Tests && bunx --bun prettier --check Source Tests",
     "format": "bunx --bun prettier --write Source Tests",
     "test": "bun test",
-    "package": "bun Scripts/StageOauth.ts && bunx --bun electron-builder --config ElectronBuilder.json --win"
+    "build": "bun run build:renderer",
+    "typecheck": "bunx --bun vue-tsc --noEmit -p DesktopConfig.json"
   },
   "devDependencies": {
     "@eslint/js": "^9.33.0",
     "@fontsource-variable/inter": "^5.3.0",
     "@primeuix/themes": "2.0.3",
+    "@tauri-apps/cli": "^2",
     "@types/bun": "^1.3.0",
     "@types/node": "^24.0.0",
     "@vitejs/plugin-vue": "^6.0.1",
     "autoprefixer": "^10.4.21",
-    "electron": "^45.2.3",
-    "electron-builder": "^26.0.12",
     "eslint": "^9.33.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-vue": "^10.4.0",
@@ -47,7 +40,9 @@
     "xal-node": "1.1.6-beta2"
   },
   "trustedDependencies": [
-    "electron",
     "esbuild"
-  ]
+  ],
+  "dependencies": {
+    "@tauri-apps/api": "^2.0.0"
+  }
 }

@@ -1,0 +1,29 @@
+{
+  "productName": "StreamStudio",
+  "version": "2.0.0-alpha.1",
+  "identifier": "music.spilo.streamstudio.preview",
+  "build": {
+    "frontendDist": "../../Frontend/Dist/Renderer"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "StreamStudio",
+        "url": "Index.html",
+        "width": 1120,
+        "height": 720,
+        "minWidth": 800,
+        "minHeight": 520
+      }
+    ]
+  },
+  "bundle": {
+    "icon": [
+      "../../Installer/Assets/Icon.png"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "15.0"
+    },
+    "active": true
+  }
+}

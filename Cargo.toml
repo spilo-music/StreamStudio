@@ -1,0 +1,3 @@
+[workspace]
+members = ["Apps/Desktop"]
+resolver = "3"
