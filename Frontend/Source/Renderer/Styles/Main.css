@@ -120,8 +120,8 @@
 .studio-grid {
   display: grid;
   gap: 0.375rem;
-  grid-template-columns: minmax(8rem, 1fr) minmax(8rem, 1fr) minmax(0, 2.6fr);
-  grid-template-rows: minmax(0, 1fr) clamp(15rem, 32vh, 20rem);
+  grid-template-columns: minmax(12rem, 1fr) minmax(16rem, 1.25fr) minmax(0, 1.85fr);
+  grid-template-rows: minmax(0, 1fr) clamp(12rem, 32vh, 20rem);
   grid-template-areas:
     'preview preview preview'
     'scenes sources mixer';
@@ -251,4 +251,11 @@
   width: 100%;
   padding: 0.1rem 0.4rem;
   font-size: 11px;
+}
+
+@media (max-width: 900px) {
+  .studio-grid .widget-card > header {
+    gap: 0.375rem;
+    padding-inline: 0.625rem;
+  }
 }

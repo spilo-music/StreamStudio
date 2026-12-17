@@ -131,6 +131,8 @@ fn live_audio_inputs() -> Result<()> {
     let mut delays: [Vec<i64>; 2] = Default::default();
     let mut tracks = [Track::default(), Track::default()];
     let mut bus = Bus {
+        filters: Default::default(),
+        chains: Default::default(),
         channels: Default::default(),
         clocks: Default::default(),
     };

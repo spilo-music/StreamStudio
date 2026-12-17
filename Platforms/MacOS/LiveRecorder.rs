@@ -1,3 +1,8 @@
+use studio_engine::{
+    filters::{Chain, Settings},
+    publish::Status,
+};
+type Filters = Arc<std::sync::Mutex<[Settings; 2]>>;
 use crate::movie_audio::{Change, Playback};
 use apple_cf::{
     cm::{CMClock, CMSampleBuffer, CMTime},
@@ -28,6 +33,8 @@ const TICKS: i64 = BLOCK as i64;
 
 #[derive(Clone, Default)]
 pub struct Inputs {
+    pub broadcast: Option<crate::network_output::Options>,
+    pub filters: [Settings; 2],
     pub port: Option<u16>,
     pub studio: bool,
     pub movies: Vec<(String, f32)>,
@@ -78,6 +85,8 @@ impl Channel {
 }
 struct Audio(CMSampleBuffer, usize);
 struct Bus {
+    filters: Filters,
+    chains: [Chain; 2],
     channels: Arc<[Channel; 2]>,
     clocks: [InputClock; 2],
 }
@@ -109,6 +118,8 @@ impl VideoHandler {
 }
 
 pub struct Recording {
+    pub network: Arc<Status>,
+    pub filters: Filters,
     pub stream_failed: Arc<AtomicBool>,
     pub listening: Arc<AtomicBool>,
     pub monitor: mpsc::Receiver<[u8; BLOCK * 4]>,
@@ -170,12 +181,17 @@ impl Recording {
         let (speaker, monitor) = mpsc::sync_channel(6);
         let listening = Arc::<AtomicBool>::default();
         let stream_failed = Arc::<AtomicBool>::default();
+        let network = Arc::<Status>::default();
+        let filters = Arc::new(std::sync::Mutex::new(inputs.filters));
         let recorder = Recorder {
+            network: network.clone(),
             events,
             speaker,
             listening: listening.clone(),
             stream_failed: stream_failed.clone(),
             bus: Bus {
+                filters: filters.clone(),
+                chains: Default::default(),
                 channels: channels.clone(),
                 clocks: Default::default(),
             },
@@ -206,6 +222,8 @@ impl Recording {
         Ok((
             Self {
                 channels,
+                network,
+                filters,
                 monitor,
                 listening,
                 stream_failed,
@@ -268,6 +286,7 @@ fn append(mut write: impl FnMut() -> std::result::Result<(), AVWriterError>) -> 
 }
 
 struct Recorder {
+    network: Arc<Status>,
     events: mpsc::Receiver<(CMTime, Change)>,
     speaker: mpsc::SyncSender<[u8; BLOCK * 4]>,
     listening: Arc<AtomicBool>,
@@ -284,6 +303,7 @@ struct Recorder {
 }
 
 struct Output {
+    broadcast: Option<crate::network_output::Broadcast>,
     playback: Playback,
     pending: std::collections::VecDeque<(i64, Change)>,
     speaker: mpsc::SyncSender<[u8; BLOCK * 4]>,
@@ -329,6 +349,12 @@ impl Output {
                 if let Some(stream) = &self.stream {
                     stream.send(b'A', position, &pcm);
                 }
+                if let Some(b) = &mut self.broadcast
+                    && b.audio.push(&pcm, &b.publisher).is_err()
+                {
+                    b.publisher.status.fail();
+                    self.broadcast = None;
+                }
                 self.sound_blocks += 1;
             }
         }
@@ -342,15 +368,27 @@ impl Output {
             Some(compositor) => compositor.render(&surface)?,
             None => &surface,
         };
+        let force = self
+            .broadcast
+            .as_mut()
+            .is_some_and(|b| b.prepare(&self.encoder));
         let encoded = self.encoder.encode_with_properties(
             image,
             pts,
-            FrameProperties::new().with_force_key_frame(self.next == 0),
+            FrameProperties::new().with_force_key_frame(self.next == 0 || force),
         )?;
         let sample = encoded.cm_sample_buffer().ok_or("Missing H.264 sample")?;
         append(|| self.writer.append_sample(self.video, sample))?;
         if let Some(stream) = &self.stream {
             stream.send(b'V', self.next * TICKS, &encoded.data);
+        }
+        if let Some(b) = &self.broadcast {
+            b.publisher.send(
+                self.next * TICKS,
+                true,
+                crate::network_output::idr(&encoded.data),
+                &encoded.data,
+            );
         }
         self.next += 1;
         self.sound_until(self.next - DELAY)
@@ -423,7 +461,12 @@ impl Recorder {
                 .with_hardware_acceleration(mode)
                 .with_real_time(true)
                 .with_allow_frame_reordering(false)
-                .with_average_bit_rate(12_000_000)
+                .with_average_bit_rate(
+                    self.inputs
+                        .broadcast
+                        .as_ref()
+                        .map_or(12_000_000, |b| b.bitrate as i32 * 1000),
+                )
                 .with_expected_frame_rate(FPS.into())
                 .with_max_keyframe_interval(FPS * 2)
                 .build()
@@ -466,9 +509,26 @@ impl Recorder {
             }
             stream.send(b'C', 0, &data);
         }
+        let broadcast = if let Some(opts) = self.inputs.broadcast.take() {
+            let config = warm
+                .cm_sample_buffer()
+                .and_then(|s| s.format_description())
+                .ok_or("Missing video format")?
+                .video_parameter_sets()
+                .map_err(|_| "Missing AVC headers")?;
+            Some(crate::network_output::Broadcast::start(
+                opts,
+                self.network.clone(),
+                &config.parameter_sets,
+                config.nal_unit_header_length,
+            )?)
+        } else {
+            None
+        };
         drop(warm);
         drop(surface);
-        let audio = if self.inputs.studio
+        let audio = if broadcast.is_some()
+            || self.inputs.studio
             || !self.inputs.movies.is_empty()
             || self.inputs.system.is_some()
             || self.inputs.mic.is_some()
@@ -481,6 +541,7 @@ impl Recorder {
         writer.start_session(CMTime::new(0, FPS))?;
         ready.send(())?;
         let mut out = Output {
+            broadcast,
             playback,
             stream,
             pending: Default::default(),
@@ -629,6 +690,11 @@ fn mix_packet(
     let channel = &bus.channels[index];
     let gain = f32::from_bits(channel.gain.load(Ordering::Relaxed));
     let offset = i64::from(channel.delay.load(Ordering::Relaxed)) * 48;
+    let settings = bus
+        .filters
+        .lock()
+        .map_err(|_| "Filter settings unavailable")?[index];
+    bus.chains[index].process(settings, rate, scratch);
     channel.measure(scratch, gain);
     bus.clocks[index].mix(
         mixer,

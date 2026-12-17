@@ -1,10 +1,20 @@
 <script setup lang="ts">
+import { MonitorPlay, Play, Square, RefreshCw, SlidersHorizontal } from 'lucide-vue-next'
+import type { StreamStartMultiRequest, StreamState } from '@Protocol/ProtocolTypes'
+import { useSettingsStore } from '../Stores/SettingsStore'
 import LayerControls from '../Components/Layout/LayerControls.vue'
 import PreviewOverlay from '../Components/Layout/PreviewOverlay.vue'
 import { sceneLayers } from '../Services/SceneLayers'
 import { AudioMonitor } from '../Services/AudioMonitor'
 import { invoke } from '@tauri-apps/api/core'
-import { capture, channels, collection, publish } from '../Services/NativeStudio'
+import {
+  capture,
+  channels,
+  collection,
+  publish,
+  filterSettings,
+  broadcastState
+} from '../Services/NativeStudio'
 import {
   WindowKind,
   MovieKind,
@@ -115,6 +125,10 @@ function probeOverlay() {
     localStorage.removeItem(key)
   }
 }
+const settings = useSettingsStore()
+const optionsOpen = ref(false)
+let destinationId = ''
+let lastState: StreamState = 'Idle'
 const busy = capture.busy
 const ui = useUiStore()
 const audio = useAudioStore()
@@ -126,6 +140,20 @@ async function meters(token: number) {
     if (streaming.value && (await invoke<boolean>('stream_failed'))) {
       streaming.value = false
       error.value = 'Local stream disconnected. Recording continues.'
+    }
+    if (destinationId) {
+      const [state, rate] = await invoke<[StreamState, number]>('broadcast_status')
+      if (token !== generation) return
+      capture.rate.value = state === 'Live' ? rate : 0
+      if (state !== lastState) {
+        lastState = state
+        const reason =
+          state === 'Failed'
+            ? 'Streaming failed. Check the server and key. Local recording continues.'
+            : ''
+        if (reason) error.value = reason
+        broadcastState(destinationId, state, reason)
+      }
     }
     const levels = await invoke<[number, number][]>('audio_levels')
     if (token !== generation) return
@@ -202,7 +230,14 @@ async function preview(token: number) {
       const { x, y, width, height } = canvas.value.getBoundingClientRect()
       try {
         const sent = await invoke<boolean>('gpu_frame', {
-          bounds: { x, y, width, height, viewport: window.innerWidth }
+          bounds: {
+            x,
+            y,
+            width,
+            height,
+            viewport: window.innerWidth,
+            viewport_height: window.innerHeight
+          }
         })
         if (token !== generation) return
         if (isEditing()) await invoke('clear_preview')
@@ -285,7 +320,21 @@ async function toggleMonitor() {
 let layerTest = false
 let probePort: number | null = null
 let probeScene: SceneCollection | undefined
-async function start(record: boolean, probe = false) {
+async function start(record: boolean, probe = false, request?: StreamStartMultiRequest) {
+  optionsOpen.value = false
+  const destination = request?.destinations[0]
+  const output = settings.current.output
+  const broadcast = destination
+    ? {
+        url: destination.url,
+        key: destination.key,
+        bitrate: request.bitrateKbps,
+        audio: output.audioBitrateKbps,
+        dynamic: settings.current.stream.dynamicBitrate ?? true,
+        retries: probe ? 4 : output.reconnect ? output.reconnectMaxRetries : 0,
+        delay: probe ? 1 : output.reconnectDelaySeconds
+      }
+    : null
   busy.value = true
   error.value = ''
   saved.value = ''
@@ -311,7 +360,7 @@ async function start(record: boolean, probe = false) {
       scene.add(TextKind, 'Studio Layers')
       probeScene = scene
       await invoke('start', {
-        output: { record: true, port: probePort },
+        output: { record: true, port: probePort, broadcast, filters: filterSettings() },
         target: { kind: 'Studio' },
         layers: sceneLayers(scene.current.value),
         gains: [null, null],
@@ -326,10 +375,20 @@ async function start(record: boolean, probe = false) {
             ? { kind: 'Window', id: picked.value?.id, pid: picked.value?.pid }
             : { kind: 'Display', id: selected.value },
         layers: sceneLayers(collection.current.value),
-        output: { record, port: record && port.value ? port.value : null },
+        output: {
+          record,
+          port: record && port.value ? port.value : null,
+          broadcast,
+          filters: filterSettings()
+        },
         gains: channels.map((c) => (c.muted ? null : c.volume)),
         delays: channels.map((c) => c.syncOffsetMs)
       })
+    if (destination) {
+      destinationId = destination.id
+      lastState = 'Starting'
+      broadcastState(destinationId, lastState)
+    }
     streaming.value = record && !!(probePort ?? port.value)
     active.value = record ? 'recording' : 'preview'
     capture.active.value = true
@@ -360,6 +419,11 @@ async function stop() {
   } catch (e) {
     error.value = [error.value, String(e)].filter(Boolean).join(' · ')
   } finally {
+    if (destinationId) {
+      broadcastState(destinationId, 'Idle')
+      destinationId = ''
+      capture.rate.value = 0
+    }
     capture.active.value = false
     capture.recording.value = false
     audio.clearLevels()
@@ -369,7 +433,7 @@ async function stop() {
 }
 
 onMounted(async () => {
-  capture.start = async () => {
+  capture.start = async (request) => {
     if (busy.value || capture.recording.value) return
     if (active.value) await stop()
     if (!hasLayers.value) {
@@ -380,7 +444,8 @@ onMounted(async () => {
       await refresh()
       if (isWindow.value || !selected.value) return
     }
-    await start(true)
+    await start(true, false, request)
+    if (request && error.value) throw new Error(error.value)
   }
   capture.stop = stop
   await stop()
@@ -399,7 +464,26 @@ onMounted(async () => {
     audio.channels.length !== 2
   ) {
     error.value = 'Studio panels, settings or mixer missing'
-  } else await start(true, true)
+  } else {
+    const testPort = await invoke<number | null>('rtmp_probe_port')
+    await start(
+      true,
+      true,
+      testPort
+        ? {
+            bitrateKbps: 4000,
+            destinations: [
+              {
+                id: 'Loopback',
+                protocol: 'Rtmp',
+                url: `rtmp://127.0.0.1:${String(testPort)}/live`,
+                key: 'fixture'
+              }
+            ]
+          }
+        : undefined
+    )
+  }
   if (active.value) {
     const token = generation
     if (probePort && probeScene) {
@@ -468,113 +552,164 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <div class="flex min-h-0 flex-1 flex-col items-center bg-surface-preview">
-    <div class="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden">
-      <PreviewOverlay v-if="active && editing" :fit="true" />
-      <canvas v-if="active" ref="canvas" class="h-full w-full object-contain" />
-      <div v-else class="flex flex-col items-center gap-2 text-xs text-content-secondary">
-        <div class="flex items-center gap-2">
-          <span v-if="!hasVideo">{{ hasLayers ? 'Studio scene' : 'Add a visible source' }}</span>
-          <button
-            v-else
-            :disabled="busy"
-            class="rounded bg-surface-hover px-3 py-2"
-            @click="refresh"
-          >
-            <template v-if="isWindow">Find windows</template>
-            <template v-else>
-              {{ displays.length ? 'Refresh displays' : 'Find displays' }}</template
-            >
-          </button>
-          <select
-            v-if="isWindow && choices.length"
-            v-model="picked"
-            aria-label="Window"
-            :disabled="busy"
-            class="max-w-72 rounded bg-surface-field p-2"
-          >
-            <option :value="undefined" disabled>Select window</option>
-            <option v-for="item in choices" :key="item.id" :value="item">{{ item.label }}</option>
-          </select>
-          <select
-            v-if="!isWindow && hasVideo && displays.length"
-            v-model="selected"
-            :disabled="busy"
-            class="rounded bg-surface-field p-2"
-            aria-label="Display"
-          >
-            <option v-for="(d, i) in displays" :key="d.id" :value="d.id">
-              Display {{ i + 1 }} · {{ d.width }} × {{ d.height }}
-            </option>
-          </select>
-          <button
-            v-if="ready"
-            :disabled="busy"
-            class="rounded bg-surface-hover px-3 py-2"
-            @click="start(false)"
-          >
-            Preview
-          </button>
-          <button :disabled="busy" class="rounded bg-surface-hover px-3 py-2" @click="calibrate">
-            {{ calibrating ? 'Encoding…' : 'Create test clip' }}
-          </button>
-        </div>
-        <button v-if="textLayer" :disabled="busy" @click="ui.openSourceProperties(textLayer.name)">
-          Edit text · {{ textLayer.name }}
-        </button>
-        <input
-          v-else
-          v-model="title"
-          type="text"
-          maxlength="48"
-          :disabled="busy"
-          class="w-72 rounded bg-surface-field px-3 py-1 text-content-primary"
-          aria-label="Lower third"
-          placeholder="Lower third · optional title"
-        />
-        <label class="flex items-center gap-2"
-          >Local stream · 127.0.0.1
-          <input
-            class="w-24 rounded bg-surface-field p-1"
-            :value="port ?? ''"
-            type="number"
-            placeholder="Off"
-            min="1024"
-            max="65535"
-            :disabled="busy"
-            @change="port = Number(($event.target as HTMLInputElement).value) || null"
-        /></label>
-        <span>H.264 · 60 FPS · Movies/StreamStudio · Unmute inputs before recording</span>
-      </div>
-    </div>
-    <LayerControls v-if="active && editing && !layerTest" />
-    <div
-      v-if="active"
-      class="flex flex-wrap shrink-0 items-center justify-center gap-3 p-1 text-xs"
-    >
-      {{ active === 'preview' ? 'Preview' : 'Recording' }} ·
+  <Teleport defer to="#preview-tools">
+    <template v-if="!active">
+      <select
+        v-if="isWindow && choices.length"
+        v-model="picked"
+        aria-label="Window"
+        :disabled="busy"
+        class="max-w-48 truncate rounded bg-surface-field p-1.5"
+      >
+        <option :value="undefined" disabled>Select window</option>
+        <option v-for="item in choices" :key="item.id" :value="item">{{ item.label }}</option>
+      </select>
+      <select
+        v-if="!isWindow && hasVideo && displays.length"
+        v-model="selected"
+        aria-label="Display"
+        :disabled="busy"
+        class="max-w-48 truncate rounded bg-surface-field p-1.5"
+      >
+        <option v-for="(d, i) in displays" :key="d.id" :value="d.id">
+          Display {{ i + 1 }} · {{ d.width }} × {{ d.height }}
+        </option>
+      </select>
+      <button
+        v-if="hasVideo"
+        class="inline-flex items-center gap-1.5 rounded px-2 py-1.5 text-content-secondary hover:bg-surface-hover"
+        :disabled="busy"
+        @click="refresh"
+      >
+        <RefreshCw :size="13" />{{ isWindow ? 'Windows' : 'Displays' }}
+      </button>
+      <button
+        aria-label="Preview options"
+        title="Preview options"
+        :aria-pressed="optionsOpen"
+        class="rounded p-1.5 hover:bg-surface-hover"
+        @click="optionsOpen = !optionsOpen"
+      >
+        <SlidersHorizontal :size="15" />
+      </button>
+      <button
+        v-if="ready"
+        class="inline-flex items-center gap-1.5 rounded bg-surface-hover px-3 py-1.5"
+        :disabled="busy"
+        @click="start(false)"
+      >
+        <Play :size="12" /> Preview
+      </button>
+    </template>
+    <template v-else>
+      <span class="text-content-muted"
+        >{{ editing ? 'Edit' : metal ? 'Metal' : 'Canvas' }} · 1080p60</span
+      >
+      <span class="tabular-nums">{{ formatElapsed(elapsed) }}</span>
       <span v-if="streaming" class="text-green-400">Local stream</span>
       <button
         v-if="active === 'recording'"
         title="Use headphones to avoid microphone feedback"
+        class="rounded bg-surface-hover px-2 py-1.5"
         @click="toggleMonitor"
       >
-        {{ listening ? 'Stop monitor' : 'Monitor · headphones' }}
+        {{ listening ? 'Stop monitor' : 'Monitor' }}
       </button>
       <template v-if="hasMovies">
-        <button @click="playback(capture.paused.value ? 'Play' : 'Pause')">
-          {{ capture.paused.value ? 'Resume media' : 'Pause media' }}
+        <button
+          class="rounded bg-surface-hover px-2 py-1.5"
+          @click="playback(capture.paused.value ? 'Play' : 'Pause')"
+        >
+          {{ capture.paused.value ? 'Resume' : 'Pause' }}
         </button>
-        <button @click="playback('Restart')">Restart media</button>
+        <button class="rounded bg-surface-hover px-2 py-1.5" @click="playback('Restart')">
+          Restart
+        </button>
       </template>
-      <button class="rounded bg-surface-hover px-2 py-1" @click="toggleLayout">
+      <button class="rounded bg-surface-hover px-2 py-1.5" @click="toggleLayout">
         {{ editing ? 'Done' : 'Edit layout' }}
       </button>
-      {{ editing ? 'Shift · stretch / Option · unsnap' : metal ? 'Metal' : 'Canvas fallback' }} ·
-      {{ formatElapsed(elapsed) }}
-      <button v-if="active === 'preview'" :disabled="busy" @click="stop">Stop preview</button>
+      <button
+        v-if="active === 'preview'"
+        :disabled="busy"
+        class="inline-flex items-center gap-1.5 rounded bg-surface-hover px-2 py-1.5"
+        @click="stop"
+      >
+        <Square :size="11" />Stop
+      </button>
+    </template>
+  </Teleport>
+  <div class="mx-1.5 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+    <div class="relative min-h-0 flex-1 overflow-hidden bg-surface-preview">
+      <canvas
+        v-if="active"
+        id="preview-canvas"
+        ref="canvas"
+        :style="{ visibility: metal && !editing ? 'hidden' : 'visible' }"
+        class="absolute inset-0 h-full w-full object-contain"
+      />
+      <div
+        v-else
+        class="absolute inset-0 flex items-center justify-center"
+        style="container-type: size"
+      >
+        <button
+          class="flex aspect-video max-h-full max-w-full flex-col items-center justify-center gap-2 rounded-sm border border-white/10 bg-white/[0.025] text-xs text-content-muted hover:bg-white/[0.045]"
+          style="width: min(100cqw, 177.777cqh)"
+          :disabled="busy || !hasLayers"
+          @click="ready ? start(false) : refresh()"
+        >
+          <MonitorPlay :size="28" :stroke-width="1.5" />
+          <span class="text-content-secondary">{{
+            !hasLayers
+              ? 'Add a visible source'
+              : ready
+                ? 'Start preview'
+                : isWindow
+                  ? 'Choose a window above'
+                  : 'Find displays'
+          }}</span>
+          <span class="text-2xs">1920 × 1080 · 60 FPS</span>
+        </button>
+      </div>
+      <PreviewOverlay v-if="active && editing" :fit="true" />
     </div>
-    <p v-if="error || saved" class="max-w-full truncate p-1 text-xs" :title="error || saved">
+    <div
+      v-if="optionsOpen && !active"
+      class="flex max-h-24 flex-wrap items-center justify-center gap-3 overflow-auto px-2 py-2 text-xs"
+    >
+      <button v-if="textLayer" :disabled="busy" @click="ui.openSourceProperties(textLayer.name)">
+        Edit text
+      </button>
+      <input
+        v-else
+        v-model="title"
+        type="text"
+        maxlength="48"
+        :disabled="busy"
+        class="w-52 rounded bg-surface-field p-1.5"
+        aria-label="Lower third"
+        placeholder="Optional title"
+      />
+      <label
+        >Local test port
+        <input
+          type="number"
+          :value="port ?? ''"
+          class="w-20 rounded bg-surface-field p-1.5"
+          min="1024"
+          max="65535"
+          placeholder="Off"
+          @change="port = Number(($event.target as HTMLInputElement).value) || null"
+      /></label>
+      <button :disabled="busy" class="rounded bg-surface-hover px-2 py-1.5" @click="calibrate">
+        {{ calibrating ? 'Encoding…' : 'Create test clip' }}
+      </button>
+    </div>
+    <div v-if="active && editing && !layerTest" class="max-h-[42%] shrink-0 overflow-y-auto">
+      <LayerControls />
+    </div>
+    <p v-if="error || saved" class="truncate px-2 py-1 text-xs" :title="error || saved">
       {{ error || saved }}
     </p>
   </div>

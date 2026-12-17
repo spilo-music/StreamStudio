@@ -2,7 +2,7 @@
 
 [Migration checklist and status](RustRewriteTODO.md) · [Windows baseline](https://github.com/spilo-music/StreamStudio/tree/main)
 
-This branch is a Rust and Tauri 2 prototype. The original Vue StudioView from main loads at startup, including the scene and source panels, mixer, preview, settings and dialogs. NativeStudio connects the Pinia stores to Tauri. Scene edits persist in the local WebView profile. The Metal compositor mixes screen, camera, movie and bitmap layers at 1920 × 1080. Public streaming, accounts, updates, global hotkeys, audio filters and custom encoder profiles still need native services. The original Windows backend and installer remain on main. TypeScript migration tests still use selected legacy services.
+This branch is a Rust and Tauri 2 prototype. The original Vue StudioView from main loads at startup, including the scene and source panels, mixer, preview, settings and dialogs. NativeStudio connects the Pinia stores to Tauri. Scene edits persist in the local WebView profile. The Metal compositor mixes screen, camera, movie and bitmap layers at 1920 × 1080. Accounts, updates, global hotkeys and custom encoder profiles still need native services. The original Windows backend and installer remain on main. TypeScript migration tests still use selected legacy services.
 
 ## Local development
 
@@ -13,7 +13,7 @@ bun run setup
 bun run dev
 ```
 
-Choose **Create test clip** to check the hardware H.264 encoder without granting screen or microphone access. This writes a two-second 1080p60 MP4 with stereo AAC to Movies/StreamStudio. The top strip flashes white at 0.5 and 1.5 seconds, accompanied by short tones. This button requires a hardware encoder. It does not measure live capture throughput.
+Open **Preview options** in the Stream Preview header and choose **Create test clip** to check the hardware H.264 encoder without granting screen or microphone access. This writes a two-second 1080p60 MP4 with stereo AAC to Movies/StreamStudio. The top strip flashes white at 0.5 and 1.5 seconds, accompanied by short tones. This button requires a hardware encoder. It does not measure live capture throughput.
 
 Run `cargo test -p studio-engine` for the portable clock, signal and preview buffer tests. After building the renderer, run `cargo test -p streamstudio encode_calibration_clip -- --ignored --nocapture` on a Mac to write a temporary clip and verify that a second write cannot overwrite it. The test prints the file path for playback checks.
 
@@ -21,8 +21,8 @@ Run `cargo test -p studio-engine` for the portable clock, signal and preview buf
 
 Use the original Scenes and Sources panels to add, rename, reorder and remove items while stopped. StreamStudio saves the active scene, source settings, visibility, lock state, list order and selected display in `streamstudio.scenes.v1` in local storage. Invalid documents are copied to a timestamped recovery key before defaults are restored. Clearing the app's WebView data removes the scenes.
 
-- **Display Capture** uses the display selected under **Find displays**.
-- **Window Capture** uses **Find windows** and an explicit choice in Stream Preview. The app checks the owner process and window ID before capture. Select the window again after switching scenes or restarting. Window titles and process IDs are excluded from the saved scene.
+- **Display Capture** uses the display selected under **Displays**.
+- **Window Capture** uses **Windows** and an explicit choice in Stream Preview. The app checks the owner process and window ID before capture. Select the window again after switching scenes or restarting. Window titles and process IDs are excluded from the saved scene.
 - **Video Capture Device** lists cameras in Properties. Choose one explicitly. Preview or Record requests macOS camera access. The saved ID never falls back to another device.
 - **Media Source** accepts local MP4, MOV and M4V files with a video track readable by AVFoundation. The first audio track loops with the picture and joins the 48 kHz stereo recording mix. Set **Recording volume** in Properties while stopped (0–200%, default 100%). Use 0% to mute. Hiding a layer excludes its audio. Opacity only affects the image. Preview does not play audio through speakers. Keep the files in place. The scene stores absolute paths.
 - **Text**, **Color Source** and **Image** are independent layers. Choose a PNG, JPEG or WebP up to 8 MB for a logo. The stored bitmap is 40 × 40 pixels.
@@ -33,16 +33,33 @@ During preview or recording, choose **Edit layout**. Drag an unlocked source or 
 
 ## Live controls
 
-- **Pause media**, **Resume media** and **Restart media** affect all movie layers together. Pausing holds the picture and silences movie tracks. Live sources and recording continue.
+- **Pause**, **Resume** and **Restart** affect all movie layers together. Pausing holds the picture and silences movie tracks. Live sources and recording continue.
 - In **Edit layout**, set **Key** to Green or Blue and adjust strength. Brightness, contrast and saturation apply after keying. **Reset effects** also clears the key and color controls.
 - Choose Cut, Fade, Slide or Swipe in Scenes. Timed transitions use 50–5000 ms and blend from the last outgoing frame. Incoming movies restart and their audio cuts over at the start. Keep the same display and camera for live changes. Stop capture to change devices or switch window scenes.
-- During recording, **Monitor · headphones** plays the stereo mix at quarter gain on the default output. Use headphones to prevent feedback. Monitoring starts off and stops with recording. The monitoring path includes the 250 ms mix buffer plus Web Audio scheduling latency.
+- During recording, **Monitor** plays the stereo mix at quarter gain on the default output. Use headphones to prevent feedback. Monitoring starts off and stops with recording. The monitoring path includes the 250 ms mix buffer plus Web Audio scheduling latency.
+
+## RTMP and RTMPS
+
+1. Open **Settings → Stream** and enable one destination. Use a server with an application path such as `rtmps://example.org/live`. Enter the key separately. Only the server address persists. Prefer RTMPS for encrypted transport. Default ports are 443 and 1935 respectively for RTMPS and RTMP.
+2. Set the video target (500–50000 kb/s) and **Adaptive bitrate**. **Output** controls the AAC bitrate, reconnect delay and retry limit. The preview footer shows the encoder target. Congestion reduces it by 25%. A healthy queue restores 5% of the configured maximum every two seconds.
+3. Select the capture source and unmute the inputs you need. **Go Live** starts a local MP4 alongside the stream. Both share the H.264 encoder. **Stop Streaming** ends both. After retry exhaustion, use **Stop Recording** to finish the remaining local file.
+
+In **Audio Mixer**, open a channel’s settings and select **Voice filters**. RNNoise processes 48 kHz input as mono. Other rates bypass it. Gate, compressor and limiter use linked stereo gain. Changes apply before the channel fader and last for the current session.
+
+To test without a public service, start a local listener in a temporary directory, then run the debug app from the repository in a second terminal.
+
+```sh
+ffmpeg -listen 1 -i rtmp://127.0.0.1:19364/live/fixture -map 0 -c copy Fixture.flv
+STREAMSTUDIO_RTMP_TEST_PORT=19364 STREAMSTUDIO_TEST_SECONDS=12 cargo run --locked -- --live-layer-test
+```
+
+The fixture uses generated video and audio. Restart the listener with another filename during the run to test reconnection. Verify both segments with `ffmpeg -v error -xerror -i Fixture.flv -f null -`. FFmpeg is only a test receiver.
 
 ## Local stream prototype
 
-Start `cargo run -p studio-engine --example Receiver -- 19420` in a separate terminal. Enter 19420 under **Local stream** and start recording. Leave the field empty to disable it. Only use a trusted listener on this Mac. A failed initial connection cancels startup. Later disconnection or queue overflow stops transmission while recording continues.
+Start `cargo run -p studio-engine --example Receiver -- 19420` in a separate terminal. Enter 19420 in **Preview options → Local test port** and start recording. Leave the field empty to disable it. Only use a trusted listener on this Mac. A failed initial connection cancels startup. Later disconnection or queue overflow stops transmission while recording continues.
 
-The local TCP protocol starts with `SSP1`. Each packet carries a one-byte kind, signed 64-bit timestamp at 48 kHz, unsigned 32-bit payload length and payload. Header integers are big-endian. The initial C packet contains the NAL length field width and H.264 parameter sets prefixed by four-byte lengths. V carries AVCC video. A carries 800 stereo PCM16 frames in little-endian order. Timestamps advance independently per track. Public RTMP, RTMPS and SRT publishing are pending.
+The local TCP protocol starts with `SSP1`. Each packet carries a one-byte kind, signed 64-bit timestamp at 48 kHz, unsigned 32-bit payload length and payload. Header integers are big-endian. The initial C packet contains the NAL length field width and H.264 parameter sets prefixed by four-byte lengths. V carries AVCC video. A carries 800 stereo PCM16 frames in little-endian order. Timestamps advance independently per track.
 
 With the listener running, use `STREAMSTUDIO_TEST_PORT=19420 STREAMSTUDIO_TEST_SECONDS=10 cargo run --locked -- --live-layer-test` to exercise playback commands, all scene transitions, monitor PCM delivery and simultaneous local transmission. This check uses generated media and leaves the speakers silent.
 

@@ -13,10 +13,7 @@ const props = defineProps<{ channel: string }>()
 
 const audio = useAudioStore()
 const filters = computed(() => audio.filters[props.channel] ?? [])
-const methods = [
-  { label: t('RNNoise (best quality)'), value: 'rnnoise' },
-  { label: t('Speex (lighter on the processor)'), value: 'speex' }
-]
+const methods = [{ label: t('RNNoise · 48 kHz mono'), value: 'rnnoise' }]
 
 onMounted(() => {
   void audio.loadFilters(props.channel)
@@ -57,11 +54,7 @@ function changeMethod(value: string): void {
   <div class="flex flex-col gap-3">
     <div class="flex items-center justify-between gap-3">
       <p class="text-2xs text-content-muted">
-        {{
-          t(
-            'Filters work on this sound before it is mixed into the stream. Turn them on while you talk and listen with the headphone button.'
-          )
-        }}
+        {{ t('Filters apply before mixing. Use Monitor with headphones while recording.') }}
       </p>
       <div class="flex shrink-0 gap-2">
         <Button

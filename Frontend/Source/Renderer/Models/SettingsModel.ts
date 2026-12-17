@@ -54,6 +54,7 @@ export interface DestinationConfig {
 }
 
 export interface StreamSettings {
+  dynamicBitrate?: boolean
   bitrateKbps: number
   destinations: DestinationConfig[]
 }
@@ -113,7 +114,7 @@ export function createDefaultSettings(): AppSettings {
       captureProtection: 'Auto',
       language: DefaultLanguage
     },
-    stream: { bitrateKbps: 6000, destinations: [] },
+    stream: { dynamicBitrate: true, bitrateKbps: 6000, destinations: [] },
     output: {
       encoder: 'Auto',
       audioBitrateKbps: 160,

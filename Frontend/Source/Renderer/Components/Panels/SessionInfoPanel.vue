@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { capture } from '../../Services/NativeStudio'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import DestinationBadge from '@Renderer/Components/Common/DestinationBadge.vue'
@@ -69,7 +70,14 @@ const cells = computed(() => {
   return [
     { label: t('Uptime'), value: snapshot ? formatDuration(snapshot.uptimeSeconds) : '-' },
     { label: t('FPS'), value: snapshot ? snapshot.fps.toFixed(1) : '-' },
-    { label: t('Bitrate'), value: snapshot ? `${snapshot.bitrateKbps.toFixed(0)} kb/s` : '-' },
+    {
+      label: t('Bitrate'),
+      value: capture.rate.value
+        ? String(capture.rate.value) + ' kb/s'
+        : snapshot
+          ? `${snapshot.bitrateKbps.toFixed(0)} kb/s`
+          : '-'
+    },
     { label: t('Dropped'), value: snapshot ? String(snapshot.droppedFrames) : '-' },
     { label: t('CPU'), value: snapshot ? `${snapshot.cpuUsagePercent.toFixed(0)} %` : '-' }
   ]

@@ -1,3 +1,5 @@
+import { defaults, nativeFilters } from './NativeFilters'
+import type { StreamStartMultiRequest, StreamState } from '@Protocol/ProtocolTypes'
 import { sceneLayers } from './SceneLayers'
 import { invoke } from '@tauri-apps/api/core'
 import type { DesktopBridge } from '@Common/BridgeContract'
@@ -88,7 +90,8 @@ export const desktop: DesktopBridge = {
 }
 
 export const capture = {
-  start: unavailable as () => Promise<void>,
+  start: unavailable as (request?: StreamStartMultiRequest) => Promise<void>,
+  rate: ref(0),
   stop: unavailable as () => Promise<void>,
   active: ref(false),
   recording: ref(false),
@@ -106,6 +109,16 @@ export const channels: AudioChannelInfo[] = (['Output', 'Input'] as const).map((
   deviceId: 'default',
   syncOffsetMs: 0
 }))
+const filters = channels.map(() => defaults())
+export function filterSettings() {
+  return filters.map(nativeFilters)
+}
+export function broadcastState(id: string, state: StreamState, reason = '') {
+  publish('Stream.StateChanged', { state, reason })
+  publish('Stream.DestinationsChanged', {
+    destinations: state === 'Idle' || state === 'Stopping' ? [] : [{ id, state, reason }]
+  })
+}
 const listeners = new EventTarget()
 export function publish<K extends EventName>(name: K, detail: EventMap[K]) {
   listeners.dispatchEvent(new CustomEvent(name, { detail }))
@@ -162,7 +175,29 @@ const commands: Commands = {
     obsAvailable: false
   }),
   'Audio.List': () => ({ channels: channels.map((c) => ({ ...c })) }),
-  'Audio.GetFilters': () => ({ filters: [] }),
+  'Audio.GetFilters': (p) => ({
+    filters: structuredClone(filters[channels.findIndex((c) => c.name === p.name)] ?? [])
+  }),
+  'Audio.SetFilter': async (p) => {
+    const filter = filters[channels.findIndex((c) => c.name === p.name)]?.find(
+      (f) => f.kind === p.kind
+    )
+    if (!filter) throw new Error('Unknown filter')
+    filter.enabled = p.enabled
+    filter.values = JSON.parse(JSON.stringify(p.values)) as typeof filter.values
+    if (capture.recording.value) await invoke('set_filters', { filters: filterSettings() })
+    return {}
+  },
+  'Stream.StartMulti': async (request) => {
+    if (request.destinations.length !== 1 || request.destinations[0]?.protocol !== 'Rtmp')
+      throw new Error('Enable exactly one RTMP or RTMPS destination.')
+    if (!request.destinations[0].key.trim()) throw new Error('Enter a separate stream key.')
+    if (capture.recording.value || capture.busy.value)
+      throw new Error('Stop the recording before going live.')
+    await capture.start(request)
+    return {}
+  },
+  'Stream.Stop': () => capture.stop().then(() => ({})),
   'Audio.ListDevices': () => ({
     devices: channels.map((c) => ({
       id: 'default',

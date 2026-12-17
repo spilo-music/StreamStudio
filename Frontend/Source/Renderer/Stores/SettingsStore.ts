@@ -20,6 +20,7 @@ function loadPersisted(defaults: AppSettings): AppSettings {
     const stored = JSON.parse(raw) as Partial<Record<keyof AppSettings, object>>
     const storedStream = stored.stream as
       | {
+          dynamicBitrate?: boolean
           bitrateKbps?: number
           url?: string
           protocol?: 'Rtmp' | 'Srt'
@@ -47,6 +48,7 @@ function loadPersisted(defaults: AppSettings): AppSettings {
     return {
       general,
       stream: {
+        dynamicBitrate: storedStream?.dynamicBitrate ?? true,
         bitrateKbps: storedStream?.bitrateKbps ?? defaults.stream.bitrateKbps,
         destinations
       },

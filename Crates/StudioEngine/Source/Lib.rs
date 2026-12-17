@@ -64,3 +64,9 @@ pub mod audio;
 
 #[path = "Stream.rs"]
 pub mod stream;
+
+#[path = "Publish.rs"]
+pub mod publish;
+
+#[path = "Filters.rs"]
+pub mod filters;

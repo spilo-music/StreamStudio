@@ -10,3 +10,9 @@ path = "Source/Lib.rs"
 [[example]]
 name = "Receiver"
 path = "Examples/Receiver.rs"
+
+[dependencies]
+native-tls = "0.2"
+nnnoiseless = { version = "0.5", default-features = false }
+rml_rtmp = "0.8"
+url = "2"

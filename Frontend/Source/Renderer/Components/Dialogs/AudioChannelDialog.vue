@@ -19,14 +19,10 @@ const audio = useAudioStore()
 const ui = useUiStore()
 const page = ref<PageId>('General')
 const name = computed(() => ui.audioChannel ?? '')
-const pages = computed<{ id: PageId; icon: Component }[]>(() =>
-  name.value === 'Microphone'
-    ? [
-        { id: 'General', icon: SlidersHorizontal },
-        { id: 'Voice filters', icon: WandSparkles }
-      ]
-    : [{ id: 'General', icon: SlidersHorizontal }]
-)
+const pages: { id: PageId; icon: Component }[] = [
+  { id: 'General', icon: SlidersHorizontal },
+  { id: 'Voice filters', icon: WandSparkles }
+]
 const channel = computed(() => audio.channels.find((entry) => entry.name === name.value))
 const devices = computed(() =>
   audio.devices

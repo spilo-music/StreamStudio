@@ -8,6 +8,9 @@ import { t } from '@Renderer/Services/I18n'
 
 <template>
   <WidgetCard :title="t('Stream Preview')" :icon="Monitor">
+    <template #actions
+      ><div id="preview-tools" class="flex min-w-0 items-center gap-2 text-xs"
+    /></template>
     <PreviewCanvas />
     <template #footer>
       <SessionInfoPanel />

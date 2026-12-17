@@ -32,10 +32,7 @@ async function confirmDisconnect(): Promise<void> {
   }
 }
 
-const protocols = [
-  { label: t('RTMP / RTMPS'), value: 'Rtmp' },
-  { label: t('SRT'), value: 'Srt' }
-]
+const protocols = [{ label: t('RTMP / RTMPS'), value: 'Rtmp' }]
 
 function add(kind: (typeof DestinationKinds)[number]): void {
   model.value.destinations.push(createDestination(kind, model.value.destinations))
@@ -51,7 +48,7 @@ function remove(index: number): void {
     <p class="mb-3 text-2xs text-content-muted">
       {{
         t(
-          'Go Live streams to every enabled destination at once, with one shared encode. Stream keys are kept in memory only.'
+          'Enable one RTMP or RTMPS destination. Go Live also saves an MP4. Stream keys stay in memory.'
         )
       }}
     </p>
@@ -176,16 +173,24 @@ function remove(index: number): void {
     </div>
   </SettingsSection>
   <SettingsSection :title="t('Encoding')">
-    <SettingsRow :label="t('Video bitrate')" :hint="t('Kbps, shared by all destinations')">
+    <SettingsRow
+      :label="t('Video bitrate')"
+      :hint="t('Kbps · maximum when adaptive bitrate is enabled')"
+    >
       <InputNumber
         v-model="model.bitrateKbps"
         fluid
-        :min="100"
-        :max="100000"
+        :min="500"
+        :max="50000"
         :step="100"
         :use-grouping="false"
       />
     </SettingsRow>
+    <SettingsRow
+      label="Adaptive bitrate"
+      hint="Reduce video bitrate during network congestion and restore it gradually."
+      ><ToggleSwitch v-model="model.dynamicBitrate" aria-label="Adaptive bitrate"
+    /></SettingsRow>
   </SettingsSection>
   <Dialog
     :visible="disconnecting !== null"

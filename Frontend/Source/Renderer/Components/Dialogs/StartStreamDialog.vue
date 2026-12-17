@@ -50,14 +50,16 @@ const problems = computed(() => {
   const found = new Map<string, string>()
   for (const destination of enabled.value) {
     const problem = validateDestination(destination, accounts.isLinked(destination.kind))
-    if (problem !== null) {
+    if (!destination.key.trim() && !accounts.isLinked(destination.kind)) {
+      found.set(destination.id, t('The stream key is missing'))
+    } else if (problem !== null) {
       found.set(destination.id, problem)
     }
   }
   return found
 })
 
-const canStart = computed(() => enabled.value.length > 0 && problems.value.size === 0)
+const canStart = computed(() => enabled.value.length === 1 && problems.value.size === 0)
 
 function has(
   destination: DestinationConfig,
@@ -273,7 +275,7 @@ async function goLive(): Promise<void> {
     >
       {{
         t(
-          'Titles and categories are remembered for next time. Connected accounts get the title and category pushed automatically and need no stream key.'
+          'Enable one RTMP or RTMPS destination. Go Live also saves an MP4. Stop Streaming finishes both.'
         )
       }}
     </p>

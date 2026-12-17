@@ -23,12 +23,13 @@ pub struct Bounds {
     width: f64,
     height: f64,
     viewport: f64,
+    viewport_height: f64,
 }
 
 impl Bounds {
     fn fit(self, parent: NSSize, flipped: bool, aspect: f64) -> Option<NSRect> {
         let scale = parent.width / self.viewport;
-        if ![scale, self.width, self.height, aspect]
+        if ![scale, self.viewport_height, self.width, self.height, aspect]
             .iter()
             .all(|n| n.is_finite() && *n > 0.0)
             || self.x < 0.0
@@ -36,14 +37,17 @@ impl Bounds {
             || !self.x.is_finite()
             || !self.y.is_finite()
             || self.x + self.width > self.viewport + 1.0
-            || (self.y + self.height) * scale > parent.height + 1.0
+            || self.y + self.height > self.viewport_height + 1.0
+            || self.viewport_height * scale > parent.height + 1.0
         {
             return None;
         }
         let w = self.width.min(self.height * aspect) * scale;
         let h = w / aspect;
         let x = (self.x + self.width / 2.0) * scale - w / 2.0;
-        let y = (self.y + self.height / 2.0) * scale - h / 2.0;
+        // AppKit can include the title bar in the parent. WebView content is bottom aligned.
+        let inset = parent.height - self.viewport_height * scale;
+        let y = inset + (self.y + self.height / 2.0) * scale - h / 2.0;
         Some(NSRect::new(
             NSPoint::new(x, if flipped { y } else { parent.height - y - h }),
             NSSize::new(w, h),
@@ -255,6 +259,7 @@ mod tests {
             width: 200.,
             height: 100.,
             viewport: 200.,
+            viewport_height: 120.,
         };
         let size = NSSize::new(200., 120.);
         let fit = rect.fit(size, true, 0.5).unwrap();
@@ -280,8 +285,12 @@ mod tests {
             width: 100.,
             height: 100.,
             viewport: 200.,
+            viewport_height: 150.,
         };
         let size = NSSize::new(400., 300.);
+        let titled = NSSize::new(400., 332.);
+        assert_eq!(bounds.fit(titled, true, 2.).unwrap().origin.y, 102.);
+        assert_eq!(bounds.fit(titled, false, 2.).unwrap().origin.y, 130.);
         let frame = bounds.fit(size, true, 2.).unwrap();
         assert_eq!(
             (

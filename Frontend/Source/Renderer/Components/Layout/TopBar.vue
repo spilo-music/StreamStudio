@@ -22,7 +22,7 @@ const tone = computed(() => {
 </script>
 
 <template>
-  <header class="app-drag flex h-14 shrink-0 items-center justify-between pl-5 pr-40">
+  <header class="app-drag flex h-14 shrink-0 items-center justify-between px-5">
     <span class="flex items-center gap-2 text-2xs text-content-muted">
       <span class="h-2 w-2 rounded-full" :class="tone" />
       {{ t(connection) }}
@@ -39,7 +39,7 @@ const tone = computed(() => {
       <Button
         size="small"
         severity="secondary"
-        :disabled="!isOnline || recordingBusy"
+        :disabled="!isOnline || recordingBusy || isStreaming"
         @click="output.toggleRecording()"
       >
         <Square v-if="isRecording" :size="13" class="text-status-live" />
@@ -49,7 +49,7 @@ const tone = computed(() => {
       <Button
         size="small"
         :severity="isStreaming ? 'danger' : undefined"
-        :disabled="!isOnline || streamBusy"
+        :disabled="!isOnline || streamBusy || (isRecording && !isStreaming)"
         @click="output.toggleStream()"
       >
         <Radio :size="14" />

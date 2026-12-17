@@ -1,9 +1,15 @@
 #[cfg(target_os = "macos")]
+#[path = "../../../Platforms/MacOS/Aac.rs"]
+mod aac;
+#[cfg(target_os = "macos")]
 #[path = "../../../Platforms/MacOS/ColorEffects.rs"]
 mod color_effects;
 #[cfg(target_os = "macos")]
 #[path = "../../../Platforms/MacOS/MovieAudio.rs"]
 mod movie_audio;
+#[cfg(target_os = "macos")]
+#[path = "../../../Platforms/MacOS/NetworkOutput.rs"]
+mod network_output;
 #[cfg(target_os = "macos")]
 #[path = "../../../Platforms/MacOS/SceneRenderer.rs"]
 mod scene_renderer;
@@ -144,6 +150,17 @@ fn layer_probe() -> bool {
 fn studio_probe_port() -> Option<u16> {
     if layer_probe() {
         std::env::var("STREAMSTUDIO_TEST_PORT").ok()?.parse().ok()
+    } else {
+        None
+    }
+}
+#[tauri::command]
+fn rtmp_probe_port() -> Option<u16> {
+    if layer_probe() {
+        std::env::var("STREAMSTUDIO_RTMP_TEST_PORT")
+            .ok()?
+            .parse()
+            .ok()
     } else {
         None
     }
@@ -313,6 +330,55 @@ async fn move_layer(
 struct OutputSettings {
     record: bool,
     port: Option<u16>,
+    broadcast: Option<network_output::Options>,
+    filters: Option<[FilterSettings; 2]>,
+}
+#[derive(serde::Deserialize)]
+struct FilterSettings {
+    denoise: bool,
+    gate: Option<(f32, f32, u32)>,
+    compressor: Option<(f32, f32, f32)>,
+    limiter: Option<f32>,
+}
+impl FilterSettings {
+    fn settings(self) -> studio_engine::filters::Settings {
+        studio_engine::filters::Settings {
+            denoise: self.denoise,
+            gate: self
+                .gate
+                .map(|(o, c, h)| (o.clamp(-60., 0.), c.clamp(-60., 0.), h.min(1000))),
+            compressor: self
+                .compressor
+                .map(|(t, r, g)| (t.clamp(-60., 0.), r.clamp(1., 32.), g.clamp(-32., 32.))),
+            limiter: self.limiter.map(|t| t.clamp(-60., 0.)),
+        }
+    }
+}
+#[tauri::command]
+fn set_filters(state: State<'_, Active>, filters: [FilterSettings; 2]) -> Result<()> {
+    let slot = state.lock().map_err(|_| "Capture unavailable")?;
+    let recording = slot
+        .as_ref()
+        .and_then(|s| s.recording.as_ref())
+        .ok_or("Recording inactive")?;
+    *recording
+        .filters
+        .lock()
+        .map_err(|_| "Filters unavailable")? = filters.map(FilterSettings::settings);
+    Ok(())
+}
+#[tauri::command]
+fn broadcast_status(state: State<'_, Active>) -> Result<(&'static str, u32)> {
+    let slot = state.lock().map_err(|_| "Capture unavailable")?;
+    let status = &slot
+        .as_ref()
+        .and_then(|s| s.recording.as_ref())
+        .ok_or("Recording inactive")?
+        .network;
+    Ok((
+        status.state(),
+        status.rate.load(std::sync::atomic::Ordering::Acquire),
+    ))
 }
 #[tauri::command]
 async fn start(
@@ -324,7 +390,18 @@ async fn start(
     delays: [u32; 2],
     layers: Vec<scene_renderer::Layer>,
 ) -> Result<()> {
-    let OutputSettings { record, port } = output;
+    let OutputSettings {
+        record,
+        port,
+        broadcast,
+        filters,
+    } = output;
+    if let Some(b) = &broadcast {
+        if !record {
+            return Err("Streaming requires recording".into());
+        }
+        b.target()?;
+    }
     if port.is_some_and(|p| p < 1024 || !record) {
         return Err("Use a local recording port from 1024 to 65535".into());
     }
@@ -345,6 +422,10 @@ async fn start(
             path,
             live_recorder::Inputs {
                 port,
+                broadcast,
+                filters: filters
+                    .map(|f| f.map(FilterSettings::settings))
+                    .unwrap_or_default(),
                 system: gains[0],
                 mic: gains[1],
                 delays,
@@ -445,6 +526,7 @@ fn main() -> tauri::Result<()> {
             clear_preview,
             live_probe,
             studio_probe_port,
+            rtmp_probe_port,
             layer_fixture,
             probe_done,
             start_probe,
@@ -458,6 +540,8 @@ fn main() -> tauri::Result<()> {
             scene_action,
             monitor_pcm,
             stream_failed,
+            set_filters,
+            broadcast_status,
             frame,
             stop
         ])
