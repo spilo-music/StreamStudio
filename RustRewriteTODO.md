@@ -33,10 +33,37 @@ A pipák az ellenőrzött részfeladatokat jelölik. Minden fejlesztési lépés
 
 **Névhasználat** · Saját mappák és fájlok PascalCase néven készülnek, például `Apps/Desktop/Source/Main.rs`, `Platforms/MacOS/ScreenCapture.rs`. Az eszközök kötött nevei és a generált állományok kivételek. Rust azonosítóknál a nyelvi konvenciók érvényesek.
 
-<a id="p1"></a>
-## 1. Első függőleges metszet macOS-en
+### Átállási leltár · 0.3.28
 
-- [ ] Cargo workspace, Rust 2024, Tauri 2, meglévő Vue-téma és Tailwind, Electron nélküli build.
+A [protokoll](Shared/Protocol/Protocol.json) 42 parancsa és 5 eseménye szolgál összehasonlítási alapként. Minden sorhoz működési és hibateszt kell. Az új API eltérhet a korábbitól.
+
+| Terület | Régi műveletek | Ellenőrzés |
+| --- | --- | --- |
+| System | Ping, GetInfo, Shutdown | ⚪ Nyitott |
+| Scene | List, Create, Remove, Activate, Rename, SetOrder, GetTransition, SetTransition | ⚪ Nyitott |
+| Source | Add, Rename, Remove, List, GetProperties, SetProperties, SetFlags, GetLayout, SetGeometry, SetOrder | ⚪ Nyitott |
+| Stream | Start, Stop, StartMulti | ⚪ Nyitott |
+| Recording | Start, Stop | ⚪ Nyitott |
+| Audio | List, SetVolume, SetMuted, ListDevices, SetDevice, SetMonitoring, GetFilters, SetFilter, SetSyncOffset | ⚪ Nyitott |
+| Preview | GetInfo, Start, Stop, StartShared, StopShared | ⚪ Nyitott |
+| Output | Configure | ⚪ Nyitott |
+| Video | Configure | ⚪ Nyitott |
+
+**Események** · Stats.Updated, Stream.StateChanged, Scene.ListChanged, Audio.LevelsUpdated, Stream.DestinationsChanged.
+
+A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi az alkalmazás életciklusát, a fájlválasztást, a képernyővédelmet, az előnézetet, a fiókokat, a hálózati mérést, az Xboxot, a frissítéseket, a gyorsbillentyűket és a diagnosztikát. A korábbi [hibajegyzék](TODO.md) javított eseteit is regressziós tesztként kezeljük.
+
+**Adatátvitel** · A [jelenettár](Backend/Source/Storage/SecureFileStorage.cpp) SSC1 fájljait Windows DPAPI védi. A régi Windows-profilban kell exportálni a jeleneteket. A [v1 adatok](Backend/Source/Collections/SceneCollectionService.cpp) közül a forrásokat, sorrendet, aktív jelenetet, átmenetet, eszközöket, szűrőket, hangprofilokat és késleltetéseket ellenőrizzük. A hiányzó eszközöket újra kell párosítani. A UI beállításai külön, a `streamstudio.settings` kulcsban vannak. Tokent és streamkulcsot nem exportálunk.
+
+- [ ] Windows-oldali export és ellenőrzött import tesztprofilokkal, az eredeti fájlok módosítása nélkül.
+
+<a id="p1"></a>
+## 1. Mac felvételi prototípus
+
+- [x] Cargo workspace, Rust 2024, Tauri 2, meglévő Vue-téma és Tailwind, Electron nélküli build.
+- [x] Helyi Intel Mac debug alkalmazáscsomag és a folyamat indítása.
+- [x] A csökkentett méretű előnézet formátumának és méretezésének egységtesztjei.
+- [x] VideoToolbox hardveres H.264 munkamenet létrehozása és előkészítése 1920 × 1080 felbontáson Intel Macen.
 - [ ] Kijelzőválasztás, képernyőengedélyek, saját ablak kizárása, kézi indítás és leállítás.
 - [ ] ScreenCaptureKit képkockák, rendszerhang és külön kapcsolható mikrofon.
 - [ ] Első H.264 MP4, fájlzárás megvárása és visszajátszás ellenőrzése.
@@ -112,8 +139,22 @@ A pipák az ellenőrzött részfeladatokat jelölik. Minden fejlesztési lépés
 - [ ] CI futtassa a `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo build --release` parancsokat és a frontend ellenőrzéseit.
 - [ ] Dokumentált publikus API-k, indokolt és izolált `unsafe`, hibautak tesztje, indokolatlan `unwrap` és `expect` nélkül.
 
+## Helyi ellenőrzés · 2026-12-17
+
+A GitHubra ezen az ágon egyelőre csak ez a terv került fel. A fejlesztői változat helyben érhető el. A teljes StudioView visszakötése a 3. fázis része.
+
+| Ellenőrzés | Állapot | Megjegyzés |
+| --- | --- | --- |
+| Tauri 2 és Vue build | 🟢 Kész | macOS 15+ cél, Intel debug csomag. A folyamat elindult. |
+| Rust | 🟢 Kész | 3 sikeres teszt, rustfmt és Clippy rendben |
+| Vue és TypeScript | 🟢 Kész | 213 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
+| Előnézet | 🟡 Folyamatban | ScreenCaptureKit → BGRA → RGBA → Canvas. Legfeljebb 640 képpont a hosszú élen. A közvetlen GPU-út még nyitott. |
+| VideoToolbox | 🟡 Folyamatban | Önálló 1080p próba során a hardveres jelző aktív. Az alkalmazás tényleges kódolója és az FPS még mérendő. |
+| Valós képernyő és hang | ⚪ Tesztre vár | A felület vizuális ellenőrzése, a jogosultságok, az MP4 lejátszása és a szinkron még nyitott. |
+
 ## Változásnapló
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-17 | Helyi Tauri prototípus, kijelzőlista, néma előnézet és kapcsolható hangú MP4 rögzítés kódja. | Kézi ellenőrzés engedélyezett tesztforrással, majd GPU-előnézet |
 | 2026-12-17 | A terv és az ág létrejött. A Vue és Tailwind marad. | A helyi Mac-prototípus fordítása és ellenőrzése |
