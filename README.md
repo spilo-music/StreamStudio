@@ -2,7 +2,7 @@
 
 [Migration checklist and status](RustRewriteTODO.md) · [Windows baseline](https://github.com/spilo-music/StreamStudio/tree/main)
 
-This branch is a Rust and Tauri 2 prototype. The original Vue StudioView from main loads at startup, including the scene and source panels, mixer, preview, settings and dialogs. NativeStudio connects the Pinia stores to Tauri. Scene edits persist in the local WebView profile. Each scene supports one visible video input and a lower third. Streaming, accounts, updates, global hotkeys, audio monitoring, filters and custom encoder profiles still need native services. The legacy sources remain available for migration tests.
+This branch is a Rust and Tauri 2 prototype. The original Vue StudioView from main loads at startup, including the scene and source panels, mixer, preview, settings and dialogs. NativeStudio connects the Pinia stores to Tauri. Scene edits persist in the local WebView profile. The Metal compositor mixes screen, camera, movie and bitmap layers at 1920 × 1080. Streaming, accounts, updates, global hotkeys, audio monitoring, filters and custom encoder profiles still need native services. The legacy sources remain available for migration tests.
 
 ## Local development
 
@@ -23,9 +23,13 @@ Use the original Scenes and Sources panels to add, rename, reorder and remove it
 
 - **Display Capture** uses the display selected under **Find displays**.
 - **Window Capture** uses **Find windows** and an explicit choice in Stream Preview. The app checks the owner process and window ID before capture. Select the window again after switching scenes or restarting. Window titles and process IDs are excluded from the saved scene.
-- **Text**, **Color Source** and **Image** control the caption, background and logo in one fixed 384 × 48 lower third. Choose a PNG, JPEG or WebP up to 8 MB. Only the resized 40 × 40 bitmap is stored. The Metal preview and MP4 include the result. Canvas fallback shows the source alone.
+- **Video Capture Device** lists cameras in Properties. Choose one explicitly. Preview or Record requests macOS camera access. The saved ID never falls back to another device.
+- **Media Source** accepts local MP4, MOV and M4V files with a video track readable by AVFoundation. Files loop without their audio tracks. Keep the files in place. The scene stores absolute paths.
+- **Text**, **Color Source** and **Image** are independent layers. Choose a PNG, JPEG or WebP up to 8 MB for a logo. The stored bitmap is 40 × 40 pixels.
 
-A scene accepts one source of each supported type. Enabling one video input hides the other. The panel order is saved independently of the fixed layout.
+The first source in the list appears on top. Drag rows while stopped to change the stacking order. A scene supports multiple movies and one of each other type. Display and Window Capture are mutually exclusive. Hide both to work with just the other sources. Keep at most 16 visible layers including the optional title.
+
+During preview or recording, choose **Edit layout**. Drag an unlocked source or use its resize handles. Hold Shift to stretch or Option to bypass snapping. Geometry is saved in 1920 × 1080 coordinates. Editing shows a scaled canvas while the GPU continues rendering the full recording. Choose **Done** to return to the native preview.
 
 ## Audio and recording
 
@@ -39,7 +43,7 @@ Place a headphone cup near the default microphone and allow microphone and scree
 
 ## Native preview and live recording checks
 
-The macOS preview imports the captured BGRA IOSurface as a Metal texture, then copies it on the GPU into a CAMetalLayer drawable. The Vue renderer supplies the panel bounds. Captured pixels stay out of JavaScript on the Metal path. The preview keeps up to eight textures keyed by IOSurface ID and allows one GPU command in flight. A separate worker warms up VideoToolbox before capture and passes captured surfaces to the H.264 encoder. The writer schedules 60 frames per second, reusing the previous image during gaps or static content. The log separates repeats from video and audio queue overflows. If Metal setup or rendering fails, the status changes to **Canvas fallback** and the renderer requests downsampled CPU frames.
+A Metal-backed Core Image context composites into pooled BGRA buffers shared by the preview and encoder. The macOS preview imports the resulting IOSurface as a Metal texture, then copies it on the GPU into a CAMetalLayer drawable. The Vue renderer supplies the panel bounds. Captured pixels stay out of JavaScript on the Metal path. The preview keeps up to eight textures keyed by IOSurface ID and allows one GPU command in flight. A separate worker warms up VideoToolbox before capture and passes captured surfaces to the H.264 encoder. The writer schedules 60 frames per second, reusing the previous image during gaps or static content. The log separates repeats from video and audio queue overflows. If native presentation fails, the status changes to **Canvas fallback** and the renderer requests downsampled CPU frames.
 
 On a Mac with a graphical session, run these checks separately after `bun run ui`.
 
@@ -49,7 +53,9 @@ cargo run --locked -- --live-display-test
 STREAMSTUDIO_TEST_SECONDS=60 cargo run --locked -- --live-sync-test
 ```
 
-The debug checks verify four studio panels, seven settings pages and two mixer channels. Both 1080p checks add a Metal title. All three checks create a moving color pattern in a dedicated window owned by StreamStudio. The first captures that window directly at 960 × 540. The other two select its display, include only that window, crop to its bounds and scale the result to 1920 × 1080. The source window is 640 × 360 points. All disable cursor, system audio and microphone capture. If the source cannot be identified, the test stops. macOS may require screen recording permission.
+Run `STREAMSTUDIO_TEST_SECONDS=5 cargo run --locked -- --live-layer-test` to enumerate cameras without opening them and exercise two looping videos, text, background, layout mode and live resizing. It writes temporary files and prints the output path.
+
+The other debug checks verify four studio panels, seven settings pages and two mixer channels. Both 1080p checks add a Metal title. All three checks create a moving color pattern in a dedicated window owned by StreamStudio. The first captures that window directly at 960 × 540. The other two select its display, include only that window, crop to its bounds and scale the result to 1920 × 1080. The source window is 640 × 360 points. All disable cursor, system audio and microphone capture. If the source cannot be identified, the test stops. macOS may require screen recording permission.
 
 The sync check detects the white patch at the top center of the captured image and feeds a 50 ms, 1 kHz tone to the mixer at the original capture timestamp. Compare the first white frame of each pulse with the first decoded PCM16 sample above 1000 in absolute amplitude. Check for matching counts, less than 20 ms of skew and frame timestamps at n/60 seconds. This measures the recording pipeline. Physical input latency and independent device clock drift require separate checks.
 

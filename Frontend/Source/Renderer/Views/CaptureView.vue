@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import PreviewOverlay from '../Components/Layout/PreviewOverlay.vue'
+import { sceneLayers } from '../Services/SceneLayers'
 import { invoke } from '@tauri-apps/api/core'
 import { capture, channels, collection, publish } from '../Services/NativeStudio'
 import {
   WindowKind,
+  MovieKind,
   TextKind,
   ColorKind,
   ImageKind,
@@ -30,7 +33,10 @@ const picked = ref<Choice>()
 const isWindow = computed(() => collection.video.value === WindowKind)
 const hasVideo = computed(() => collection.video.value !== undefined)
 const selected = capture.display
-const ready = computed(() => hasVideo.value && (isWindow.value ? !!picked.value : !!selected.value))
+const hasLayers = computed(() => collection.current.value.layers.some((l) => l.visible))
+const ready = computed(() =>
+  !hasVideo.value ? hasLayers.value : isWindow.value ? !!picked.value : !!selected.value
+)
 const title = collection.title
 const textLayer = computed(() => collection.current.value.layers.find((l) => l.kind === TextKind))
 watch(
@@ -137,6 +143,14 @@ const canvas = ref<HTMLCanvasElement>()
 const calibrating = ref(false)
 const elapsed = ref(0)
 const metal = ref(true)
+const editing = ref(false)
+function isEditing() {
+  return editing.value
+}
+async function toggleLayout() {
+  editing.value = !editing.value
+  if (isEditing()) await invoke('clear_preview')
+}
 let submitted = 0
 let presented = 0
 let fallbackReason = ''
@@ -178,13 +192,14 @@ async function preview(token: number) {
       return
     }
     hidden = false
-    if (metal.value) {
+    if (metal.value && !editing.value) {
       const { x, y, width, height } = canvas.value.getBoundingClientRect()
       try {
         const sent = await invoke<boolean>('gpu_frame', {
           bounds: { x, y, width, height, viewport: window.innerWidth }
         })
         if (token !== generation) return
+        if (isEditing()) await invoke('clear_preview')
         if (sent) submitted++
       } catch (e) {
         if (token !== generation) return
@@ -201,7 +216,7 @@ async function preview(token: number) {
     if (token === generation)
       timer = window.setTimeout(
         () => void preview(token),
-        metal.value ? Math.max(0, 15 - (performance.now() - now)) : 80
+        editing.value ? 33 : metal.value ? Math.max(0, 15 - (performance.now() - now)) : 80
       )
   } catch (e) {
     if (token === generation) {
@@ -226,22 +241,45 @@ async function calibrate() {
   }
 }
 
+let layerTest = false
 async function start(record: boolean, probe = false) {
   busy.value = true
   error.value = ''
   saved.value = ''
   try {
+    editing.value = false
     metal.value = true
     submitted = 0
     fallbackReason = ''
     if (!probe && !ready.value) throw new Error('Choose a visible display or window first.')
-    if (probe) await invoke('start_probe', { title: await titleBitmap(probeOverlay()) })
+    const fixture = probe ? await invoke<string | null>('layer_fixture') : null
+    if (fixture) {
+      layerTest = true
+      const scene = new SceneCollection()
+      scene.removeLayer('Display Capture')
+      for (const name of ['Base', 'Inset']) {
+        scene.add(MovieKind, name)
+        scene.update(name, { value: fixture })
+      }
+      scene.geometry('Inset', { x: 0, y: 0, width: 480, height: 270 })
+      scene.add(ColorKind, 'Background')
+      scene.add(TextKind, 'Studio Layers')
+      await invoke('start', {
+        record: true,
+        target: { kind: 'Studio' },
+        layers: sceneLayers(scene.current.value),
+        gains: [null, null],
+        delays: [0, 0]
+      })
+    } else if (probe) await invoke('start_probe', { title: await titleBitmap(probeOverlay()) })
     else
       await invoke('start', {
-        target: isWindow.value
-          ? { kind: 'Window', id: picked.value?.id, pid: picked.value?.pid }
-          : { kind: 'Display', id: selected.value },
-        title: await titleBitmap(collection.overlay.value),
+        target: !hasVideo.value
+          ? { kind: 'Studio' }
+          : isWindow.value
+            ? { kind: 'Window', id: picked.value?.id, pid: picked.value?.pid }
+            : { kind: 'Display', id: selected.value },
+        layers: sceneLayers(collection.current.value),
         record,
         gains: channels.map((c) => (c.muted ? null : c.volume)),
         delays: channels.map((c) => c.syncOffsetMs)
@@ -285,8 +323,8 @@ onMounted(async () => {
   capture.start = async () => {
     if (busy.value || capture.recording.value) return
     if (active.value) await stop()
-    if (!hasVideo.value) {
-      error.value = 'Add a Display Capture or Window Capture source.'
+    if (!hasLayers.value) {
+      error.value = 'Add a visible source.'
       return
     }
     if (!ready.value) {
@@ -315,7 +353,18 @@ onMounted(async () => {
   } else await start(true, true)
   if (active.value) {
     const token = generation
-    await pause(duration)
+    if (layerTest) {
+      await pause(1500)
+      await toggleLayout()
+      await pause(500)
+      await invoke('move_layer', {
+        name: 'Inset',
+        rect: { x: 960, y: 540, width: 960, height: 540 }
+      })
+      await pause(500)
+      await toggleLayout()
+      await pause(duration - 2500)
+    } else await pause(duration)
     if (token === generation) await stop()
   }
   await invoke('probe_done', {
@@ -334,11 +383,12 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <div class="flex min-h-0 flex-1 flex-col items-center bg-surface-preview">
-    <div class="flex min-h-0 w-full flex-1 items-center justify-center">
+    <div class="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden">
+      <PreviewOverlay v-if="active && editing" :fit="true" />
       <canvas v-if="active" ref="canvas" class="h-full w-full object-contain" />
       <div v-else class="flex flex-col items-center gap-2 text-xs text-content-secondary">
         <div class="flex items-center gap-2">
-          <span v-if="!hasVideo">Add a Display Capture or Window Capture source</span>
+          <span v-if="!hasVideo">{{ hasLayers ? 'Studio scene' : 'Add a visible source' }}</span>
           <button
             v-else
             :disabled="busy"
@@ -401,7 +451,11 @@ onBeforeUnmount(() => {
     </div>
     <div v-if="active" class="flex shrink-0 items-center gap-3 p-1 text-xs">
       {{ active === 'preview' ? 'Preview' : 'Recording' }} ·
-      {{ metal ? 'Metal' : 'Canvas fallback' }} · {{ formatElapsed(elapsed) }}
+      <button class="rounded bg-surface-hover px-2 py-1" @click="toggleLayout">
+        {{ editing ? 'Done' : 'Edit layout' }}
+      </button>
+      {{ editing ? 'Shift · stretch / Option · unsnap' : metal ? 'Metal' : 'Canvas fallback' }} ·
+      {{ formatElapsed(elapsed) }}
       <button v-if="active === 'preview'" :disabled="busy" @click="stop">Stop preview</button>
     </div>
     <p v-if="error || saved" class="max-w-full truncate p-1 text-xs" :title="error || saved">

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
+  <key>NSCameraUsageDescription</key>
+  <string>StreamStudio uses the selected camera when you preview or record a visible camera source.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>StreamStudio uses the microphone when you enable it for a recording.</string>
   <key>NSAudioCaptureUsageDescription</key>

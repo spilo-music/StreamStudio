@@ -104,8 +104,12 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [x] [Jelenetgyűjtemény](Frontend/Source/Renderer/Services/SceneCollection.ts) verziózott helyi mentéssel, visszatöltéssel, hibás adatok biztonsági másolatával és sorrendkezeléssel.
 - [x] Window Capture a régi forráslistában. Az ablak és a tulajdonos folyamat azonosítóját indításkor ellenőrizzük. A kiválasztást jelenetváltás és újraindítás után meg kell ismételni.
 - [x] Text, Color Source és Image a régi tulajdonságablakban. A 384 × 48-as sáv szövege, háttérszíne és 40 × 40-es logója külön szerkeszthető.
-- [ ] Tetszőlegesen elhelyezhető és méretezhető rétegek, több egyidejű képi forrás, kamera, média, böngésző és dokkolható panelek. A régi kimeneti profilok még nem vezérlik a rögzítőt.
-- [ ] Kijelölés, csoportosítás, zárolás, sorrend, segédvonalak, másolás, visszavonás és ismétlés.
+- [x] [Edit layout](Frontend/Source/Renderer/Components/Layout/PreviewOverlay.vue) a régi előnézetben. Mozgatás, fogantyús méretezés, igazítóvonalak, zárolás, mentés. A Shift feloldja a képarányt, az Option kikapcsolja az igazítást.
+- [x] [Többrétegű Metal-kompozitor](Platforms/MacOS/SceneRenderer.rs). A rétegsorrend, az átlátszó szöveg és a pozíció közös az előnézetben és az MP4-ben. Szerkesztés közben a Vue kicsinyített képet mutat.
+- [x] [AVFoundation](Platforms/MacOS/VideoSources.rs) videófájlok a Media Source ablakban. MP4, MOV és M4V ismétlése, több párhuzamos videó.
+- [x] Video Capture Device eszközlista, mentett azonosító, engedélykérés és képkockák fogadása a natív adapterben.
+- [ ] Fizikai kamera élő képe, engedélymegtagadás és lecsatlakozás ellenőrzése. Médiahang bekötése, lejátszásvezérlés, hosszú GPU-terhelés.
+- [ ] Böngésző, dokkolható panelek, régi kimeneti profilok, csoportosítás, másolás és visszavonás.
 - [ ] Beállítások, gyorsbillentyűk, fordítások, sötét téma, Retina és akadálymentesség. WKWebView regressziós tesztek.
 
 <a id="p4"></a>
@@ -119,7 +123,7 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 <a id="p5"></a>
 ## 5. Haladó funkciók
 
-- [ ] Ablak, kamera, kép, videó, szöveg és elkülönített böngészőforrás. Xbox-lehetőségek vizsgálata.
+- [ ] Elkülönített böngészőforrás és a kamera hardveres ellenőrzése. Xbox-lehetőségek vizsgálata.
 - [ ] Több hangeszköz, alkalmazásonkénti hang, gain, pan, delay, EQ, gate, expander, kompresszor, limiter és zajcsökkentés.
 - [ ] Chroma key, színkorrekció, GPU-effektek, átmenetek, később HDR.
 - [ ] Studio Mode, Preview/Program, Replay Buffer, Twitch, YouTube és Kick.
@@ -165,9 +169,12 @@ A [Tauri prototípus](https://github.com/spilo-music/StreamStudio/commit/ef3c352
 | Ellenőrzés | Állapot | Megjegyzés |
 | --- | --- | --- |
 | Tauri 2 és Vue build | 🟢 Kész | macOS 15+ cél, Intel debug csomag. A folyamat elindult. |
-| Rust | 🟢 Kész | 26 egységteszt és 2 külön futtatott hardverteszt sikeres, rustfmt és Clippy rendben |
-| Vue és TypeScript | 🟢 Kész | 221 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
+| Rust | 🟢 Kész | 26 egységteszt sikeres. A három külön indítható hardverteszt közül most a layered_movie futott. A rustfmt és a Clippy rendben. |
+| Vue és TypeScript | 🟢 Kész | 223 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
 | StudioView | 🟢 Betöltve | A csomagolt alkalmazás ellenőrizte a négy fő panelt, a két keverőcsatornát és a Beállítások ablak hét menüpontját. |
+| Elrendezés | 🟢 Alapfunkciók | A mentés, újratöltés, zárolás, sorrend és láthatóság tesztelt. A csomagolt próbában a 480 × 270-es videó a bal felső sarokból a jobb alsóba került, 960 × 540-es méretben. |
+| Kamera | 🟡 Hardvertesztre vár | Az Intel Mac egy választható virtuális eszközt jelzett. Az üres azonosítót az adapter elutasította. Fizikai kameraképet még nem ellenőriztünk. |
+| Videófájlok és Metal | 🟢 Rövid próba kész | Két ismétlődő H.264-videó, szöveg és színes háttér. A média saját hangsávja még kimarad. |
 | Metal feliratsáv | 🟢 Kész | A dekóder 3604/3604 képen azonosította a feliratsáv színes szélét és hátterét. |
 | USB-mikrofon és rendszerhang | 🟢 Rövid próba kész | Három mérés, kilenc jel, legfeljebb 5,67 ms becsült eltérés. |
 | Jelenetek és új források | 🟢 Alapfunkciók | A csomagolt alkalmazás külön tesztkulcsról töltötte vissza a szöveget, színt és logót. A dekódolt videón 605/605 képen látszott a sáv és a logó, 10 generált hangjel mellett legfeljebb 4,50 ms eltérést mértünk. |
@@ -219,12 +226,17 @@ A `--live-sync-test` a képernyőről érkező fehér jel eredeti időbélyegén
 
 A Metal számláló a leállításig visszaigazolt megjelenítéseket mutatja. A rögzítés külön ágon fut. Egy korábbi csomagolt próbán nulla megjelenítés érkezett. Az ismétlésekhez a tesztmód előtérben tartja a két ablakot. Normál használatban takaráskor az előnézet szünetel, a rögzítés folytatódik.
 
+**Többrétegű próba az Intel Macen** · A csomagolt debug alkalmazás `STREAMSTUDIO_TEST_SECONDS=5` és `--live-layer-test` beállítással futott. A visszaolvasott 5,2 másodperces 1080p60 felvétel 312 képkockáján a háttér és a felirat végig látszott. Az időbélyegek hibátlanok voltak. Öt villanás igazolta a videó ismétlődését. A rögzítő 16 képkockát ismételt, a videósor nem csordult túl. A külön kétvideós Rust-próbán 301 képből 25 ismétlődött. A stabil, másodpercenként 60 friss kép továbbra is nyitott cél.
+
+A korábbi, kizárólag saját tesztablakot rögzítő `--live-sync-test` külön futott. 253 képkocka, 53 ismétlés, négy szintetikus hangjel és legfeljebb 6,02 ms eltérés. Ez a mérés nem ellenőrzi a kamerát vagy a médiafájl hangsávját.
+
 **A szintetikus teszt mérési módszere** · A 1920 × 1080, 60 FPS tesztfájlban 0,5 és 1,5 másodpercnél jelenik meg a fehér sáv. A dekódolt 48 kHz-es AAC hangsávon az első 1200 feletti abszolút PCM16 amplitúdó mindkét alkalommal három mintával később jelent meg. Ez a tesztfájl szinkronját méri. A valós idejű 60 FPS, a hosszú távú stabilitás és a mikrofon késleltetése külön tesztet igényel.
 
 ## Változásnapló
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-17 | Rétegszerkesztő, kameraadapter, ismétlődő videók és közös Metal-kimenet. | Fizikai kamera, médiahang és tartós többforrásos terhelés. |
 | 2026-12-17 | Akusztikus hangpróba, PCM16 és PCM24, jelenetmentés, ablak, szöveg, háttérszín és képlogó. | Többrétegű kompozíció és hosszú kép-hang terhelés. |
 | 2026-12-17 | Az eredeti StudioView visszakötése, élő csatornaszintek, bemeneti óraigazítás, Metal feliratsáv és ritkább képkockaismétlés. | Valódi mikrofon és rendszerhang közös mérése, további rétegek, jelenetek tartós mentése. |
 | 2026-12-17 | Hardveres 60 FPS-es rögzítő, Metal-textúrák újrafelhasználása, saját Rust hangkeverő, egyperces kép-hang próba. | Képkockaismétlések csökkentése, eszközök késleltetése és tartós terhelés. |

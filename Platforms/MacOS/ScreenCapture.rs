@@ -1,4 +1,5 @@
 use crate::live_recorder::{Inputs, Recording, VideoHandler};
+use crate::scene_renderer::{Kind, Layer, Renderer};
 use screencapturekit::cg::CGRect;
 use screencapturekit::{cm::CMSampleBufferExt, cv::CVPixelBufferLockFlags, prelude::*};
 use std::{
@@ -68,6 +69,7 @@ pub fn windows() -> Result<Vec<WindowChoice>> {
 #[derive(serde::Deserialize)]
 #[serde(tag = "kind")]
 pub enum Target {
+    Studio,
     Display { id: u32 },
     Window { id: u32, pid: i32 },
 }
@@ -98,8 +100,10 @@ impl SCStreamOutputTrait for Preview {
     fn did_output_sample_buffer(&self, sample: CMSampleBuffer, _: SCStreamOutputType) {
         if let Some(buffer) = sample.pixel_buffer() {
             self.0.publish(buffer);
-            if let Some(tx) = &self.1 {
-                tx.send(sample)
+            if let Some(tx) = &self.1
+                && let Some(frame) = sample.pixel_buffer()
+            {
+                tx.send(frame, sample.presentation_timestamp())
             }
         }
     }
@@ -129,7 +133,8 @@ fn pack(bytes: &[u8], w: usize, h: usize, stride: usize) -> Option<Vec<u8>> {
 
 pub struct Session {
     title: Option<Arc<[u8]>>,
-    stream: SCStream,
+    stream: Option<SCStream>,
+    pub renderer: Option<Renderer>,
     latest: Latest,
     pub recording: Option<Recording>,
     errors: mpsc::Receiver<String>,
@@ -146,20 +151,68 @@ impl Session {
     pub fn start(
         target: Target,
         path: Option<PathBuf>,
-        audio: Option<f32>,
-        microphone: Option<f32>,
-        delays: [u32; 2],
-        title: Option<Vec<u8>>,
+        inputs: Inputs,
+        layers: Vec<Layer>,
     ) -> Result<Self> {
-        let content = SCShareableContent::get()?;
-        let inputs = Inputs {
-            title: title.map(Arc::from),
-            system: audio,
-            mic: microphone,
-            delays,
-            sync_test: false,
+        let screen_needed = !matches!(target, Target::Studio);
+        if layers
+            .iter()
+            .filter(|l| matches!(l.kind, Kind::Screen))
+            .count()
+            != usize::from(screen_needed)
+        {
+            return Err("Invalid screen target".into());
+        }
+        let inputs = if path.is_some() {
+            inputs
+        } else {
+            Inputs::default()
         };
+        let (tx, errors) = mpsc::channel();
+        let latest = Latest::default();
+        let screen = Latest::default();
+        let mut stream = if screen_needed || inputs.system.is_some() || inputs.mic.is_some() {
+            let (filter, w, h, source) = Self::filter(target)?;
+            let config = Self::configuration(w, h, source, &inputs, path.is_some())?;
+            let mut stream = SCStream::new_with_delegate(&filter, &config, Delegate(tx.clone()))?;
+            if screen_needed {
+                stream.add_output_handler(
+                    Preview(screen.clone(), None),
+                    SCStreamOutputType::Screen,
+                )?;
+            }
+            Some(stream)
+        } else {
+            None
+        };
+        let (recording, video) = if let Some(path) = path {
+            let (recorder, handler) =
+                Recording::create(stream.as_mut(), path, (1920, 1080), inputs, tx.clone())?;
+            (Some(recorder), Some(handler))
+        } else {
+            (None, None)
+        };
+        let renderer = Renderer::spawn(layers, screen, latest.clone(), video, tx)?;
+        if let Some(stream) = &stream {
+            stream.start_capture()?;
+        }
+        Ok(Self {
+            title: None,
+            stream,
+            latest,
+            recording,
+            errors,
+            renderer: Some(renderer),
+        })
+    }
+    fn filter(target: Target) -> Result<(SCContentFilter, u32, u32, Source)> {
+        let content = SCShareableContent::get()?;
         let id = match target {
+            Target::Studio => content
+                .displays()
+                .first()
+                .ok_or("No audio capture display")?
+                .display_id(),
             Target::Display { id } => id,
             Target::Window { id, pid } => {
                 let window = content
@@ -177,7 +230,7 @@ impl Session {
                 let size = window.frame().size;
                 let (w, h) = dimensions(size.width as u32, size.height as u32, 1920);
                 let filter = SCContentFilter::create().with_window(&window).build()?;
-                return Self::open(filter, w, h, path, inputs, Source::Window);
+                return Ok((filter, w, h, Source::Window));
             }
         };
         let display = content
@@ -195,7 +248,11 @@ impl Session {
             .with_excluding_applications(&excluded, &[])
             .build()?;
         let (w, h) = dimensions(display.width(), display.height(), 1920);
-        Self::open(filter, w, h, path, inputs, Source::Display)
+        if matches!(target, Target::Studio) {
+            Ok((filter, 16, 16, Source::Display))
+        } else {
+            Ok((filter, w, h, Source::Display))
+        }
     }
 
     pub fn test_window(
@@ -253,6 +310,42 @@ impl Session {
         )
     }
 
+    fn configuration(
+        w: u32,
+        h: u32,
+        source: Source,
+        inputs: &Inputs,
+        record: bool,
+    ) -> Result<SCStreamConfiguration> {
+        let config = SCStreamConfiguration::new()
+            .with_width(w)
+            .with_height(h)
+            .with_scales_to_fit(true)
+            .with_preserves_aspect_ratio(true)?
+            .with_pixel_format(PixelFormat::BGRA)
+            .with_queue_depth(7)
+            .with_fps(if w == 16 && h == 16 {
+                1
+            } else if record {
+                120
+            } else {
+                60
+            })
+            .with_shows_cursor(matches!(source, Source::Display))
+            .with_sample_rate(48000)
+            .with_channel_count(2)
+            .with_captures_audio(inputs.system.is_some())
+            .with_excludes_current_process_audio(true)
+            .with_captures_microphone(inputs.mic.is_some())?;
+        let config = match source {
+            Source::Display => config,
+            Source::Window => config.with_ignores_shadows_single_window(true)?,
+            Source::TestDisplay(crop) => config
+                .with_ignores_shadows_display(true)?
+                .with_source_rect(crop),
+        };
+        Ok(config)
+    }
     fn open(
         filter: SCContentFilter,
         w: u32,
@@ -270,32 +363,13 @@ impl Session {
         } else {
             Inputs::default()
         };
-        let config = SCStreamConfiguration::new()
-            .with_width(w)
-            .with_height(h)
-            .with_scales_to_fit(true)
-            .with_preserves_aspect_ratio(true)?
-            .with_pixel_format(PixelFormat::BGRA)
-            .with_queue_depth(7)
-            .with_fps(if path.is_some() { 120 } else { 60 })
-            .with_shows_cursor(matches!(source, Source::Display))
-            .with_sample_rate(48000)
-            .with_channel_count(2)
-            .with_captures_audio(inputs.system.is_some())
-            .with_excludes_current_process_audio(true)
-            .with_captures_microphone(inputs.mic.is_some())?;
-        let config = match source {
-            Source::Display => config,
-            Source::Window => config.with_ignores_shadows_single_window(true)?,
-            Source::TestDisplay(crop) => config
-                .with_ignores_shadows_display(true)?
-                .with_source_rect(crop),
-        };
+        let config = Self::configuration(w, h, source, &inputs, path.is_some())?;
         let (tx, errors) = mpsc::channel();
         let mut stream = SCStream::new_with_delegate(&filter, &config, Delegate(tx.clone()))?;
         let latest = Latest::default();
         let (recording, video) = if let Some(path) = path {
-            let (recorder, handler) = Recording::create(&mut stream, path, (w, h), inputs, tx)?;
+            let (recorder, handler) =
+                Recording::create(Some(&mut stream), path, (w, h), inputs, tx)?;
             (Some(recorder), Some(handler))
         } else {
             (None, None)
@@ -304,7 +378,8 @@ impl Session {
         stream.start_capture()?;
         Ok(Self {
             title,
-            stream,
+            stream: Some(stream),
+            renderer: None,
             latest,
             recording,
             errors,
@@ -344,7 +419,8 @@ impl Session {
         if let Some(recorder) = &self.recording {
             recorder.mark_end();
         }
-        let stopped = self.stream.stop_capture();
+        drop(self.renderer);
+        let stopped = self.stream.as_ref().map(SCStream::stop_capture).transpose();
         drop(self.stream);
         let path = self.recording.map(Recording::finish).transpose()?;
         stopped?;

@@ -1,4 +1,18 @@
 #[cfg(target_os = "macos")]
+#[path = "../../../Platforms/MacOS/SceneRenderer.rs"]
+mod scene_renderer;
+#[cfg(target_os = "macos")]
+#[path = "../../../Platforms/MacOS/VideoSources.rs"]
+mod video_sources;
+#[tauri::command]
+async fn cameras() -> Result<Vec<video_sources::CameraInfo>> {
+    video_sources::cameras()
+}
+#[tauri::command]
+fn pick_movie() -> Result<Option<String>> {
+    video_sources::pick_movie()
+}
+#[cfg(target_os = "macos")]
 #[path = "../../../Platforms/MacOS/MetalCompositor.rs"]
 mod compositor;
 #[cfg(target_os = "macos")]
@@ -49,7 +63,11 @@ fn gpu_frame(
     state: State<'_, Active>,
     bounds: metal_preview::Bounds,
 ) -> Result<bool> {
-    let slot = state.try_lock().map_err(|_| "Capture busy")?;
+    let slot = match state.try_lock() {
+        Ok(slot) => slot,
+        Err(std::sync::TryLockError::WouldBlock) => return Ok(false),
+        Err(_) => return Err("Capture unavailable".into()),
+    };
     slot.as_ref()
         .ok_or("Capture inactive")?
         .gpu_frame(&window, bounds)
@@ -91,11 +109,31 @@ fn probe_mode() -> bool {
         && std::env::args().any(|a| {
             matches!(
                 a.as_str(),
-                "--live-preview-test" | "--live-display-test" | "--live-sync-test"
+                "--live-layer-test"
+                    | "--live-preview-test"
+                    | "--live-display-test"
+                    | "--live-sync-test"
             )
         })
 }
 
+#[tauri::command]
+async fn layer_fixture() -> Result<Option<std::path::PathBuf>> {
+    if !layer_probe() {
+        return Ok(None);
+    }
+    let cameras = video_sources::cameras()?;
+    println!("Available cameras: {}", cameras.len());
+    if video_sources::Camera::open("").is_ok() {
+        return Err("Empty camera accepted".into());
+    }
+    let path = std::env::temp_dir().join(format!("StudioFixture-{}.mp4", std::process::id()));
+    calibration::write(&path).map_err(|e| e.to_string())?;
+    Ok(Some(path))
+}
+fn layer_probe() -> bool {
+    cfg!(debug_assertions) && std::env::args().any(|a| a == "--live-layer-test")
+}
 #[tauri::command]
 fn live_probe() -> u32 {
     if !probe_mode() {
@@ -199,6 +237,20 @@ async fn displays() -> Result<Vec<capture::Display>> {
 }
 
 #[tauri::command]
+async fn move_layer(
+    state: State<'_, Active>,
+    name: String,
+    rect: scene_renderer::Rect,
+) -> Result<()> {
+    state
+        .lock()
+        .map_err(|_| "Capture unavailable")?
+        .as_ref()
+        .and_then(|s| s.renderer.as_ref())
+        .ok_or("Scene inactive")?
+        .move_layer(name, rect)
+}
+#[tauri::command]
 async fn start(
     app: tauri::AppHandle,
     state: State<'_, Active>,
@@ -206,20 +258,32 @@ async fn start(
     record: bool,
     gains: [Option<f32>; 2],
     delays: [u32; 2],
-    title: Option<Vec<u8>>,
+    layers: Vec<scene_renderer::Layer>,
 ) -> Result<()> {
     let mut slot = state.lock().map_err(|_| "Capture unavailable")?;
     if slot.is_some() {
         return Err("Stop the current capture first".into());
     }
-    let path = if record {
+    let path = if record && layer_probe() {
+        Some(std::env::temp_dir().join(format!("StudioLayers-{}.mp4", std::process::id())))
+    } else if record {
         Some(output_path(&app, "StreamStudio")?)
     } else {
         None
     };
     *slot = Some(
-        capture::Session::start(target, path, gains[0], gains[1], delays, title)
-            .map_err(|e| e.to_string())?,
+        capture::Session::start(
+            target,
+            path,
+            live_recorder::Inputs {
+                system: gains[0],
+                mic: gains[1],
+                delays,
+                ..Default::default()
+            },
+            layers,
+        )
+        .map_err(|e| e.to_string())?,
     );
     Ok(())
 }
@@ -252,7 +316,7 @@ fn main() -> tauri::Result<()> {
         .manage(Active::default())
         .setup(|app| {
             let mut id = None;
-            if probe_mode() {
+            if probe_mode() && !layer_probe() {
                 let main = app
                     .get_webview_window("main")
                     .ok_or("Missing preview window")?;
@@ -286,12 +350,16 @@ fn main() -> tauri::Result<()> {
             gpu_frame,
             clear_preview,
             live_probe,
+            layer_fixture,
             probe_done,
             start_probe,
             calibration_clip,
+            cameras,
+            pick_movie,
             capture_windows,
             displays,
             start,
+            move_layer,
             frame,
             stop
         ])

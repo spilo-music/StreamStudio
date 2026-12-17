@@ -11,7 +11,7 @@ import type {
 import type { ConnectionState, IIpcClient } from './IIpcClient'
 import type { ServiceContainer } from './ServiceContainer'
 import { ref } from 'vue'
-import { SceneCollection, DisplayKind, WindowKind } from './SceneCollection'
+import { SceneCollection, DisplayKind, CameraKind, layerRect } from './SceneCollection'
 export const collection = new SceneCollection(
   typeof window === 'undefined' ? undefined : window.localStorage
 )
@@ -24,7 +24,7 @@ export const desktop: DesktopBridge = {
   getBackendEndpoint: unavailable,
   getSupervisorStatus: () =>
     Promise.resolve({ state: 'Running', restartCount: 0, lastExitCode: null }),
-  pickFile: unavailable,
+  pickFile: () => invoke<string | null>('pick_movie'),
   setCaptureProtection: (enabled) => invoke('protect_window', { enabled }),
   setAppPreferences: ignore,
   onSupervisorStatus: subscribe,
@@ -199,15 +199,7 @@ const commands: Commands = {
     canvasWidth: 1920,
     canvasHeight: 1080,
     items: collection.scene(p.sceneName).layers.map((l) => {
-      const full = l.kind === DisplayKind || l.kind === WindowKind
-      return {
-        ...info(l),
-        x: full ? 0 : 16,
-        y: full ? 0 : 1016,
-        width: full ? 1920 : 384,
-        height: full ? 1080 : 48,
-        rotation: 0
-      }
+      return { ...info(l), ...layerRect(l), rotation: 0 }
     })
   }),
   'Source.Add': (p) =>
@@ -230,7 +222,25 @@ const commands: Commands = {
     editSource(p.sceneName, () => {
       collection.orderLayers(p.sourceNames)
     }),
-  'Source.GetProperties': (p) => collection.properties(p.sourceName),
+  'Source.SetGeometry': async (p) => {
+    if (p.sceneName !== collection.current.value.name) throw new Error('Scene changed')
+    const { x, y, width, height } = p
+    const rect = { x, y, width, height }
+    collection.geometry(p.sourceName, rect)
+    if (capture.active.value) await invoke('move_layer', { name: p.sourceName, rect })
+    return {}
+  },
+  'Source.GetProperties': async (p) => {
+    const result = collection.properties(p.sourceName)
+    if (result.kind === CameraKind && result.definitions[0]) {
+      const cameras = await invoke<{ id: string; name: string }[]>('cameras')
+      result.definitions[0].options = [
+        { label: cameras.length ? 'Select camera' : 'No cameras available', value: '' },
+        ...cameras.map((c) => ({ label: c.name, value: c.id }))
+      ]
+    }
+    return result
+  },
   'Source.SetProperties': (p) => {
     editSource(p.sceneName, () => collection.setProperties(p.sourceName, p.values))
     return { values: collection.properties(p.sourceName).values }

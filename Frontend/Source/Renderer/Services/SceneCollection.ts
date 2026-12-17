@@ -1,3 +1,4 @@
+import type { Rect } from './PreviewGeometry'
 import { computed, shallowRef } from 'vue'
 import type { SourceInfo, SceneInfo, PropertyDefinition, JsonValue } from '@Protocol/ProtocolTypes'
 
@@ -7,9 +8,20 @@ export const WindowKind = 'window_capture'
 export const TextKind = 'text_gdiplus'
 export const ColorKind = 'color_source_v3'
 export const ImageKind = 'image_source'
-const kinds = [DisplayKind, WindowKind, TextKind, ColorKind, ImageKind]
-interface Layer extends SourceInfo {
+export const CameraKind = 'dshow_input'
+export const MovieKind = 'ffmpeg_source'
+const kinds = [CameraKind, MovieKind, DisplayKind, WindowKind, TextKind, ColorKind, ImageKind]
+export interface Layer extends SourceInfo {
   value: string
+  rect?: Rect
+}
+export function layerRect(l: Layer): Rect {
+  if (l.rect) return { ...l.rect }
+  if (l.kind === CameraKind) return { x: 1424, y: 16, width: 480, height: 270 }
+  if (l.kind === ImageKind) return { x: 20, y: 1020, width: 40, height: 40 }
+  if (l.kind === TextKind) return { x: 64, y: 1016, width: 336, height: 48 }
+  if (l.kind === ColorKind) return { x: 16, y: 1016, width: 384, height: 48 }
+  return { x: 0, y: 0, width: 1920, height: 1080 }
 }
 interface Scene extends SceneInfo {
   layers: Layer[]
@@ -49,9 +61,25 @@ function validate(data: Collection) {
     for (const l of s.layers) {
       check(
         kinds.includes(l.kind),
-        'Supported sources: Display Capture, Window Capture, Text, Image and Color Source.'
+        'Supported sources: Display Capture, Window Capture, Camera, Media, Text, Image and Color Source.'
       )
-      check(!used.has(l.kind), 'One source of each type per scene is supported.')
+      if (l.rect !== undefined) {
+        const { x, y, width, height } = l.rect
+        check(
+          [x, y, width, height].every(Number.isFinite) &&
+            Math.abs(x) <= 16384 &&
+            Math.abs(y) <= 16384 &&
+            width >= 1 &&
+            height >= 1 &&
+            width <= 16384 &&
+            height <= 16384,
+          'Invalid layer bounds'
+        )
+      }
+      check(
+        l.kind === MovieKind || !used.has(l.kind),
+        'One source of each type per scene is supported.'
+      )
       used.add(l.kind)
       check(
         typeof l.visible === 'boolean' &&
@@ -216,6 +244,8 @@ export class SceneCollection {
     this.edit((s) => {
       const layer = makeLayer(kind, name)
       if (isVideo(layer)) for (const item of s.layers) if (isVideo(item)) item.visible = false
+      if (kind === MovieKind && s.layers.some((l) => l.visible))
+        layer.rect = { x: 16, y: 16, width: 960, height: 540 }
       s.layers.unshift(layer)
     })
   }
@@ -232,6 +262,14 @@ export class SceneCollection {
       Object.assign(layer, patch)
     })
   }
+  public geometry(name: string, { x, y, width, height }: Rect) {
+    this.edit((s) => {
+      const layer = s.layers.find((l) => l.name === name)
+      check(layer, 'Source missing')
+      check(!layer.locked, 'Unlock this source first.')
+      layer.rect = { x, y, width, height }
+    })
+  }
   public removeLayer(name: string) {
     this.edit((s) => {
       s.layers = s.layers.filter((l) => l.name !== name)
@@ -242,18 +280,32 @@ export class SceneCollection {
     check(item, 'Source missing')
     const definitions: PropertyDefinition[] = []
     if (!isVideo(item)) {
+      const camera = item.kind === CameraKind
+      const movie = item.kind === MovieKind
       const color = item.kind === ColorKind
       const image = item.kind === ImageKind
       definitions.push({
         key: 'value',
-        label: image ? 'Lower third logo' : color ? 'Lower third background' : 'Lower third text',
-        type: image ? 'Path' : color ? 'Color' : 'Text',
+        label: camera
+          ? 'Camera'
+          : movie
+            ? 'Video file'
+            : image
+              ? 'Lower third logo'
+              : color
+                ? 'Lower third background'
+                : 'Lower third text',
+        type: camera ? 'List' : movie || image ? 'Path' : color ? 'Color' : 'Text',
         group: 'Source',
-        description: image
-          ? 'PNG, JPEG or WebP · 40 × 40 px'
-          : color
-            ? '384 × 48 px'
-            : 'Up to 48 characters',
+        description: camera
+          ? 'Starts with preview or recording'
+          : movie
+            ? 'MP4, MOV or M4V · looping video without audio'
+            : image
+              ? 'PNG, JPEG or WebP · 40 × 40 px'
+              : color
+                ? '384 × 48 px'
+                : 'Up to 48 characters',
         min: 0,
         max: 48,
         step: 1,

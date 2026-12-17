@@ -4,7 +4,7 @@ use apple_cf::{
     iosurface::IOSurface,
 };
 use avassetwriter::{AVWriterError, FileType, InputId, Writer};
-use screencapturekit::{cm::CMSampleBufferExt, prelude::*};
+use screencapturekit::prelude::*;
 use std::{
     path::PathBuf,
     sync::{
@@ -91,12 +91,12 @@ impl SCStreamOutputTrait for SoundHandler {
 }
 
 pub struct VideoHandler {
-    tx: mpsc::SyncSender<CMSampleBuffer>,
+    tx: mpsc::SyncSender<(CVPixelBuffer, CMTime)>,
     drops: Arc<AtomicU64>,
 }
 impl VideoHandler {
-    pub fn send(&self, sample: CMSampleBuffer) {
-        if self.tx.try_send(sample).is_err() {
+    pub fn send(&self, buffer: CVPixelBuffer, pts: CMTime) {
+        if self.tx.try_send((buffer, pts)).is_err() {
             self.drops.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -118,7 +118,7 @@ impl Drop for Recording {
 
 impl Recording {
     pub fn create(
-        stream: &mut SCStream,
+        mut stream: Option<&mut SCStream>,
         path: PathBuf,
         size: (u32, u32),
         inputs: Inputs,
@@ -142,14 +142,17 @@ impl Recording {
         {
             if let Some(gain) = gain {
                 channels[index].set(gain, inputs.delays[index]);
-                stream.add_output_handler(
-                    SoundHandler {
-                        tx: audio.clone(),
-                        index,
-                        drops: audio_drops.clone(),
-                    },
-                    kind,
-                )?;
+                stream
+                    .as_mut()
+                    .ok_or("Missing audio stream")?
+                    .add_output_handler(
+                        SoundHandler {
+                            tx: audio.clone(),
+                            index,
+                            drops: audio_drops.clone(),
+                        },
+                        kind,
+                    )?;
             }
         }
         let stop = Arc::<AtomicBool>::default();
@@ -241,7 +244,7 @@ fn append(mut write: impl FnMut() -> std::result::Result<(), AVWriterError>) -> 
 
 struct Recorder {
     bus: Bus,
-    frames: mpsc::Receiver<CMSampleBuffer>,
+    frames: mpsc::Receiver<(CVPixelBuffer, CMTime)>,
     sound: mpsc::Receiver<Audio>,
     stop: Arc<AtomicBool>,
     cutoff: Arc<AtomicI64>,
@@ -420,11 +423,8 @@ impl Recorder {
             let stopping = self.stop.load(Ordering::Acquire);
             let sample = self.frames.recv_timeout(Duration::from_millis(18));
             let idle = sample.is_err();
-            if let Ok(sample) = sample {
-                let Some(buffer) = sample.pixel_buffer() else {
-                    continue;
-                };
-                let time = ticks(sample.presentation_timestamp())?;
+            if let Ok((buffer, pts)) = sample {
+                let time = ticks(pts)?;
                 if time >= self.cutoff.load(Ordering::Acquire) {
                     continue;
                 }

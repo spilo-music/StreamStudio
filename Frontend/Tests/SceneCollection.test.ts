@@ -1,5 +1,9 @@
+import { sceneLayers } from '../Source/Renderer/Services/SceneLayers'
 import { expect, test } from 'bun:test'
 import {
+  CameraKind,
+  MovieKind,
+  layerRect,
   SceneCollection,
   sceneKey,
   ColorKind,
@@ -79,4 +83,49 @@ test('backs up invalid documents and restores defaults', () => {
   store.setItem(sceneKey, '{"version":1,"scenes":[]}')
   expect(new SceneCollection(store).video.value).toBe(DisplayKind)
   expect([...store.items.keys()].some((k) => k.startsWith(sceneKey + '.invalid.'))).toBeTrue()
+})
+
+test('layer transforms persist with cameras, movies and locked sources', () => {
+  const storage = memory()
+  const s = new SceneCollection(storage)
+  s.add(CameraKind, 'Camera')
+  s.add(MovieKind, 'Loop')
+  s.add(MovieKind, 'Inset')
+  s.update('Camera', { value: 'selected-device' })
+  const bounds = { x: 120, y: 20, width: 640, height: 360 }
+  s.geometry('Inset', bounds)
+  expect(() => {
+    s.geometry('Inset', { ...bounds, width: 0 })
+  }).toThrow()
+  s.update('Inset', { locked: true })
+  expect(() => {
+    s.geometry('Inset', { ...bounds, x: 14 })
+  }).toThrow()
+  const saved = new SceneCollection(storage)
+  expect(saved.current.value.layers.map((l) => l.name)).toEqual([
+    'Inset',
+    'Loop',
+    'Camera',
+    'Display Capture'
+  ])
+  const inset = saved.current.value.layers[0]
+  if (!inset) throw new Error('Missing inset')
+  expect(layerRect(inset)).toEqual(bounds)
+  expect(saved.properties('Camera').values.value).toBe('selected-device')
+  expect(saved.properties('Loop').definitions[0]?.type).toBe('Path')
+})
+
+test('renderer uses the visible stack and never selects a camera implicitly', () => {
+  const scene = new SceneCollection()
+  scene.add(CameraKind, 'Camera')
+  expect(() => sceneLayers(scene.current.value)).toThrow('Camera')
+  scene.update('Camera', { value: 'chosen-id' })
+  scene.add(MovieKind, 'Clip')
+  expect(() => sceneLayers(scene.current.value)).toThrow('Clip')
+  scene.update('Clip', { value: '/Movies/Clip.mov' })
+  scene.orderLayers(['Camera', 'Clip', 'Display Capture'])
+  expect(sceneLayers(scene.current.value).map((l) => l.kind)).toEqual(['Camera', 'Movie', 'Screen'])
+  scene.update('Camera', { visible: false })
+  scene.update('Display Capture', { visible: false })
+  expect(sceneLayers(scene.current.value).map((l) => l.value)).toEqual(['/Movies/Clip.mov'])
 })
