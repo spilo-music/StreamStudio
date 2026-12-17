@@ -21,6 +21,10 @@ const saved = ref('')
 const canvas = ref<HTMLCanvasElement>()
 const calibrating = ref(false)
 const elapsed = ref(0)
+const metal = ref(true)
+let submitted = 0
+let presented = 0
+let fallbackReason = ''
 let started = 0
 let timer = 0
 let generation = 0
@@ -41,11 +45,30 @@ async function refresh() {
 
 async function preview(token: number) {
   try {
-    const frame = await invoke<ArrayBuffer>('frame')
     if (token !== generation || !canvas.value) return
     elapsed.value = performance.now() - started
-    if (frame.byteLength) drawFrame(canvas.value, frame)
-    timer = window.setTimeout(() => void preview(token), 80)
+    if (metal.value) {
+      const { x, y, width, height } = canvas.value.getBoundingClientRect()
+      try {
+        const sent = await invoke<boolean>('gpu_frame', {
+          bounds: { x, y, width, height, viewport: window.innerWidth }
+        })
+        if (token !== generation) return
+        if (sent) submitted++
+      } catch (e) {
+        if (token !== generation) return
+        if (!String(e).startsWith('GPU:')) throw e
+        fallbackReason = String(e)
+        metal.value = false
+        await invoke('clear_preview')
+      }
+    } else {
+      const frame = await invoke<ArrayBuffer>('frame')
+      if (token !== generation) return
+      if (frame.byteLength) drawFrame(canvas.value, frame)
+    }
+    if (token === generation)
+      timer = window.setTimeout(() => void preview(token), metal.value ? 15 : 80)
   } catch (e) {
     if (token === generation) {
       error.value = String(e)
@@ -69,17 +92,22 @@ async function calibrate() {
   }
 }
 
-async function start(record: boolean) {
+async function start(record: boolean, probe = false) {
   busy.value = true
   error.value = ''
   saved.value = ''
   try {
-    await invoke('start', {
-      id: selected.value,
-      record,
-      audio: audio.value,
-      microphone: microphone.value
-    })
+    metal.value = true
+    submitted = 0
+    fallbackReason = ''
+    if (probe) await invoke('start_probe')
+    else
+      await invoke('start', {
+        id: selected.value,
+        record,
+        audio: audio.value,
+        microphone: microphone.value
+      })
     active.value = record ? 'recording' : 'preview'
     started = performance.now()
     elapsed.value = 0
@@ -97,6 +125,7 @@ async function stop() {
   clearTimeout(timer)
   busy.value = true
   try {
+    presented = await invoke<number>('clear_preview').catch(() => 0)
     saved.value = (await invoke<string | null>('stop')) ?? ''
   } catch (e) {
     error.value = [error.value, String(e)].filter(Boolean).join(' · ')
@@ -106,7 +135,24 @@ async function stop() {
   }
 }
 
-onMounted(() => void stop())
+onMounted(async () => {
+  await stop()
+  if (!(await invoke<boolean>('live_probe'))) return
+  const pause = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms))
+  await pause(900)
+  await start(true, true)
+  if (active.value) {
+    const token = generation
+    await pause(4000)
+    if (token === generation) await stop()
+  }
+  await invoke('probe_done', {
+    frames: submitted,
+    presented,
+    success: !error.value && !fallbackReason,
+    message: [fallbackReason, error.value, saved.value].filter(Boolean).join(' ')
+  })
+})
 onBeforeUnmount(() => {
   generation++
   clearTimeout(timer)
@@ -136,6 +182,9 @@ onBeforeUnmount(() => {
                 ? 'Preview only'
                 : 'Idle'
         }}
+        <span v-if="active" class="text-content-secondary">{{
+          metal ? 'Metal' : 'Canvas fallback'
+        }}</span>
         <span v-if="active" class="font-mono tabular-nums">{{ formatElapsed(elapsed) }}</span>
       </span>
     </header>

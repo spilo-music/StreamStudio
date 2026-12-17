@@ -19,7 +19,11 @@ export default defineConfig({
   build: {
     outDir: resolve(import.meta.dirname, 'Dist/Renderer'),
     emptyOutDir: true,
-    rollupOptions: { input: resolve(import.meta.dirname, 'Source/Renderer/Index.html') },
+    rollupOptions: {
+      input: ['Index.html', 'Pattern.html'].map((file) =>
+        resolve(import.meta.dirname, 'Source/Renderer', file)
+      )
+    },
     target: 'safari18'
   }
 })

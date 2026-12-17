@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'"
+    />
+    <title>StreamStudio Test Pattern</title>
+    <style>
+      body {
+        margin: 0;
+        overflow: hidden;
+        background: #0b1020;
+        color: white;
+        font: 600 16px system-ui;
+      }
+      main {
+        margin: 5vh 5vw;
+        display: flex;
+        justify-content: space-between;
+      }
+      section {
+        height: 55vh;
+        background: linear-gradient(
+          to right,
+          #dedede 12.5%,
+          #eccf50 12.5% 25%,
+          #40c9cf 25% 37.5%,
+          #66d466 37.5% 50%,
+          #ce60df 50% 62.5%,
+          #ee5259 62.5% 75%,
+          #3967ed 75% 87.5%,
+          #222838 87.5%
+        );
+      }
+      footer {
+        height: 5vh;
+        margin: 8vh 0;
+        width: 10vw;
+        background: #53fc18;
+        animation: travel 1.5s linear infinite alternate;
+      }
+      @keyframes travel {
+        to {
+          transform: translateX(90vw);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main><span>StreamStudio</span><span>Live window test</span></main>
+    <section></section>
+    <footer></footer>
+  </body>
+</html>

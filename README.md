@@ -21,6 +21,21 @@ Choose **Find displays** to request screen access. Select a display and start a 
 
 Run `bun run test` for the Rust and frontend suites. Run `bun run lint` after building the UI. The Windows PowerShell updater tests run only on Windows. The old Electron main and preload sources are outside the Tauri build and type checks.
 
+## Native preview and live recording checks
+
+The macOS preview imports the captured BGRA IOSurface as a Metal texture, then copies it on the GPU into a CAMetalLayer drawable. The Vue renderer supplies the panel bounds. Pixel data stays out of JavaScript on the Metal path. A single pending GPU command bounds the work in flight. If Metal setup or rendering fails, the status changes to **Canvas fallback** and the renderer requests downsampled CPU frames.
+
+On a Mac with a graphical session, run these checks separately after `bun run ui`.
+
+```sh
+cargo run --locked -- --live-preview-test
+cargo run --locked -- --live-display-test
+```
+
+Both debug checks create a moving color pattern in a dedicated window owned by StreamStudio. The first captures that window directly at 960 × 540. The second selects its display, includes only that window, crops to its bounds and scales the result to 1920 × 1080. The source window is 640 × 360 points. Both disable cursor, system audio and microphone capture. If the source cannot be identified, the test stops. macOS may require screen recording permission.
+
+Each run stops after about four seconds and prints the temporary MP4 path, Metal submissions and presentations observed before teardown. A successful exit requires a finalized file and a nonzero Metal presentation count. Check playback separately for full-frame bars and a moving green marker. Preview counts measure a separate path from encoded video frames.
+
 ## Windows 0.3.28 reference
 
 The remaining sections describe the historical Windows implementation on main. Its build commands do not apply to this branch.

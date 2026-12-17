@@ -1,4 +1,8 @@
 #[cfg(target_os = "macos")]
+#[path = "../../../Platforms/MacOS/MetalPreview.rs"]
+mod metal_preview;
+
+#[cfg(target_os = "macos")]
 #[path = "../../../Platforms/MacOS/Calibration.rs"]
 mod calibration;
 
@@ -31,6 +35,78 @@ fn output_path(app: &tauri::AppHandle, prefix: &str) -> Result<std::path::PathBu
         .as_millis();
     Ok(dir.join(format!("{prefix}-{timestamp}.mp4")))
 }
+
+#[tauri::command]
+fn gpu_frame(
+    window: tauri::WebviewWindow,
+    state: State<'_, Active>,
+    bounds: metal_preview::Bounds,
+) -> Result<bool> {
+    let slot = state.try_lock().map_err(|_| "Capture busy")?;
+    slot.as_ref()
+        .ok_or("Capture inactive")?
+        .gpu_frame(&window, bounds)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn clear_preview() -> u32 {
+    metal_preview::clear()
+}
+
+fn probe_mode() -> bool {
+    cfg!(debug_assertions)
+        && std::env::args()
+            .any(|a| matches!(a.as_str(), "--live-preview-test" | "--live-display-test"))
+}
+
+#[tauri::command]
+fn live_probe() -> bool {
+    probe_mode()
+}
+
+#[tauri::command]
+fn probe_done(app: tauri::AppHandle, frames: u32, presented: u32, success: bool, message: String) {
+    if probe_mode() {
+        println!("Live preview: {frames} Metal submissions, {presented} presented. {message}");
+        app.exit(if success && presented > 0 && message.ends_with(".mp4") {
+            0
+        } else {
+            1
+        });
+    }
+}
+
+#[tauri::command]
+async fn start_probe(app: tauri::AppHandle, state: State<'_, Active>) -> Result<()> {
+    let mut slot = state.lock().map_err(|_| "Capture unavailable")?;
+    if slot.is_some() {
+        return Err("Capture already running".into());
+    }
+    let id = app
+        .state::<TestWindow>()
+        .0
+        .ok_or("Test window unavailable")?;
+    let path = std::env::temp_dir().join(format!(
+        "StreamStudioLive-{}-{}.mp4",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|e| e.to_string())?
+            .as_millis()
+    ));
+    *slot = Some(
+        capture::Session::test_window(
+            id,
+            path,
+            std::env::args().any(|a| a == "--live-display-test"),
+        )
+        .map_err(|e| e.to_string())?,
+    );
+    Ok(())
+}
+
+struct TestWindow(Option<u32>);
 
 #[tauri::command]
 async fn calibration_clip(app: tauri::AppHandle) -> Result<std::path::PathBuf> {
@@ -101,7 +177,41 @@ fn finish(state: &Active) -> Result<Option<std::path::PathBuf>> {
 fn main() -> tauri::Result<()> {
     let app = tauri::Builder::default()
         .manage(Active::default())
+        .setup(|app| {
+            let mut id = None;
+            if probe_mode() {
+                let main = app
+                    .get_webview_window("main")
+                    .ok_or("Missing preview window")?;
+                main.set_always_on_top(true)?;
+                main.set_focus()?;
+                let window = tauri::WebviewWindowBuilder::new(
+                    app,
+                    "pattern",
+                    tauri::WebviewUrl::App("Pattern.html".into()),
+                )
+                .title("StreamStudio Test Pattern")
+                .decorations(false)
+                .shadow(false)
+                .focused(false)
+                .always_on_top(true)
+                .inner_size(640., 360.)
+                .position(30., 60.)
+                .resizable(false)
+                .build()?;
+                // SAFETY: setup runs on AppKit's main thread and the window is alive.
+                let native = unsafe { &*window.ns_window()?.cast::<objc2_app_kit::NSWindow>() };
+                id = Some(native.windowNumber().try_into()?);
+            }
+            app.manage(TestWindow(id));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
+            gpu_frame,
+            clear_preview,
+            live_probe,
+            probe_done,
+            start_probe,
             calibration_clip,
             displays,
             start,

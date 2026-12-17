@@ -1,3 +1,4 @@
+use screencapturekit::cg::CGRect;
 use screencapturekit::{
     cm::CMSampleBufferExt, cv::CVPixelBufferLockFlags, prelude::*, recording_output::*,
 };
@@ -8,6 +9,12 @@ use std::{
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+enum Source {
+    Display,
+    TestWindow,
+    TestDisplay(CGRect),
+}
+
 type Latest = Arc<studio_engine::LatestFrame<apple_cf::cv::CVPixelBuffer>>;
 
 #[derive(serde::Serialize)]
@@ -27,6 +34,19 @@ pub fn displays() -> Result<Vec<Display>> {
             height: d.height(),
         })
         .collect())
+}
+
+fn display_crop(display: CGRect, window: CGRect) -> Option<CGRect> {
+    let x = window.origin.x - display.origin.x;
+    let y = window.origin.y - display.origin.y;
+    let (w, h) = (window.size.width, window.size.height);
+    (x >= 0.0
+        && y >= 0.0
+        && w > 0.0
+        && h > 0.0
+        && x + w <= display.size.width
+        && y + h <= display.size.height)
+        .then(|| CGRect::new(x, y, w, h))
 }
 
 fn dimensions(w: u32, h: u32, limit: u32) -> (u32, u32) {
@@ -105,20 +125,85 @@ impl Session {
             .with_display(&display)
             .with_excluding_applications(&excluded, &[])
             .build()?;
-        let (w, h) = dimensions(
-            display.width(),
-            display.height(),
-            if path.is_some() { 1920 } else { 640 },
-        );
+        let (w, h) = dimensions(display.width(), display.height(), 1920);
+        Self::open(filter, w, h, path, audio, microphone, Source::Display)
+    }
+
+    pub fn test_window(id: u32, path: PathBuf, display_test: bool) -> Result<Self> {
+        let content = SCShareableContent::get()?;
+        let window = content
+            .windows()
+            .into_iter()
+            .find(|win| {
+                win.window_id() == id
+                    && win
+                        .owning_application()
+                        .is_some_and(|app| app.process_id() as u32 == std::process::id())
+            })
+            .ok_or("StreamStudio test window not found")?;
+        if display_test {
+            let frame = window.frame();
+            let (display, crop) = content
+                .displays()
+                .into_iter()
+                .find_map(|display| {
+                    display_crop(display.frame(), frame).map(|crop| (display, crop))
+                })
+                .ok_or("Test window must fit inside one display")?;
+            let filter = SCContentFilter::create()
+                .with_display(&display)
+                .with_including_windows(&[&window])
+                .build()?;
+            return Self::open(
+                filter,
+                1920,
+                1080,
+                Some(path),
+                false,
+                false,
+                Source::TestDisplay(crop),
+            );
+        }
+        let filter = SCContentFilter::create().with_window(&window).build()?;
+        Self::open(
+            filter,
+            960,
+            540,
+            Some(path),
+            false,
+            false,
+            Source::TestWindow,
+        )
+    }
+
+    fn open(
+        filter: SCContentFilter,
+        w: u32,
+        h: u32,
+        path: Option<PathBuf>,
+        audio: bool,
+        microphone: bool,
+        source: Source,
+    ) -> Result<Self> {
         let config = SCStreamConfiguration::new()
             .with_width(w)
             .with_height(h)
+            .with_scales_to_fit(true)
+            .with_preserves_aspect_ratio(true)?
             .with_pixel_format(PixelFormat::BGRA)
-            .with_queue_depth(3)
-            .with_fps(if path.is_some() { 30 } else { 12 })
+            .with_queue_depth(4)
+            .with_fps(if path.is_some() { 30 } else { 60 })
+            .with_shows_cursor(matches!(source, Source::Display))
             .with_captures_audio(audio && path.is_some())
             .with_excludes_current_process_audio(true)
             .with_captures_microphone(microphone && path.is_some())?;
+        let config = match source {
+            Source::Display => config,
+            Source::TestWindow => config.with_ignores_shadows_single_window(true)?,
+            Source::TestDisplay(crop) => config
+                .with_ignores_shadows_display(true)?
+                .with_source_rect(crop),
+        };
         let (tx, errors) = mpsc::channel();
         let mut stream = SCStream::new_with_delegate(&filter, &config, Delegate(tx.clone()))?;
         let latest = Latest::default();
@@ -161,6 +246,18 @@ impl Session {
         })
     }
 
+    pub fn gpu_frame(
+        &self,
+        window: &tauri::WebviewWindow,
+        bounds: crate::metal_preview::Bounds,
+    ) -> Result<bool> {
+        if let Ok(error) = self.errors.try_recv() {
+            return Err(error.into());
+        }
+        crate::metal_preview::render(window, bounds, || self.latest.take())
+            .map_err(|e| format!("GPU: {e}").into())
+    }
+
     pub fn frame(&self) -> Result<Vec<u8>> {
         if let Ok(error) = self.errors.try_recv() {
             return Err(error.into());
@@ -197,6 +294,15 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn converts_secondary_display_coordinates_and_rejects_spanning_windows() {
+        let screen = CGRect::new(-1440., 200., 1440., 900.);
+        let crop = display_crop(screen, CGRect::new(-1400., 220., 640., 360.)).unwrap();
+        assert_eq!((crop.origin.x, crop.origin.y), (40., 20.));
+        assert!(display_crop(screen, CGRect::new(-100., 210., 640., 360.)).is_none());
+        assert!(display_crop(screen, CGRect::new(-1400., 190., 640., 360.)).is_none());
+    }
+
     #[test]
     fn fits_landscape_and_portrait_without_upscaling() {
         assert_eq!(dimensions(3840, 2160, 1920), (1920, 1080));
