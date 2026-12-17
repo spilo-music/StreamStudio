@@ -34,7 +34,7 @@
     await click(dialog + ' button', text)
     await wait('close ' + text, () => !one(dialog))
   }
-  async function editName(type, name, previous) {
+  async function editName(type, name, previous, kind = 'Text') {
     if (previous) {
       const row = await wait(previous, () => named('.list-row', previous))
       row.dispatchEvent(
@@ -48,13 +48,75 @@
       await click('[role="menuitem"] a', 'Rename')
     } else {
       await click(label('Add ' + type))
-      if (type === 'Source') await click('[role="radio"]', 'Text')
+      if (type === 'Source') {
+        await wait('six unavailable sources', () => all('[role="radio"]:disabled').length === 6)
+        await click('[role="radio"]', kind)
+      }
     }
     const input = await wait(type, () => one(label(type + ' name')))
     input.value = name
     input.dispatchEvent(new Event('input', { bubbles: true }))
     await click(dialog + ' button', previous ? 'Rename' : 'Add')
     await wait('created ' + name, () => one('.studio-grid').innerText.includes(name))
+  }
+  async function outputs({ port, recordFirst }) {
+    await editName('Source', 'Test media', null, 'Media Source')
+    await click(label('Browse'))
+    await wait('fixture selection', () =>
+      all(dialog + ' input').some((input) => input.value.endsWith('Fixture.mov'))
+    )
+    await close('OK')
+    const header = 'header button'
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 1500))
+    const ready = (text) => wait(text, () => named(header, text)?.disabled === false)
+    await click(label('Settings'))
+    await click(dialog + ' button', 'Custom')
+    for (const [field, value] of [
+      ['Server', 'rtmp://127.0.0.1:' + port + '/live'],
+      ['Stream key', 'fixture']
+    ]) {
+      const input = await wait(field, () => one('input' + label(field)))
+      input.value = value
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    await close('OK')
+    if (localStorage.getItem('streamstudio.settings').includes('fixture'))
+      throw Error('Persisted stream key')
+    async function record() {
+      await click(header, 'Record')
+      await ready('Stop Recording')
+    }
+    async function stream() {
+      await click(header, 'Go Live')
+      await click(dialog + ' button', 'Go Live (1)')
+      await click(dialog + ' button', 'Go Live anyway')
+      await wait('live status', () => named('.studio-preview footer span', 'LIVE'))
+    }
+    async function stopStream() {
+      await click(header, 'Stop Streaming')
+      await close('Cancel')
+      await click(header, 'Stop Streaming')
+      await close('Stop Streaming')
+      await ready('Go Live')
+    }
+    async function stopRecord() {
+      await click(header, 'Stop Recording')
+      await ready('Record')
+      await wait('saved file', () => one('.studio-preview p[title$=".mp4"]'))
+    }
+    await (recordFirst ? record() : stream())
+    await pause()
+    await (recordFirst ? stream() : record())
+    await pause()
+    await (recordFirst ? stopRecord() : stopStream())
+    await pause()
+    await ready(recordFirst ? 'Stop Streaming' : 'Stop Recording')
+    await (recordFirst ? stopStream() : stopRecord())
+    await wait('closed outputs', () => !one('#preview-canvas'))
+    await click('.studio-sources .list-row', 'Test media')
+    await click(label('Remove Source'))
+    await wait('media removed', () => !one('.studio-sources').innerText.includes('Test media'))
+    await click('.studio-sources .list-row', 'Title check')
   }
   async function run() {
     await wait('studio panels', () => {
@@ -69,15 +131,26 @@
     await click(label('Settings'))
     const nav = dialog + ' nav button'
     await wait('settings pages', () => all(nav).length === 7)
-    for (const page of ['General', 'Stream', 'Xbox', 'Output', 'Video', 'Hotkeys', 'Advanced']) {
-      const previous = one(dialog + ' nav + div').firstElementChild
+    const pages = {
+      General: 'Language',
+      Stream: 'Destinations',
+      Xbox: 'Xbox account',
+      Output: 'Streaming',
+      Video: 'Canvas',
+      Hotkeys: 'Hotkeys',
+      Advanced: 'Diagnostics'
+    }
+    for (const [page, heading] of Object.entries(pages)) {
       await click(nav, page)
       await wait(
         page,
         () =>
           named(nav, page)?.classList.contains('list-row-active') &&
-          one(dialog + ' nav + div').firstElementChild !== previous &&
-          one(dialog + ' nav + div')?.innerText.trim()
+          all('[data-settings-page="' + page + '"] h3').some(
+            (title) =>
+              title.textContent.trim() === heading &&
+              !title.parentElement.parentElement.style.opacity
+          )
       )
     }
     await close('Cancel')
@@ -89,7 +162,22 @@
     await wait('both audio channels', () => all(label('Unmute')).length === 2)
     await click(label('Unmute'))
     await click(label('Mute'))
-    await click('[aria-label^="Settings for "]')
+    await click(label('Settings for Microphone'))
+    const device = await wait('microphone selector', () => one(label('Audio device')))
+    if (device.getAttribute('aria-disabled') !== 'true') {
+      device.click()
+      const options = () => all('[role="listbox"] [role="option"]')
+      const alternative = await wait('microphone choices', () => options()[1])
+      // PrimeVue selects options on mouse-down before the focus change.
+      const select = (option) =>
+        option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      select(alternative)
+      await wait('selected microphone', () => device.textContent.includes(alternative.textContent))
+      await wait('microphone list closed', () => !options().length)
+      device.click()
+      select(await wait('system default option', () => options()[0]))
+      await wait('default microphone', () => device.textContent.includes('System default'))
+    }
     await click(nav, 'Voice filters')
     await wait('audio filters', () => named(dialog + ' button', 'Recommended voice'))
     await close('Done')
@@ -128,6 +216,7 @@
     await wait('rotation retained', () => rotation()?.value === '15')
     await click('#preview-tools button', 'Stop')
     await wait('preview stopped', () => !one('#preview-canvas'))
+    if (window.uiOutputs.port) await outputs(window.uiOutputs)
     await click(label('Remove Source'))
     await wait('source removal', () => !one('.studio-sources').innerText.includes('Title check'))
     await click(label('Remove Scene'))

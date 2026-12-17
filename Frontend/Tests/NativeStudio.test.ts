@@ -71,3 +71,50 @@ test('stream-only sessions keep the input lock when recording stops', async () =
   }
   expect(capture.encoding.value).toBe(false)
 })
+
+test('headphone routing requires an active input and combines only selected channels', async () => {
+  const client = nativeServices().ipcClient
+  const route = (name: string, enabled: boolean) =>
+    client.request('Audio.SetMonitoring', { name, enabled })
+  const previous = capture.monitor
+  const enabled = capture.enabled
+  const masks: number[] = []
+  capture.monitor = (mask) => {
+    masks.push(mask)
+    return Promise.resolve()
+  }
+  try {
+    expect(await route('Microphone', true).catch((error: unknown) => String(error))).toContain(
+      'Enable this input'
+    )
+    capture.recording.value = true
+    capture.enabled = new Set(['Desktop Audio', 'Microphone'])
+    await route('Microphone', true)
+    await route('Desktop Audio', true)
+    await route('Microphone', false)
+    await route('Desktop Audio', false)
+    expect(masks).toEqual([2, 3, 1, 0])
+  } finally {
+    capture.recording.value = false
+    capture.enabled = enabled
+    capture.monitor = previous
+  }
+})
+
+test('microphone changes are locked during output and desktop uses the system mix', async () => {
+  const client = nativeServices().ipcClient
+  const select = (name: string, deviceId: string) =>
+    client.request('Audio.SetDevice', { name, deviceId })
+  await select('Microphone', 'default')
+  expect(await select('Desktop Audio', 'other').catch((error: unknown) => String(error))).toContain(
+    'Microphone unavailable'
+  )
+  capture.recording.value = true
+  try {
+    expect(await select('Microphone', 'other').catch((error: unknown) => String(error))).toContain(
+      'Stop recording'
+    )
+  } finally {
+    capture.recording.value = false
+  }
+})

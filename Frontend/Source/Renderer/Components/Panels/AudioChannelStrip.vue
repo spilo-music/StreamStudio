@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { capture } from '@Renderer/Services/NativeStudio'
 import { Headphones, Settings, Volume2, VolumeX } from 'lucide-vue-next'
 import Button from 'primevue/button'
 import Slider from 'primevue/slider'
@@ -112,6 +113,8 @@ function handleChange(value: number | number[]): void {
       </Button>
       <Button
         class="mixer-icon mixer-monitor"
+        :disabled="!capture.encoding.value || !capture.enabled.has(props.channel.name)"
+        title="Monitor this input during recording or streaming. Use headphones to prevent feedback."
         text
         size="small"
         severity="secondary"

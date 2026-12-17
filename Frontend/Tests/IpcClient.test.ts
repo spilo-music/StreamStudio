@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { reactive } from 'vue'
 import { IpcRequestError } from '../Source/Renderer/Services/IIpcClient'
 import { IpcClient } from '../Source/Renderer/Services/IpcClient'
@@ -42,6 +42,10 @@ describe('IpcClient', () => {
       },
       { requestTimeoutMs: 50, reconnectInitialDelayMs: 10, reconnectMaxDelayMs: 20 }
     )
+  })
+
+  afterEach(() => {
+    client.disconnect()
   })
 
   const connectClient = async (): Promise<FakeSocket> => {

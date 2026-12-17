@@ -20,11 +20,26 @@ mod timings;
 #[path = "../../../Platforms/MacOS/VideoSources.rs"]
 mod video_sources;
 #[tauri::command]
+async fn microphones() -> Vec<(String, String)> {
+    screencapturekit::audio_devices::AudioInputDevice::list()
+        .into_iter()
+        .map(|d| (d.id, d.name))
+        .collect()
+}
+#[tauri::command]
 async fn cameras() -> Result<Vec<video_sources::CameraInfo>> {
     video_sources::cameras()
 }
 #[tauri::command]
 fn pick_movie() -> Result<Option<String>> {
+    if ui_test_mode() {
+        return Ok(std::env::var_os("STREAMSTUDIO_UI_DIR").map(|dir| {
+            std::path::PathBuf::from(dir)
+                .join("Fixture.mov")
+                .to_string_lossy()
+                .into_owned()
+        }));
+    }
     video_sources::pick_movie()
 }
 #[cfg(target_os = "macos")]
@@ -58,12 +73,44 @@ use tauri::{Manager, State};
 type Active = Mutex<Option<capture::Session>>;
 type Result<T> = std::result::Result<T, String>;
 
+#[tauri::command]
+fn copy_diagnostics(state: State<'_, Active>) -> Result<usize> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let active = state.lock().map_err(|_| "Capture unavailable")?.is_some();
+    let report = format!(
+        "StreamStudio {}\nOS: {}\nArchitecture: {}\nCapture active: {active}\n",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
+    let mut child = Command::new("/usr/bin/pbcopy")
+        .stdin(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let result = child
+        .stdin
+        .take()
+        .ok_or("Clipboard unavailable")?
+        .write_all(report.as_bytes());
+    let status = child.wait().map_err(|e| e.to_string())?;
+    if result.is_err() || !status.success() {
+        return Err("Cannot copy report".into());
+    }
+    Ok(report.len())
+}
+
 fn output_path(app: &tauri::AppHandle, prefix: &str) -> Result<std::path::PathBuf> {
-    let dir = app
-        .path()
-        .video_dir()
-        .map_err(|e| e.to_string())?
-        .join("StreamStudio");
+    let dir = if ui_test_mode() {
+        std::path::PathBuf::from(
+            std::env::var_os("STREAMSTUDIO_UI_DIR").ok_or("Missing test directory")?,
+        )
+    } else {
+        app.path()
+            .video_dir()
+            .map_err(|e| e.to_string())?
+            .join("StreamStudio")
+    };
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -294,18 +341,27 @@ async fn scene_action(state: State<'_, Active>, action: scene_renderer::Action) 
     .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-fn monitor_pcm(state: State<'_, Active>, enabled: bool) -> Result<tauri::ipc::Response> {
+fn monitor_pcm(
+    state: State<'_, Active>,
+    enabled: bool,
+    inputs: Option<u8>,
+) -> Result<tauri::ipc::Response> {
     let slot = state.lock().map_err(|_| "Capture unavailable")?;
     let recording = slot
         .as_ref()
         .and_then(|s| s.recording.as_ref())
         .ok_or("Recording inactive")?;
+    // Route 4 is the full program; bits 0 and 1 select individual inputs.
+    let route = if enabled { inputs.unwrap_or(4) } else { 0 };
+    if route > 4 {
+        return Err("Invalid headphone route".into());
+    }
     recording
         .listening
-        .store(enabled, std::sync::atomic::Ordering::Release);
+        .store(route, std::sync::atomic::Ordering::Release);
     let mut bytes = Vec::new();
-    for block in recording.monitor.try_iter().take(6) {
-        if enabled {
+    for (source, block) in recording.monitor.try_iter().take(6) {
+        if enabled && source == route {
             bytes.extend_from_slice(&block)
         }
     }
@@ -337,6 +393,7 @@ async fn move_layer(
 }
 #[derive(serde::Deserialize)]
 struct OutputSettings {
+    mic_device: Option<String>,
     recording_kbps: Option<u32>,
     record: bool,
     port: Option<u16>,
@@ -462,6 +519,7 @@ async fn start(
     layers: Vec<scene_renderer::Layer>,
 ) -> Result<()> {
     let OutputSettings {
+        mic_device,
         recording_kbps,
         record,
         port,
@@ -524,6 +582,7 @@ async fn start(
                     .unwrap_or_default(),
                 system: gains[0],
                 mic: gains[1],
+                mic_device,
                 delays,
                 ..Default::default()
             },
@@ -583,8 +642,17 @@ fn main() -> tauri::Result<()> {
         for window in &mut context.config_mut().app.windows {
             window.incognito = true;
         }
+        let port = std::env::var("STREAMSTUDIO_UI_PORT")
+            .ok()
+            .and_then(|s| s.parse::<u16>().ok())
+            .unwrap_or_default();
+        let record_first = std::env::var_os("STREAMSTUDIO_RECORD_FIRST").is_some();
+        let script = format!(
+            "window.uiOutputs = {{port:{port}, recordFirst:{record_first}}};\n{}",
+            include_str!("UiChecks.js")
+        );
         let plugin = tauri::plugin::Builder::<tauri::Wry>::new("ui-test")
-            .js_init_script(include_str!("UiChecks.js"))
+            .js_init_script(script)
             .build();
         (builder.plugin(plugin), context)
     } else {
@@ -650,6 +718,7 @@ fn main() -> tauri::Result<()> {
         })
         .invoke_handler(tauri::generate_handler![
             ui_test_done,
+            copy_diagnostics,
             protect_window,
             audio_levels,
             adjust_audio,
@@ -662,6 +731,7 @@ fn main() -> tauri::Result<()> {
             probe_done,
             start_probe,
             calibration_clip,
+            microphones,
             cameras,
             pick_movie,
             capture_windows,

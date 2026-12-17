@@ -154,7 +154,7 @@ fn live_audio_inputs() -> Result<()> {
                 .format_description()
                 .and_then(|d| d.audio_sample_rate())
                 .ok_or("No sample rate")? as u32;
-            mix_packet(&mut bus, &mut mixer, packet, base, &mut scratch)?;
+            mix_packet(&mut bus, &mut mixer, None, packet, base, &mut scratch)?;
             let now = ticks(CMClock::host_time_clock().time())? - base;
             while cursor + TICKS <= now - DELAY * TICKS {
                 mixer.render(&mut [0; BLOCK * 4]);
@@ -296,7 +296,7 @@ fn live_microphone_filters() -> Result<()> {
                 .format_description()
                 .and_then(|d| d.audio_sample_rate())
                 .ok_or("Missing rate")? as u32;
-            mix_packet(&mut bus, &mut mixer, packet, base, &mut scratch)?;
+            mix_packet(&mut bus, &mut mixer, None, packet, base, &mut scratch)?;
             frames += scratch.len();
             let original = scratch.clone();
             let mut speech = original.clone();

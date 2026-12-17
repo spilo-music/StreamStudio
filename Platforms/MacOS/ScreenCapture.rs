@@ -378,6 +378,21 @@ impl Session {
             .with_captures_audio(inputs.system.is_some())
             .with_excludes_current_process_audio(true)
             .with_captures_microphone(inputs.mic.is_some())?;
+        let config = if let Some(id) = inputs
+            .mic_device
+            .as_deref()
+            .filter(|_| inputs.mic.is_some())
+        {
+            if !AudioInputDevice::list()
+                .iter()
+                .any(|device| device.id == id)
+            {
+                return Err("Selected microphone disconnected. Select another device.".into());
+            }
+            config.with_microphone_capture_device_id(id)?
+        } else {
+            config
+        };
         let config = match source {
             Source::Display => config,
             Source::Window => config.with_ignores_shadows_single_window(true)?,

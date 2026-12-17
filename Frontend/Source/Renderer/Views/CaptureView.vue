@@ -291,7 +291,7 @@ async function calibrate() {
   }
 }
 
-const listening = ref(false)
+const monitorRoute = ref(0)
 const monitor = new AudioMonitor()
 const port = ref<number | null>(null)
 const streaming = ref(false)
@@ -307,22 +307,35 @@ async function playback(kind: 'Pause' | 'Play' | 'Restart') {
   }
 }
 function closeMonitor() {
-  listening.value = false
+  monitorRoute.value = 0
+  for (const c of [...channels, ...audio.channels]) c.monitoring = false
   monitor.stop()
 }
-async function toggleMonitor() {
-  if (listening.value) {
+async function setMonitor(route: number) {
+  if (!route) {
     closeMonitor()
     return
   }
-  listening.value = true
+  const running = monitorRoute.value !== 0
+  monitorRoute.value = route
+  if (running) return
   try {
-    await monitor.start((e) => {
-      listening.value = false
-      ui.reportError(e)
-    })
+    await monitor.start(
+      (e) => {
+        closeMonitor()
+        ui.reportError(e)
+      },
+      () => monitorRoute.value
+    )
   } catch (e) {
     closeMonitor()
+    throw e
+  }
+}
+async function toggleMonitor() {
+  try {
+    await setMonitor(monitorRoute.value ? 0 : 4)
+  } catch (e) {
     ui.reportError(e)
   }
 }
@@ -405,6 +418,7 @@ async function start(
             : { kind: 'Display', id: selected.value },
         layers: sceneLayers(collection.current.value),
         output: {
+          mic_device: channels[1]?.deviceId === 'default' ? null : channels[1]?.deviceId,
           recording_kbps,
           record,
           port: record && port.value ? port.value : null,
@@ -508,6 +522,7 @@ onMounted(async () => {
     if (request && error.value) throw new Error(error.value)
   }
   capture.stop = stopOutput
+  capture.monitor = setMonitor
   await stop()
   const duration = await invoke<number>('live_probe')
   if (!duration) return
@@ -707,7 +722,7 @@ onBeforeUnmount(() => {
         class="rounded bg-surface-hover px-2 py-1.5"
         @click="toggleMonitor"
       >
-        {{ listening ? 'Stop monitor' : 'Monitor' }}
+        {{ monitorRoute ? 'Stop monitor' : 'Monitor' }}
       </button>
       <template v-if="hasMovies">
         <button

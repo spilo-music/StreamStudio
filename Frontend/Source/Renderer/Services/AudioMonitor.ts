@@ -5,7 +5,7 @@ export class AudioMonitor {
   private output: AudioContext | null = null
   private timer = 0
   private next = 0
-  public async start(onError: (e: unknown) => void) {
+  public async start(onError: (e: unknown) => void, route: () => number) {
     const audio = new AudioContext({ latencyHint: 'interactive' })
     this.output = audio
     this.next = 0
@@ -18,9 +18,12 @@ export class AudioMonitor {
     const read = async () => {
       if (this.output !== audio) return
       try {
-        const pcm = new Int16Array(await invoke<ArrayBuffer>('monitor_pcm', { enabled: true }))
+        const inputs = route()
+        const pcm = new Int16Array(
+          await invoke<ArrayBuffer>('monitor_pcm', { enabled: true, inputs })
+        )
         if (this.output !== audio) return
-        if (pcm.length && this.next < audio.currentTime + 0.12) {
+        if (inputs === route() && pcm.length && this.next < audio.currentTime + 0.12) {
           const buffer = audio.createBuffer(2, pcm.length / 2, 48000)
           for (let channel = 0; channel < 2; channel++) {
             const data = buffer.getChannelData(channel)

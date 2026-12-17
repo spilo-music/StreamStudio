@@ -16,7 +16,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicI64, AtomicU8, AtomicU32, AtomicU64, Ordering},
         mpsc,
     },
     thread,
@@ -49,6 +49,7 @@ pub struct Inputs {
     pub delays: [u32; 2],
     pub system: Option<f32>,
     pub mic: Option<f32>,
+    pub mic_device: Option<String>,
     pub sync_test: bool,
 }
 
@@ -206,8 +207,8 @@ pub struct Recording {
     pub network: Arc<Status>,
     pub filters: Filters,
     pub stream_failed: Arc<AtomicBool>,
-    pub listening: Arc<AtomicBool>,
-    pub monitor: mpsc::Receiver<[u8; BLOCK * 4]>,
+    pub listening: Arc<AtomicU8>,
+    pub monitor: mpsc::Receiver<(u8, [u8; BLOCK * 4])>,
 
     channels: Arc<[Channel; 2]>,
     enabled: [bool; 2],
@@ -283,7 +284,7 @@ impl Recording {
         let stop = Arc::<AtomicBool>::default();
         let (changes, events) = mpsc::channel();
         let (speaker, monitor) = mpsc::sync_channel(6);
-        let listening = Arc::<AtomicBool>::default();
+        let listening = Arc::<AtomicU8>::default();
         let stream_failed = Arc::<AtomicBool>::default();
         let network = Arc::<Status>::default();
         let filters = Arc::new(std::sync::Mutex::new(inputs.filters));
@@ -407,8 +408,8 @@ struct Recorder {
     requests: mpsc::Receiver<control::Request>,
     network: Arc<Status>,
     events: mpsc::Receiver<(CMTime, Change)>,
-    speaker: mpsc::SyncSender<[u8; BLOCK * 4]>,
-    listening: Arc<AtomicBool>,
+    speaker: mpsc::SyncSender<(u8, [u8; BLOCK * 4])>,
+    listening: Arc<AtomicU8>,
     stream_failed: Arc<AtomicBool>,
 
     bus: Bus,
@@ -512,8 +513,8 @@ struct Output {
     broadcast: Option<crate::network_output::Broadcast>,
     playback: Playback,
     pending: std::collections::VecDeque<(i64, Change)>,
-    speaker: mpsc::SyncSender<[u8; BLOCK * 4]>,
-    listening: Arc<AtomicBool>,
+    speaker: mpsc::SyncSender<(u8, [u8; BLOCK * 4])>,
+    listening: Arc<AtomicU8>,
     stream: Option<Stream>,
     composite: Option<crate::compositor::Composite>,
     test_channel: Arc<[Channel; 2]>,
@@ -521,6 +522,7 @@ struct Output {
     switches: control::Switches,
     audio: bool,
     mixer: Mixer,
+    monitor_mix: studio_engine::audio::MonitorMix,
     next: i64,
     sound_blocks: i64,
     repeated: i64,
@@ -549,8 +551,14 @@ impl Output {
                 let mut pcm = [0; BLOCK * 4];
                 let pts = CMTime::new(self.mixer.render(&mut pcm), RATE as i32);
                 self.write_audio(&pcm, pts)?;
-                if self.listening.load(Ordering::Acquire) {
-                    let _ = self.speaker.try_send(pcm);
+                let route = self.listening.load(Ordering::Acquire);
+                self.monitor_mix.select(route & 3, position);
+                if route != 0 {
+                    let mut headphones = pcm;
+                    if route != 4 {
+                        self.monitor_mix.render(&mut headphones);
+                    }
+                    let _ = self.speaker.try_send((route, headphones));
                 }
                 if let Some(stream) = &self.stream {
                     stream.send(b'A', position, &pcm);
@@ -873,6 +881,7 @@ impl Recorder {
             switches: Default::default(),
             audio,
             mixer: Mixer::default(),
+            monitor_mix: Default::default(),
             next: 0,
             sound_blocks: 0,
             repeated: 0,
@@ -963,7 +972,14 @@ impl Recorder {
                 }
                 if let Some(epoch) = base {
                     for packet in self.sound.try_iter().take(64) {
-                        mix_packet(&mut self.bus, &mut out.mixer, packet, epoch, &mut scratch)?;
+                        mix_packet(
+                            &mut self.bus,
+                            &mut out.mixer,
+                            Some(&mut out.monitor_mix),
+                            packet,
+                            epoch,
+                            &mut scratch,
+                        )?;
                     }
                     if idle && let Some(ref last) = previous {
                         let wall =
@@ -974,7 +990,14 @@ impl Recorder {
             }
             let epoch = base.ok_or("Recording stopped before the first video frame")?;
             for packet in self.sound.try_iter() {
-                mix_packet(&mut self.bus, &mut out.mixer, packet, epoch, &mut scratch)?
+                mix_packet(
+                    &mut self.bus,
+                    &mut out.mixer,
+                    Some(&mut out.monitor_mix),
+                    packet,
+                    epoch,
+                    &mut scratch,
+                )?
             }
             if let Some(ref last) = previous {
                 out.hold_until(
@@ -1025,6 +1048,7 @@ impl Recorder {
 fn mix_packet(
     bus: &mut Bus,
     mixer: &mut Mixer,
+    monitor: Option<&mut studio_engine::audio::MonitorMix>,
     Audio(sample, index): Audio,
     base: i64,
     scratch: &mut Vec<[f32; 2]>,
@@ -1069,13 +1093,11 @@ fn mix_packet(
         .map_err(|_| "Filter settings unavailable")?[index];
     bus.chains[index].process(settings, rate, scratch);
     channel.measure(scratch, gain);
-    bus.clocks[index].mix(
-        mixer,
-        ticks(sample.presentation_timestamp())? - base + offset,
-        rate,
-        gain,
-        scratch,
-    );
+    let pts = ticks(sample.presentation_timestamp())? - base + offset;
+    if let Some(monitor) = monitor {
+        monitor.input(index, pts, rate, gain, scratch);
+    }
+    bus.clocks[index].mix(mixer, pts, rate, gain, scratch);
     Ok(())
 }
 

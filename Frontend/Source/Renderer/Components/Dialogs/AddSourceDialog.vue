@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { supportedSourceKinds } from '@Renderer/Services/SceneCollection'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
@@ -160,8 +161,10 @@ async function submit(): Promise<void> {
           :key="entry.kind"
           type="button"
           role="radio"
+          :disabled="!supportedSourceKinds.includes(entry.kind)"
+          :title="supportedSourceKinds.includes(entry.kind) ? undefined : 'Unavailable on macOS'"
+          class="list-row disabled:cursor-not-allowed disabled:opacity-40"
           :aria-checked="kind === entry.kind"
-          class="list-row"
           :class="kind === entry.kind ? 'list-row-active' : 'bg-surface-raised'"
           @click="kind = entry.kind"
         >

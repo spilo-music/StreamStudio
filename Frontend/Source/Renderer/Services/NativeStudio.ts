@@ -86,13 +86,14 @@ export const desktop: DesktopBridge = {
   onUpdatesChanged: subscribe,
   setGlobalHotkeys: (bindings) => Promise.resolve(bindings.map((b) => b.action)),
   onGlobalHotkey: subscribe,
-  copyDiagnostics: unavailable
+  copyDiagnostics: () => invoke<number>('copy_diagnostics')
 }
 
 const recording = ref(false)
 const destinationId = ref('')
 export const capture = {
   start: unavailable as (request?: StreamStartMultiRequest) => Promise<void>,
+  monitor: unavailable as (mask: number) => Promise<void>,
   rate: ref(0),
   stop: unavailable as (stream?: boolean) => Promise<void>,
   destinationId,
@@ -172,6 +173,7 @@ type Commands = {
     p: CommandMap[K]['request']
   ) => CommandMap[K]['response'] | Promise<CommandMap[K]['response']>
 }
+const microphones = () => invoke<[string, string][]>('microphones')
 const commands: Commands = {
   'System.GetInfo': () => ({
     backendVersion: '2.0.0-alpha.1',
@@ -201,13 +203,47 @@ const commands: Commands = {
     return {}
   },
   'Stream.Stop': () => capture.stop(true).then(() => ({})),
-  'Audio.ListDevices': () => ({
-    devices: channels.map((c) => ({
-      id: 'default',
-      name: 'System default',
-      kind: c.kind,
-      isMonitor: false
-    }))
+  'Audio.SetMonitoring': async ({ name, enabled }) => {
+    const channel = channels.find((c) => c.name === name)
+    if (!channel) throw new Error('Unknown input')
+    if (enabled && (!capture.encoding.value || !capture.enabled.has(name)))
+      throw new Error('Enable this input before recording or streaming.')
+    const mask = channels.reduce(
+      (bits, c, i) => bits | ((c === channel ? enabled : c.monitoring) ? 1 << i : 0),
+      0
+    )
+    await capture.monitor(mask)
+    channel.monitoring = enabled
+    return {}
+  },
+  'Audio.SetDevice': async ({ name, deviceId }) => {
+    const channel = channels.find((c) => c.name === name)
+    if (!channel) throw new Error('Unknown input')
+    if (capture.encoding.value || capture.busy.value)
+      throw new Error('Stop recording and streaming before changing inputs.')
+    if (
+      deviceId !== 'default' &&
+      (channel.kind !== 'Input' || !(await microphones()).some(([id]) => id === deviceId))
+    )
+      throw new Error('Microphone unavailable')
+    channel.deviceId = deviceId
+    return {}
+  },
+  'Audio.ListDevices': async () => ({
+    devices: [
+      ...channels.map((c) => ({
+        id: 'default',
+        name: 'System default',
+        kind: c.kind,
+        isMonitor: false
+      })),
+      ...(await microphones()).map(([id, name]) => ({
+        id,
+        name,
+        kind: 'Input' as const,
+        isMonitor: false
+      }))
+    ]
   }),
   'Audio.SetVolume': (p) => adjust(p.name, { volume: p.volume }),
   'Audio.SetMuted': (p) => adjust(p.name, { muted: p.muted }),

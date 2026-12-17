@@ -236,3 +236,45 @@ mod input_tests {
         assert!((peak + 6.02).abs() < 0.01 && (rms + 9.03).abs() < 0.01);
     }
 }
+
+/// Post-fader headphone bus. Bit 0 selects desktop, bit 1 selects microphone.
+/// The main mix is passed through separately when no solo route is requested.
+#[derive(Default)]
+pub struct MonitorMix {
+    mask: u8,
+    mixer: Mixer,
+    clocks: [InputClock; 2],
+}
+impl MonitorMix {
+    pub fn select(&mut self, mask: u8, position: i64) {
+        if self.mask != mask {
+            self.mask = mask;
+            self.mixer.ring.fill([0.; 2]);
+            self.mixer.cursor = position;
+            self.clocks = Default::default();
+        }
+    }
+    pub fn input(&mut self, index: usize, pts: i64, rate: u32, gain: f32, samples: &[Stereo]) {
+        if index < 2 && self.mask & (1 << index) != 0 {
+            self.clocks[index].mix(&mut self.mixer, pts, rate, gain, samples);
+        }
+    }
+    pub fn render(&mut self, pcm: &mut [u8; BLOCK * 4]) {
+        self.mixer.render(pcm);
+    }
+}
+
+#[test]
+fn monitor_routes_only_selected_inputs_and_discards_queued_samples_on_switch() {
+    let mut bus = MonitorMix::default();
+    let mut pcm = [0; BLOCK * 4];
+    bus.select(1, 96000);
+    bus.input(0, 96000, 48000, 0.5, &[[1., 0.]; BLOCK * 2]);
+    bus.input(1, 96000, 48000, 1., &[[0., 1.]; BLOCK]);
+    bus.render(&mut pcm);
+    assert_eq!(&pcm[..4], &[0, 64, 0, 0]);
+    bus.select(2, 96000 + BLOCK as i64);
+    bus.input(1, 96000 + BLOCK as i64, 48000, 1., &[[0., 1.]; BLOCK]);
+    bus.render(&mut pcm);
+    assert_eq!(&pcm[..4], &[0, 0, 255, 127]);
+}

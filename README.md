@@ -32,8 +32,13 @@ From the repository root after setup, choose one command.
 | `bun run check:local --quick` | Native adapter, scene catalog, filters, destinations, recording profiles and Rust engine. No desktop window. |
 | `bun run check:local` | Build Vue, run Bun and workspace Rust tests, then launch the debug app in a private WebView on a logged-in Mac with Metal. |
 | `bun run check:local --lint` | Also run formatting, lint and type checks. |
+| `bun run check:outputs` | Run both start and stop orders through Record and Go Live, then decode the MP4 and local RTMP capture for each order. |
 
-The desktop check creates a temporary text scene, opens the preview and edits the layer. Leave the window alone until it closes. It uses muted inputs and skips screen capture, recording and publishing. Each stage reports its duration. A failure stops the run and prints the temporary log directory. Closing the window early fails the check. See the [UI coverage table](RustRewriteTODO.md#ui-checks) for remaining gaps.
+The default desktop check creates a temporary text scene, opens the preview and edits the layer. Leave the window alone until it closes. It uses muted inputs and skips screen capture, recording and publishing. Each stage reports its duration. A failure stops the run and prints the temporary log directory. Closing the window early fails the check. See the [UI coverage table](RustRewriteTODO.md#ui-checks) for remaining gaps.
+
+The output test needs the Mac hardware encoder and FFmpeg with lavfi, libx264, AAC and RTMP support on PATH. Alternatively set `FFMPEG=/path/to/ffmpeg` before the command. FFmpeg generates a moving test clip with an 880 Hz tone, listens on loopback and checks the results. The app uses its native encoders. Both inputs stay muted. Successful runs remove the temporary files. Failures retain them under the printed directory.
+
+Choose a microphone in its mixer settings before starting an output. The selection lasts for the session. The desktop channel captures the system mix. Enable inputs before starting. During output, the headphone buttons isolate one or both enabled inputs after filters, gain and delay. The preview toolbar switches off monitoring or starts the full mix. Use headphones to prevent feedback.
 
 ## Scenes and sources
 

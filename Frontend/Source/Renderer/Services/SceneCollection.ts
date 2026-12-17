@@ -10,7 +10,15 @@ export const ColorKind = 'color_source_v3'
 export const ImageKind = 'image_source'
 export const CameraKind = 'dshow_input'
 export const MovieKind = 'ffmpeg_source'
-const kinds = [CameraKind, MovieKind, DisplayKind, WindowKind, TextKind, ColorKind, ImageKind]
+export const supportedSourceKinds: readonly string[] = [
+  CameraKind,
+  MovieKind,
+  DisplayKind,
+  WindowKind,
+  TextKind,
+  ColorKind,
+  ImageKind
+]
 export const defaultEffects = {
   key: 0,
   strength: 50,
@@ -76,7 +84,7 @@ function validate(data: Collection) {
     const used = new Set<string>()
     for (const l of s.layers) {
       check(
-        kinds.includes(l.kind),
+        supportedSourceKinds.includes(l.kind),
         'Supported sources: Display Capture, Window Capture, Camera, Media, Text, Image and Color Source.'
       )
       if (l.effects !== undefined) {

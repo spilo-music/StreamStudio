@@ -40,7 +40,7 @@ const priorities = ProcessPriorities.map((value) => ({ label: t(value), value })
       :label="t('Problem report')"
       :hint="
         t(
-          'Copies the app and computer details and the latest backend log. Passwords, tokens and stream keys are left out, and nothing is sent anywhere'
+          'Copies the app version, platform, CPU architecture and output status. No settings, logs or credentials are included.'
         )
       "
       tag="div"

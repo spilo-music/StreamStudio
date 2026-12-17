@@ -134,7 +134,7 @@ function remove(index: number): void {
         />
       </SettingsRow>
       <SettingsRow v-if="!accounts.isLinked(destination.kind)" :label="t('Server')">
-        <InputText v-model="destination.url" fluid autocomplete="off" />
+        <InputText v-model="destination.url" :aria-label="t('Server')" fluid autocomplete="off" />
       </SettingsRow>
       <SettingsRow
         v-if="!accounts.isLinked(destination.kind)"
@@ -143,6 +143,7 @@ function remove(index: number): void {
       >
         <Password
           v-model="destination.key"
+          :input-props="{ 'aria-label': t('Stream key') }"
           class="w-full"
           input-class="w-full"
           fluid

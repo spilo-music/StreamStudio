@@ -95,17 +95,19 @@ function accept(): void {
           @enter="(el, done) => motion.enterPage(el as Element, done)"
           @leave="(el, done) => motion.leavePage(el as Element, done)"
         >
-          <GeneralPage
-            v-if="page === 'General'"
-            v-model="draft.general"
-            @auto-settings="autoOpen = true"
-          />
-          <StreamPage v-else-if="page === 'Stream'" v-model="draft.stream" />
-          <XboxPage v-else-if="page === 'Xbox'" />
-          <OutputPage v-else-if="page === 'Output'" v-model="draft.output" />
-          <VideoPage v-else-if="page === 'Video'" v-model="draft.video" />
-          <HotkeysPage v-else-if="page === 'Hotkeys'" v-model="draft.hotkeys" />
-          <AdvancedPage v-else v-model="draft.advanced" />
+          <div :key="page" :data-settings-page="page">
+            <GeneralPage
+              v-if="page === 'General'"
+              v-model="draft.general"
+              @auto-settings="autoOpen = true"
+            />
+            <StreamPage v-else-if="page === 'Stream'" v-model="draft.stream" />
+            <XboxPage v-else-if="page === 'Xbox'" />
+            <OutputPage v-else-if="page === 'Output'" v-model="draft.output" />
+            <VideoPage v-else-if="page === 'Video'" v-model="draft.video" />
+            <HotkeysPage v-else-if="page === 'Hotkeys'" v-model="draft.hotkeys" />
+            <AdvancedPage v-else v-model="draft.advanced" />
+          </div>
         </Transition>
       </div>
     </div>

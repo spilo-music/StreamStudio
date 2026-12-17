@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { capture } from '@Renderer/Services/NativeStudio'
 import { SlidersHorizontal, WandSparkles } from 'lucide-vue-next'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
@@ -86,6 +87,7 @@ function changeDelay(value: number | null): void {
                 option-value="id"
                 :model-value="channel.deviceId"
                 :options="devices"
+                :disabled="devices.length < 2 || capture.encoding.value || capture.busy.value"
                 :aria-label="t('Audio device')"
                 :overlay-style="{ maxWidth: '28rem' }"
                 @update:model-value="(value: string) => void audio.setDevice(name, value)"
