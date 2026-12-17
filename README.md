@@ -50,7 +50,7 @@ During preview or recording, choose **Edit layout**. Drag an unlocked source or 
 2. Set the video target (500–50000 kb/s) and **Adaptive bitrate**. **Output** controls the AAC bitrate, reconnect delay and retry limit. The preview footer shows the encoder target. Congestion reduces it by 25%. A healthy queue restores 5% of the configured maximum every two seconds.
 3. Select the capture source and unmute the inputs you need. **Go Live** sends the stream without creating an MP4. **Record** starts a local file independently. Either can start first. Stop either output while the other continues. Each recording starts with a new keyframe. In **Output → Recording quality**, choose High (12 Mb/s) or Very high (24 Mb/s) before starting a file. Recording uses a two-second keyframe interval. The stream has its own video bitrate and keyframe interval (0 selects two seconds). Adaptive bitrate adjusts only the network encoder. Both profiles use 1080p60 H.264. Actual bitrate depends on scene complexity.
 
-The two VideoToolbox sessions read the same composited Metal surface. The network encoder has a five-frame queue. When it cannot keep up, it skips incoming frames to protect local recording. If the recorder falls more than three frames behind or its queue fills, the preview temporarily limits Metal work to roughly 30 FPS. The output clocks stay at 60 FPS.
+The two VideoToolbox sessions use independent bitrates. Studio converts the composited Metal surface to NV12 once per frame, even when only one output is active. Both encoders can read that buffer. If conversion is unavailable they fall back to BGRA. The studio recorder and network encoder each have a 15-frame queue (250 ms at 60 Hz). Raw capture callbacks keep a seven-buffer limit. When it cannot keep up, it skips incoming frames to protect local recording. If the recorder falls more than three frames behind or its queue fills, the preview temporarily limits Metal work to roughly 30 FPS. The output clocks stay at 60 FPS.
 
 In **Audio Mixer**, open a channel’s settings and select **Voice filters**. RNNoise processes 44.1 and 48 kHz inputs as mono. The 44.1 kHz path converts each 10 ms block to 480 samples and back. Other rates bypass noise suppression. Gate, compressor and limiter use linked stereo gain. Changes apply before the channel fader and last for the current session.
 
@@ -62,6 +62,19 @@ STREAMSTUDIO_RTMP_TEST_PORT=19364 STREAMSTUDIO_TEST_SECONDS=12 cargo run --locke
 ```
 
 The fixture uses generated video and audio. Restart the listener with another filename during the run to test reconnection. Verify both segments with `ffmpeg -v error -xerror -i Fixture.flv -f null -`. FFmpeg is only a test receiver.
+
+### Live screen load check
+
+Run the local listener above, then use the following debug probe. It captures the app's own animated 640 × 360 point window through a ScreenCaptureKit display filter and scales it to 1080p. The studio compositor adds the movie inset and generated audio. The microphone, cursor and system audio stay off. A missing window or a crop spanning displays stops the test.
+
+```sh
+STREAMSTUDIO_FRAME_TIMINGS=1 STREAMSTUDIO_SCREEN_LAYER=1 \
+  STREAMSTUDIO_RTMP_TEST_PORT=19364 STREAMSTUDIO_TEST_SECONDS=36 \
+  cargo run --locked -- --live-layer-test > Screen.log 2>&1
+bun Scripts/CheckFrameLoss.ts Screen.log
+```
+
+Compare the two output files with the encoder counters. `Screen` counts captured pixel buffers. `ScreenReuse` counts scene updates without a new screen buffer, including stationary content. These are separate from output loss. `Convert` measures shared NV12 conversion. Network frame counts reflect admission to the live send queue. Skips include suspended encodes during retries and packets rejected by the queue. A normal stop gives queued packets a 250 ms drain window. Compare counts against the actual receiver file to verify delivery.
 
 ### Frame diagnostics
 
@@ -97,6 +110,8 @@ Movie layers decode ahead on a bounded worker. At startup the first movie can ca
 Use the local listener above and set `STREAMSTUDIO_TEST_SECONDS=7200` for two hours of generated layers. Run `caffeinate -i env STREAMSTUDIO_RTMP_TEST_PORT=19364 STREAMSTUDIO_TEST_SECONDS=7200 cargo run --locked -- --live-layer-test`. Monitor free space for both the temporary recording and the receiver file. The probe prints frame counts, repeats, queue drops, preview skips and stream state once per minute. Long runs leave the window free to move behind other windows. A macOS activity token limits App Nap while an output is active. The recorder attempts to finalize the partial file after an error. Check the log before using a partial recording. Keep the desktop session active. Only generated-layer checks support durations beyond two minutes.
 
 ### Independent output check
+
+Encoder preparation and MP4 finalization run on separate workers. The recorder attaches the prepared encoder at a frame boundary and drains delayed audio to the requested stop time. The UI receives the saved path only after the writer finishes. Check each segment separately because stream and file lifetimes differ.
 
 Start two FFmpeg listeners as above on ports 19372 and 19373 with distinct output files. Run the following from the repository root.
 

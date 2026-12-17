@@ -69,9 +69,16 @@ pub fn windows() -> Result<Vec<WindowChoice>> {
 #[derive(serde::Deserialize)]
 #[serde(tag = "kind")]
 pub enum Target {
+    #[serde(skip)]
+    TestDisplay(u32),
     Studio,
-    Display { id: u32 },
-    Window { id: u32, pid: i32 },
+    Display {
+        id: u32,
+    },
+    Window {
+        id: u32,
+        pid: i32,
+    },
 }
 
 fn display_crop(display: CGRect, window: CGRect) -> Option<CGRect> {
@@ -99,6 +106,7 @@ struct Preview(Latest, Option<VideoHandler>);
 impl SCStreamOutputTrait for Preview {
     fn did_output_sample_buffer(&self, sample: CMSampleBuffer, _: SCStreamOutputType) {
         if let Some(buffer) = sample.pixel_buffer() {
+            crate::timings::Stage::Screen.count();
             self.0.publish(buffer);
             if let Some(tx) = &self.1
                 && let Some(frame) = sample.pixel_buffer()
@@ -215,6 +223,32 @@ impl Session {
     fn filter(target: Target) -> Result<(SCContentFilter, u32, u32, Source)> {
         let content = SCShareableContent::get()?;
         let id = match target {
+            Target::TestDisplay(id) => {
+                let window = content
+                    .windows()
+                    .into_iter()
+                    .find(|win| {
+                        win.window_id() == id
+                            && win
+                                .owning_application()
+                                .is_some_and(|app| app.process_id() as u32 == std::process::id())
+                    })
+                    .ok_or("StreamStudio test window not found")?;
+                let frame = window.frame();
+                let (display, crop) = content
+                    .displays()
+                    .into_iter()
+                    .find_map(|display| {
+                        display_crop(display.frame(), frame).map(|crop| (display, crop))
+                    })
+                    .ok_or("Test window must fit inside one display")?;
+                let filter = SCContentFilter::create()
+                    .with_display(&display)
+                    .with_including_windows(&[&window])
+                    .build()?;
+                return Ok((filter, 1920, 1080, Source::TestDisplay(crop)));
+            }
+
             Target::Studio => content
                 .displays()
                 .first()
@@ -268,30 +302,8 @@ impl Session {
         display_test: bool,
         title: Option<Vec<u8>>,
     ) -> Result<Self> {
-        let content = SCShareableContent::get()?;
-        let window = content
-            .windows()
-            .into_iter()
-            .find(|win| {
-                win.window_id() == id
-                    && win
-                        .owning_application()
-                        .is_some_and(|app| app.process_id() as u32 == std::process::id())
-            })
-            .ok_or("StreamStudio test window not found")?;
         if display_test {
-            let frame = window.frame();
-            let (display, crop) = content
-                .displays()
-                .into_iter()
-                .find_map(|display| {
-                    display_crop(display.frame(), frame).map(|crop| (display, crop))
-                })
-                .ok_or("Test window must fit inside one display")?;
-            let filter = SCContentFilter::create()
-                .with_display(&display)
-                .with_including_windows(&[&window])
-                .build()?;
+            let (filter, _, _, source) = Self::filter(Target::TestDisplay(id))?;
             return Self::open(
                 filter,
                 1920,
@@ -303,9 +315,20 @@ impl Session {
                         && std::env::args().any(|a| a == "--live-sync-test"),
                     ..Default::default()
                 },
-                Source::TestDisplay(crop),
+                source,
             );
         }
+        let content = SCShareableContent::get()?;
+        let window = content
+            .windows()
+            .into_iter()
+            .find(|win| {
+                win.window_id() == id
+                    && win
+                        .owning_application()
+                        .is_some_and(|app| app.process_id() as u32 == std::process::id())
+            })
+            .ok_or("StreamStudio test window not found")?;
         let filter = SCContentFilter::create().with_window(&window).build()?;
         Self::open(
             filter,

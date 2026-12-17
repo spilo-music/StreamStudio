@@ -84,6 +84,11 @@ impl Status {
             _ => "Starting",
         }
     }
+    /// During retry backoff the transport discards every packet. Keep the
+    /// encoder warm, but do not spend hardware cycles encoding those frames.
+    pub fn video_suspended(&self) -> bool {
+        matches!(self.state.load(Acquire), 2 | 3)
+    }
     pub fn force_key(&self) -> bool {
         self.idr.swap(false, AcqRel)
     }
@@ -135,9 +140,10 @@ impl Publisher {
             })?;
         Ok(Self { tx, status })
     }
-    pub fn send(&self, timestamp: i64, video: bool, key: bool, data: &[u8]) {
+    /// True only when the live connection accepted the packet into its queue.
+    pub fn send(&self, timestamp: i64, video: bool, key: bool, data: &[u8]) -> bool {
         if self.status.state.load(Acquire) != 1 {
-            return;
+            return false;
         }
         if self
             .tx
@@ -150,8 +156,10 @@ impl Publisher {
             })
             .is_err()
         {
-            self.status.overflow.store(true, Release)
+            self.status.overflow.store(true, Release);
+            return false;
         }
+        true
     }
 }
 impl Drop for Publisher {
@@ -264,14 +272,21 @@ fn publish(
     if status.stop.load(Acquire) {
         return Ok(());
     }
-    status.state.store(1, Release);
     status.idr.store(true, Release);
+    status.state.store(1, Release);
     let mut epoch = None;
     let mut poll = Instant::now();
     let mut adjust = Instant::now();
     let mut high = Duration::ZERO;
+    let mut draining = None;
     loop {
-        if status.stop.load(Acquire) {
+        // Dropping the last Publisher also closes tx. Drain accepted packets
+        // until disconnect, but never retry or drain indefinitely on a slow link.
+        if status.stop.load(Acquire)
+            && (status.state.load(Acquire) != 1
+                || draining.get_or_insert_with(Instant::now).elapsed()
+                    >= Duration::from_millis(250))
+        {
             break;
         }
         if status.overflow.load(Acquire) {
@@ -408,4 +423,37 @@ fn rejected_handshake_exhausts_retry_and_fails() {
     assert!(retry);
     assert_eq!(connections, 2);
     assert_eq!(publisher.status.state(), "Failed");
+}
+
+#[test]
+fn retry_suspends_video_until_live_keyframe() {
+    let status = Status::default();
+    assert!(!status.video_suspended());
+    status.state.store(2, Release);
+    assert!(status.video_suspended());
+    status.idr.store(true, Release);
+    status.state.store(1, Release);
+    assert!(!status.video_suspended());
+    assert!(status.force_key());
+    assert!(!status.force_key());
+    status.fail();
+    assert!(status.video_suspended());
+}
+
+#[test]
+fn packet_acceptance_requires_live_state_and_capacity() {
+    let (tx, rx) = mpsc::sync_channel(1);
+    let status = Arc::<Status>::default();
+    let publisher = Publisher {
+        tx,
+        status: status.clone(),
+    };
+    assert!(!publisher.send(0, true, true, &[0]));
+    status.state.store(1, Release);
+    assert!(publisher.send(800, true, true, &[1]));
+    assert!(!publisher.send(1600, true, false, &[2]));
+    assert!(status.overflow.load(Acquire));
+    drop(publisher);
+    assert_eq!(rx.recv().unwrap().timestamp, 800);
+    assert!(rx.recv().is_err());
 }

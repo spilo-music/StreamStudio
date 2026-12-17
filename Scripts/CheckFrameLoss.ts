@@ -17,6 +17,17 @@ for (const path of logs) {
       return Number(match[1]);
     };
   }
+  const count = (name: string) =>
+    Array.from(log.matchAll(new RegExp(`\\b${name}=(\\d+)/`, "g"))).reduce(
+      (total, match) => total + Number(match[1]),
+      0,
+    );
+  const screens = count("Screen");
+  if (screens) {
+    console.log(
+      `ScreenCaptureKit buffers=${screens} screen_reuse=${count("ScreenReuse")}`,
+    );
+  }
   const recorder = summary("Recorder:");
   const network = summary("Network video ");
   const slots = recorder("output");

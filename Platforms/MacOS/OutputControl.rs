@@ -11,6 +11,94 @@ pub enum Command {
 pub type Reply = std::result::Result<Option<PathBuf>, String>;
 pub type Request = (Command, mpsc::Sender<Reply>);
 
+pub(crate) struct WarmEncoder {
+    pub session: CompressionSession,
+    pub sample: CMSampleBuffer,
+}
+impl WarmEncoder {
+    pub fn new(size: (u32, u32), kbps: u32, key_seconds: u32, nv12: bool) -> Result<Self> {
+        let session = encoder(size, kbps, key_seconds)?;
+        let surface = IOSurface::create(
+            size.0 as usize,
+            size.1 as usize,
+            u32::from_be_bytes(*b"BGRA"),
+            4,
+        )
+        .ok_or("Cannot allocate encoder warmup")?;
+        let pixel = CVPixelBuffer::create_with_io_surface(&surface)
+            .map_err(|_| "Cannot wrap encoder warmup")?;
+        let pixel = if nv12 {
+            SharedColor::new(size)
+                .and_then(|color| color.convert(&pixel))
+                .unwrap_or(pixel)
+        } else {
+            pixel
+        };
+        let sample = tauri::async_runtime::block_on(session.encode_frame_async(
+            pixel,
+            CMTime::new(-1, FPS),
+            CMTime::INVALID,
+            None,
+        ))?;
+        Ok(Self { session, sample })
+    }
+}
+
+type Prepared = std::result::Result<WarmEncoder, String>;
+type Response = mpsc::Sender<Reply>;
+
+// Keep session startup and writer finalization off the media clock. Only the
+// recorder can attach a prepared encoder or choose the actual cut timestamp.
+#[derive(Default)]
+pub(super) struct Switches {
+    opening: Option<(thread::JoinHandle<Prepared>, Request)>,
+    finishing: Option<(thread::JoinHandle<Reply>, Response)>,
+}
+impl Switches {
+    fn complete_close(&mut self) {
+        if let Some((worker, reply)) = self.finishing.take() {
+            let _ = reply.send(
+                worker
+                    .join()
+                    .unwrap_or_else(|_| Err("File finalization failed".into())),
+            );
+        }
+    }
+    fn close(&mut self, file: FileOutput, end: i64, reply: Response) {
+        // Transfer ownership only once the worker exists. On thread exhaustion
+        // close inline rather than losing the recording.
+        let (tx, rx) = mpsc::sync_channel::<FileOutput>(1);
+        let worker = thread::Builder::new()
+            .name("StudioFinalize".into())
+            .spawn(move || {
+                let file = rx.recv().map_err(|_| "Missing recording".to_string())?;
+                objc2::rc::autoreleasepool(|_| {
+                    file.finish(end).map(Some).map_err(|e| e.to_string())
+                })
+            });
+        let file = match worker {
+            Ok(worker) => match tx.send(file) {
+                Ok(()) => {
+                    self.finishing = Some((worker, reply));
+                    return;
+                }
+                Err(e) => e.0,
+            },
+            Err(_) => file,
+        };
+        let _ = reply.send(file.finish(end).map(Some).map_err(|e| e.to_string()));
+    }
+}
+impl Drop for Switches {
+    fn drop(&mut self) {
+        if let Some((worker, (_, reply))) = self.opening.take() {
+            let _ = reply.send(Err("Recording stopped during output preparation".into()));
+            let _ = worker.join();
+        }
+        self.complete_close();
+    }
+}
+
 pub(super) struct FileOutput {
     pub(super) encoder: CompressionSession,
     pub(super) writer: Writer,
@@ -23,8 +111,7 @@ pub(super) struct FileOutput {
 impl FileOutput {
     pub(super) fn open(
         path: PathBuf,
-        size: (u32, u32),
-        kbps: u32,
+        warm: WarmEncoder,
         start: i64,
         sound: bool,
         stream: Option<&Stream>,
@@ -32,21 +119,13 @@ impl FileOutput {
         if path.try_exists()? {
             return Err("Recording already exists".into());
         }
-        let encoder = encoder(size, kbps, 2)?;
-        let surface = IOSurface::create(
-            size.0 as usize,
-            size.1 as usize,
-            u32::from_be_bytes(*b"BGRA"),
-            4,
-        )
-        .ok_or("Recording warmup unavailable")?;
-        let warm = encoder.encode(&surface, CMTime::new(-1, FPS))?;
-        let sample = warm.cm_sample_buffer().ok_or("Missing H.264 format")?;
+        let WarmEncoder {
+            session: encoder,
+            sample: warm,
+        } = warm;
+        let sample = &warm;
         if let Some(stream) = stream {
-            let desc = warm
-                .cm_sample_buffer()
-                .and_then(|b| b.format_description())
-                .ok_or("Missing video format")?;
+            let desc = sample.format_description().ok_or("Missing video format")?;
             let config = desc
                 .video_parameter_sets()
                 .map_err(|_| "Missing H.264 parameter sets")?;
@@ -103,50 +182,128 @@ impl Output {
         {
             let mut file = self.file.take().unwrap();
             let (end, reply) = file.closing.take().unwrap();
-            let _ = reply.send(file.finish(end).map(Some).map_err(|e| e.to_string()));
+            self.switches.close(file, end, reply);
         }
     }
     pub(super) fn finish_file(&mut self) -> Result<Option<PathBuf>> {
         self.file.take().map(|f| f.finish(self.next)).transpose()
     }
-    pub(super) fn change(&mut self, (command, reply): Request) {
-        let closing = matches!(command, Command::Finish);
-        let result: Result<()> = (|| {
-            match command {
-                Command::Record(path, kbps) => {
-                    if self.file.is_some() {
-                        return Err("Already recording".into());
-                    }
-                    self.file = Some(FileOutput::open(
-                        path, self.size, kbps, self.next, self.audio, None,
-                    )?);
-                }
-                Command::Finish => {
-                    let file = self.file.as_mut().ok_or("Recording inactive")?;
-                    if file.closing.is_some() {
-                        return Err("Recording is closing".into());
-                    }
-                    file.closing = Some((self.next, reply.clone()));
-                    self.stream = None;
-                }
-                Command::Publish(opts, status) => {
-                    if self.broadcast.is_some() {
-                        return Err("Already streaming".into());
-                    }
-                    let mut b = Broadcast::start(opts, status, self.size)?;
-                    b.audio.set_origin(self.sound_blocks * TICKS);
-                    self.broadcast = Some(b);
-                }
-                Command::Disconnect => {
-                    self.broadcast = None;
-                }
-            }
-            Ok(())
-        })();
-        if result.is_ok() && closing {
-            self.drain_file();
-        } else {
-            let _ = reply.send(result.map(|_| None).map_err(|e| e.to_string()));
+    pub(super) fn poll_switch(&mut self) {
+        if self
+            .switches
+            .finishing
+            .as_ref()
+            .is_some_and(|(worker, _)| worker.is_finished())
+        {
+            self.switches.complete_close();
         }
+        if self
+            .switches
+            .opening
+            .as_ref()
+            .is_some_and(|(worker, _)| worker.is_finished())
+        {
+            let (worker, (command, reply)) = self.switches.opening.take().unwrap();
+            let ready = worker
+                .join()
+                .unwrap_or_else(|_| Err("Output preparation failed".into()));
+            let result =
+                ready.and_then(|warm| self.attach(command, warm).map_err(|e| e.to_string()));
+            let _ = reply.send(result.map(|_| None));
+        }
+    }
+
+    fn attach(&mut self, command: Command, warm: WarmEncoder) -> Result<()> {
+        match command {
+            Command::Record(path, _) => {
+                self.file = Some(FileOutput::open(path, warm, self.next, self.audio, None)?);
+            }
+            Command::Publish(opts, status) => {
+                let mut b = Broadcast::attach(opts, status, warm)?;
+                b.audio.set_origin(self.sound_blocks * TICKS);
+                self.broadcast = Some(b);
+            }
+            _ => return Err("Invalid output start".into()),
+        }
+        Ok(())
+    }
+
+    pub(super) fn change(&mut self, (command, reply): Request) {
+        let result = self.request(command, reply.clone());
+        if let Err(e) = result {
+            let _ = reply.send(Err(e.to_string()));
+        }
+    }
+
+    fn request(&mut self, command: Command, reply: Response) -> Result<()> {
+        if self.switches.opening.is_some() {
+            return Err("Output change already in progress".into());
+        }
+        let (rate, key) = match &command {
+            Command::Record(_, rate) => {
+                if self.file.is_some() {
+                    return Err("Already recording".into());
+                }
+                if self.switches.finishing.is_some() {
+                    return Err("Recording is closing".into());
+                }
+                (*rate, 2)
+            }
+            Command::Publish(opts, _) => {
+                if self.broadcast.is_some() {
+                    return Err("Already streaming".into());
+                }
+                (opts.bitrate, opts.key_seconds)
+            }
+            Command::Finish => {
+                let file = self.file.as_mut().ok_or("Recording inactive")?;
+                if file.closing.is_some() {
+                    return Err("Recording is closing".into());
+                }
+                file.closing = Some((self.next, reply));
+                self.stream = None;
+                self.drain_file();
+                return Ok(());
+            }
+            Command::Disconnect => {
+                self.broadcast = None;
+                let _ = reply.send(Ok(None));
+                return Ok(());
+            }
+        };
+        let size = self.size;
+        let nv12 = self.shared_color.is_some();
+        let worker = thread::Builder::new()
+            .name("StudioPrepare".into())
+            .spawn(move || {
+                objc2::rc::autoreleasepool(|_| {
+                    WarmEncoder::new(size, rate, key, nv12).map_err(|e| e.to_string())
+                })
+            })?;
+        self.switches.opening = Some((worker, (command, reply)));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shutdown_cancels_preparation_and_drains_finalization() {
+        let (open, opened) = mpsc::channel();
+        let (close, closed) = mpsc::channel();
+        let path = PathBuf::from("Finalized.mp4");
+        let done = path.clone();
+        let switches = Switches {
+            opening: Some((
+                thread::spawn(|| Err("Unused encoder".into())),
+                (Command::Record("NotStarted.mp4".into(), 12000), open),
+            )),
+            finishing: Some((thread::spawn(move || Ok(Some(done))), close)),
+        };
+        drop(switches);
+        assert!(opened.recv().unwrap().is_err());
+        assert_eq!(closed.recv().unwrap().unwrap(), Some(path));
     }
 }

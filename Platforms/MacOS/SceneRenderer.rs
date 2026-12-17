@@ -201,6 +201,8 @@ impl Node {
                 if let Some(b) = screen.take() {
                     self.dirty = true;
                     self.image = Some(image(&b))
+                } else if self.image.is_some() {
+                    Stage::ScreenReuse.count();
                 }
             }
             Source::Camera(cam) => {
@@ -439,8 +441,13 @@ impl Graph {
         let device = objc2_metal::MTLCreateSystemDefaultDevice().ok_or("Metal is unavailable")?;
         // SAFETY: the retained context owns this valid Metal device.
         let context = unsafe { CIContext::contextWithMTLDevice(&device) };
-        let pool = CVPixelBufferPool::create(1920, 1080, u32::from_be_bytes(*b"BGRA"), 16)
-            .map_err(|_| "Cannot create scene pool")?;
+        let pool = CVPixelBufferPool::create(
+            1920,
+            1080,
+            u32::from_be_bytes(*b"BGRA"),
+            crate::live_recorder::STUDIO_QUEUE + 5,
+        )
+        .map_err(|_| "Cannot create scene pool")?;
         let mut nodes = Vec::with_capacity(layers.len());
         for layer in layers {
             // Bound preloading to one movie per initial scene. Scene switches
@@ -635,11 +642,17 @@ impl Renderer {
                     }
                     thread::sleep(Duration::from_millis(3));
                 }
+                let live = graph.has_live_input();
+                // The initial draw preceded SCStream startup. Compile the actual
+                // live graph (including the first captured image) before epoch.
+                if live && let Err(e) = autoreleasepool(|_| graph.draw(&screen, 0.)) {
+                    let _ = errors.send(e);
+                    return;
+                }
                 let start = Instant::now();
                 let clock = CMClock::host_time_clock();
                 // File-only scenes can replay a few missed slots after short decoder stalls.
                 // Live sources must stay on the host clock instead of replaying old input.
-                let live = graph.has_live_input();
                 let epoch = clock.time().convert_scale(48000);
                 let mut n = 0u64;
                 while active.load(Ordering::Acquire) {

@@ -30,6 +30,9 @@ pub(crate) type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const FPS: i32 = 60;
 // Wait 250 ms for late system packets without shifting their presentation times.
 const DELAY: i64 = 15;
+// Keep each video queue within one 250 ms audio lookahead. Raw ScreenCaptureKit
+// callbacks retain system-owned surfaces, so their smaller limit stays unchanged.
+pub(crate) const STUDIO_QUEUE: usize = DELAY as usize;
 // Keep file-only catch-up inside the existing audio lookahead.
 pub(crate) const MOVIE_WINDOW: i64 = DELAY;
 const TICKS: i64 = BLOCK as i64;
@@ -208,7 +211,7 @@ impl Recording {
             return Err("Recording already exists".into());
         }
         let cutoff = Arc::new(AtomicI64::new(i64::MAX));
-        let (video, frames) = mpsc::sync_channel(7);
+        let (video, frames) = mpsc::sync_channel(if inputs.studio { STUDIO_QUEUE } else { 7 });
         let (audio, sound) = mpsc::sync_channel(64);
         let drops = Arc::<AtomicU64>::default();
         let audio_drops = Arc::<AtomicU64>::default();
@@ -375,7 +378,33 @@ struct Recorder {
     audio_drops: Arc<AtomicU64>,
 }
 
+// Both independent H.264 sessions can read one immutable NV12 image.
+struct SharedColor {
+    transfer: videotoolbox::PixelTransferSession,
+    pool: apple_cf::cv::CVPixelBufferPool,
+}
+impl SharedColor {
+    fn new((width, height): (u32, u32)) -> Option<Self> {
+        let transfer = videotoolbox::PixelTransferSession::new().ok()?;
+        let _ = transfer.set_real_time(true);
+        let pool = apple_cf::cv::CVPixelBufferPool::create(
+            width as usize,
+            height as usize,
+            u32::from_be_bytes(*b"420v"),
+            STUDIO_QUEUE + 2,
+        )
+        .ok()?;
+        Some(Self { transfer, pool })
+    }
+    fn convert(&self, input: &CVPixelBuffer) -> Option<CVPixelBuffer> {
+        let output = self.pool.create_pixel_buffer().ok()?;
+        self.transfer.transfer(input, &output).ok()?;
+        Some(output)
+    }
+}
+
 struct Output {
+    shared_color: Option<SharedColor>,
     size: (u32, u32),
     broadcast: Option<crate::network_output::Broadcast>,
     playback: Playback,
@@ -386,6 +415,7 @@ struct Output {
     composite: Option<crate::compositor::Composite>,
     test_channel: Arc<[Channel; 2]>,
     file: Option<control::FileOutput>,
+    switches: control::Switches,
     audio: bool,
     mixer: Mixer,
     next: i64,
@@ -437,13 +467,27 @@ impl Output {
 
     fn emit(&mut self, buffer: &CVPixelBuffer) -> Result<()> {
         let pts = CMTime::new(self.next, FPS);
+        // A format switch can force both hardware sessions to reconfigure.
+        // Keep the same input format even while only one sink is attached.
+        let shared = self
+            .shared_color
+            .as_ref()
+            .and_then(|color| Stage::Convert.measure(|| color.convert(buffer)));
+        let buffer = shared.as_ref().unwrap_or(buffer);
         if let Some(b) = &self.broadcast {
             b.submit(buffer, self.next);
         }
         if let Some(file) = &self.file
             && file.closing.is_none()
         {
-            if self.composite.is_none() && self.stream.is_none() {
+            if self.stream.is_none() {
+                let buffer = if let Some(c) = &mut self.composite {
+                    let source = buffer.io_surface().ok_or("Missing video surface")?;
+                    Stage::Render.measure(|| c.render(&source))?;
+                    c.pixel()
+                } else {
+                    buffer
+                };
                 // SAFETY: buffer stays live for the retain and the renderer never mutates published frames.
                 let input = unsafe { CVPixelBuffer::from_raw_borrowed(buffer.as_ptr()) }
                     .ok_or("Cannot retain recording frame")?;
@@ -632,11 +676,17 @@ impl Recorder {
             .as_deref()
             .map(|pixels| crate::compositor::Composite::new(w as usize, h as usize, pixels))
             .transpose()?;
+        let shared_color = if self.inputs.studio && stream.is_none() && composite.is_none() {
+            SharedColor::new((w, h))
+        } else {
+            None
+        };
         let broadcast = if let Some(opts) = self.inputs.broadcast.take() {
             Some(crate::network_output::Broadcast::start(
                 opts,
                 self.network.clone(),
                 (w, h),
+                shared_color.is_some(),
             )?)
         } else {
             None
@@ -651,8 +701,12 @@ impl Recorder {
             .map(|path| {
                 control::FileOutput::open(
                     path,
-                    (w, h),
-                    self.inputs.recording_kbps.unwrap_or(12000),
+                    control::WarmEncoder::new(
+                        (w, h),
+                        self.inputs.recording_kbps.unwrap_or(12000),
+                        2,
+                        shared_color.is_some(),
+                    )?,
                     0,
                     audio,
                     stream.as_ref(),
@@ -661,6 +715,7 @@ impl Recorder {
             .transpose()?;
         ready.send(())?;
         let mut out = Output {
+            shared_color,
             size: (w, h),
             broadcast,
             playback,
@@ -671,6 +726,7 @@ impl Recorder {
             composite,
             test_channel: self.bus.channels.clone(),
             file,
+            switches: Default::default(),
             audio,
             mixer: Mixer::default(),
             next: 0,
@@ -696,6 +752,7 @@ impl Recorder {
                     crate::timings::report(out.next);
                     timing = Instant::now();
                 }
+                out.poll_switch();
                 for request in self.requests.try_iter() {
                     out.change(request);
                 }

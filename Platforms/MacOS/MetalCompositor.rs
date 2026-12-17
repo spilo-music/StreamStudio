@@ -104,6 +104,7 @@ pub struct Composite {
     queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
     title: Title,
     target: IOSurface,
+    pixel: apple_cf::cv::CVPixelBuffer,
     texture: Texture,
     cache: std::collections::VecDeque<(u32, Texture)>,
 }
@@ -116,15 +117,21 @@ impl Composite {
         let target = IOSurface::create(w, h, u32::from_be_bytes(*b"BGRA"), 4)
             .ok_or("Cannot allocate composite")?;
         let texture = import(&device, &target)?;
+        let pixel = apple_cf::cv::CVPixelBuffer::create_with_io_surface(&target)
+            .map_err(|_| "Cannot wrap composite")?;
         let title = Title::new(&device, pixels)?;
         Ok(Self {
             device,
             queue,
             target,
+            pixel,
             texture,
             title,
             cache: Default::default(),
         })
+    }
+    pub fn pixel(&self) -> &apple_cf::cv::CVPixelBuffer {
+        &self.pixel
     }
     // VideoToolbox completes each synchronous encode before the next write.
     pub fn render(&mut self, source: &IOSurface) -> Result<&IOSurface, &'static str> {

@@ -1,5 +1,6 @@
+use crate::live_recorder::control::WarmEncoder;
 use apple_cf::cf::{CFDictionary, CFNumber, CFString};
-use apple_cf::{cm::CMTime, cv::CVPixelBuffer, iosurface::IOSurface};
+use apple_cf::{cm::CMTime, cv::CVPixelBuffer};
 use std::sync::mpsc;
 use std::sync::{Arc, atomic::Ordering};
 use studio_engine::publish::{Publisher, Status, Target};
@@ -40,20 +41,23 @@ impl Broadcast {
         opts: Options,
         status: Arc<Status>,
         size: (u32, u32),
+        nv12: bool,
+    ) -> super::live_recorder::Result<Self> {
+        let warm = WarmEncoder::new(size, opts.bitrate, opts.key_seconds, nv12)?;
+        Self::attach(opts, status, warm)
+    }
+    pub fn attach(
+        opts: Options,
+        status: Arc<Status>,
+        warm: WarmEncoder,
     ) -> super::live_recorder::Result<Self> {
         let target = opts.target()?;
-        let encoder = crate::live_recorder::encoder(size, opts.bitrate, opts.key_seconds)?;
-        let surface = IOSurface::create(
-            size.0 as usize,
-            size.1 as usize,
-            u32::from_be_bytes(*b"BGRA"),
-            4,
-        )
-        .ok_or("Stream warmup unavailable")?;
-        let warm = encoder.encode(&surface, CMTime::new(-1, 60))?;
+        let WarmEncoder {
+            session: encoder,
+            sample: warm,
+        } = warm;
         let config = warm
-            .cm_sample_buffer()
-            .and_then(|b| b.format_description())
+            .format_description()
             .ok_or("Missing video format")?
             .video_parameter_sets()
             .map_err(|_| "Missing AVC headers")?;
@@ -85,7 +89,10 @@ impl Broadcast {
         let audio = crate::aac::Encoder::new(opts.audio)?;
         let publisher = Arc::new(Publisher::start(target, headers, status.clone())?);
         let sender = publisher.clone();
-        let (frames, rx) = mpsc::sync_channel::<(CVPixelBuffer, i64)>(5);
+        // Absorb short bursts while the file writer catches up. Keep this
+        // below the shared pixel pool capacity so conversion stays bounded.
+        let (frames, rx) =
+            mpsc::sync_channel::<(CVPixelBuffer, i64)>(crate::live_recorder::STUDIO_QUEUE);
         let drops = Arc::<std::sync::atomic::AtomicU64>::default();
         let skipped = drops.clone();
         let mut rate = opts.bitrate;
@@ -94,7 +101,14 @@ impl Broadcast {
             .spawn(move || {
                 crate::live_recorder::media_priority();
                 let mut count = 0u64;
+                let mut suspended = 0u64;
+                let mut rejected = 0u64;
                 while let Ok((buffer, index)) = rx.recv() {
+                    if status.video_suspended() {
+                        suspended += 1;
+                        skipped.fetch_add(1, Ordering::Relaxed);
+                        continue;
+                    }
                     let next = status.rate.load(Ordering::Acquire);
                     if rate != next {
                         if set_rate(&encoder, next) {
@@ -131,11 +145,15 @@ impl Broadcast {
                         status.fail();
                         break;
                     };
-                    sender.send(index * 800, true, idr(data), data);
-                    count += 1;
+                    if sender.send(index * 800, true, idr(data), data) {
+                        count += 1;
+                    } else {
+                        rejected += 1;
+                        skipped.fetch_add(1, Ordering::Relaxed);
+                    }
                 }
                 println!(
-                    "Network video frames={count} skipped={}",
+                    "Network video frames={count} skipped={} suspended={suspended} rejected={rejected}",
                     skipped.load(Ordering::Relaxed)
                 );
             })?;

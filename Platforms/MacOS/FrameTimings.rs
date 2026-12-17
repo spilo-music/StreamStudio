@@ -9,9 +9,12 @@ use std::{
 
 #[derive(Clone, Copy, Debug)]
 pub enum Stage {
+    Screen,
+    ScreenReuse,
     Sources,
     Render,
     Queue,
+    Convert,
     FileEncode,
     FileWrite,
     Audio,
@@ -21,10 +24,13 @@ pub enum Stage {
     LateWake,
 }
 use Stage::*;
-const STAGES: [Stage; 10] = [
+const STAGES: [Stage; 13] = [
+    Screen,
+    ScreenReuse,
     Sources,
     Render,
     Queue,
+    Convert,
     FileEncode,
     FileWrite,
     Audio,

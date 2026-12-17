@@ -146,6 +146,9 @@ async fn layer_fixture() -> Result<Option<std::path::PathBuf>> {
     calibration::write(&path).map_err(|e| e.to_string())?;
     Ok(Some(path))
 }
+fn screen_layer_probe() -> bool {
+    layer_probe() && std::env::var_os("STREAMSTUDIO_SCREEN_LAYER").is_some()
+}
 fn layer_probe() -> bool {
     cfg!(debug_assertions) && std::env::args().any(|a| a == "--live-layer-test")
 }
@@ -472,6 +475,19 @@ async fn start(
     if slot.is_some() {
         return Err("Stop the current capture first".into());
     }
+    let mut layers = layers;
+    let target = if screen_layer_probe() {
+        let id = app.state::<TestWindow>().0.ok_or("Missing test pattern")?;
+        let base = layers
+            .iter_mut()
+            .find(|l| l.name == "Base")
+            .ok_or("Missing base layer")?;
+        base.kind = scene_renderer::Kind::Screen;
+        base.value.clear();
+        capture::Target::TestDisplay(id)
+    } else {
+        target
+    };
     let path = if record && layer_probe() {
         Some(std::env::temp_dir().join(format!("StudioLayers-{}.mp4", std::process::id())))
     } else if record {
@@ -562,7 +578,7 @@ fn main() -> tauri::Result<()> {
                     handle.exit(1);
                 });
             }
-            if probe_mode() && !layer_probe() {
+            if probe_mode() && (!layer_probe() || screen_layer_probe()) {
                 let window = tauri::WebviewWindowBuilder::new(
                     app,
                     "pattern",
