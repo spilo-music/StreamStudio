@@ -18,7 +18,8 @@ pub(crate) struct WarmEncoder {
 }
 impl WarmEncoder {
     pub fn new(size: (u32, u32), kbps: u32, key_seconds: u32, nv12: bool) -> Result<Self> {
-        let session = encoder(size, kbps, key_seconds)?;
+        let color = nv12.then(|| SharedColor::new(size)).flatten();
+        let session = encoder(size, kbps, key_seconds, color.as_ref())?;
         let surface = IOSurface::create(
             size.0 as usize,
             size.1 as usize,
@@ -28,13 +29,9 @@ impl WarmEncoder {
         .ok_or("Cannot allocate encoder warmup")?;
         let pixel = CVPixelBuffer::create_with_io_surface(&surface)
             .map_err(|_| "Cannot wrap encoder warmup")?;
-        let pixel = if nv12 {
-            SharedColor::new(size)
-                .and_then(|color| color.convert(&pixel))
-                .unwrap_or(pixel)
-        } else {
-            pixel
-        };
+        let pixel = color
+            .and_then(|color| color.convert(&pixel))
+            .unwrap_or(pixel);
         let sample = tauri::async_runtime::block_on(session.encode_frame_async(
             pixel,
             CMTime::new(-1, FPS),

@@ -124,6 +124,13 @@ impl PreviewBudget {
     fn pressure(&self) {
         self.frames.store(60, Ordering::Relaxed);
     }
+    fn observe(&self, recorder_delay: i64, network_frames: usize) {
+        if recorder_delay > 6 * TICKS || network_frames > 6 {
+            self.overloaded();
+        } else if recorder_delay > 3 * TICKS || network_frames > 3 {
+            self.pressure();
+        }
+    }
     fn overloaded(&self) {
         self.pressure();
         self.severe.store(30, Ordering::Relaxed);
@@ -433,6 +440,33 @@ impl SharedColor {
         .ok()?;
         Some(Self { transfer, pool })
     }
+    // Prefer the hardware encoder's surface layout, but only when both
+    // sessions can still consume an IOSurface-backed 420v frame.
+    fn prefer_pool(&mut self, encoder: &CompressionSession, size: (u32, u32)) -> bool {
+        let Some(pool) = encoder.pixel_buffer_pool() else {
+            return false;
+        };
+        // SAFETY: pool retains its native reference for this entire call.
+        let Ok(Some(pool)) = (unsafe {
+            apple_cf::cv::CVPixelBufferPool::from_raw_borrowed_with_max_buffers(
+                pool.as_ptr(),
+                STUDIO_QUEUE + 2,
+            )
+        }) else {
+            return false;
+        };
+        let Ok(test) = pool.create_pixel_buffer() else {
+            return false;
+        };
+        if test.pixel_format() != u32::from_be_bytes(*b"420v")
+            || test.io_surface().is_none()
+            || (test.width(), test.height()) != (size.0 as usize, size.1 as usize)
+        {
+            return false;
+        }
+        self.pool = pool;
+        true
+    }
     // Convert the next frame while both hardware sessions consume the previous
     // one. Only this worker can block on the converted queue, never capture.
     fn start(
@@ -711,28 +745,43 @@ pub(crate) fn media_priority() {
         pthread_set_qos_class_self_np(0x19, 0);
     }
 }
-pub(crate) fn encoder(
+fn encoder(
     (w, h): (u32, u32),
     kbps: u32,
     key_seconds: u32,
+    source: Option<&SharedColor>,
 ) -> Result<CompressionSession> {
     if !(500..=50000).contains(&kbps) || key_seconds > 10 {
         return Err("Invalid video profile".into());
     }
     let key = if key_seconds == 0 { 2 } else { key_seconds };
-    let build = |mode| {
-        CompressionSession::builder(w as i32, h as i32, Codec::H264)
+    let build = |mode, explicit| {
+        let builder = CompressionSession::builder(w as i32, h as i32, Codec::H264)
             .with_hardware_acceleration(mode)
             .with_real_time(true)
             .with_allow_frame_reordering(false)
             .with_average_bit_rate(kbps as i32 * 1000)
             .with_expected_frame_rate(FPS.into())
-            .with_max_keyframe_interval(FPS * key as i32)
-            .build()
+            .with_max_keyframe_interval(FPS * key as i32);
+        if explicit
+            && let Some(attributes) = source.and_then(|color| color.pool.pixel_buffer_attributes())
+        {
+            builder
+                .with_source_pixel_buffer_attributes(attributes)
+                .build()
+        } else {
+            builder.build()
+        }
     };
-    let (session, mode) = match build(HardwareAcceleration::Required) {
+    let (session, mode) = match build(HardwareAcceleration::Required, true).or_else(|e| {
+        if source.is_some() {
+            build(HardwareAcceleration::Required, false)
+        } else {
+            Err(e)
+        }
+    }) {
         Ok(enc) => (enc, "hardware"),
-        Err(_) => (build(HardwareAcceleration::Preferred)?, "automatic"),
+        Err(_) => (build(HardwareAcceleration::Preferred, false)?, "automatic"),
     };
     println!("VideoToolbox {mode} {w}x{h} target={kbps} kbps key={key}s");
     Ok(session)
@@ -759,15 +808,20 @@ impl Recorder {
             .map(|pixels| crate::compositor::Composite::new(w as usize, h as usize, pixels))
             .transpose()?;
         let nv12 = self.color.is_some();
-        if let Some(color) = self.color.take() {
-            self.frames = color.start(self.frames, self.stop.clone())?;
-        }
+        // A stream may be the first sink. Retain its pool before moving
+        // the session to the network thread so a later recording can share it.
+        let mut native = false;
         let broadcast = if let Some(opts) = self.inputs.broadcast.take() {
-            Some(crate::network_output::Broadcast::start(
+            let warm = control::WarmEncoder::new((w, h), opts.bitrate, opts.key_seconds, nv12)?;
+            if path.is_none()
+                && let Some(color) = self.color.as_mut()
+            {
+                native = color.prefer_pool(&warm.session, (w, h));
+            }
+            Some(crate::network_output::Broadcast::attach(
                 opts,
                 self.network.clone(),
-                (w, h),
-                nv12,
+                warm,
             )?)
         } else {
             None
@@ -794,6 +848,15 @@ impl Recorder {
                 )
             })
             .transpose()?;
+        if let Some(mut color) = self.color.take() {
+            if let Some(f) = &file {
+                native = color.prefer_pool(&f.encoder, (w, h));
+            }
+            if crate::timings::enabled() {
+                println!("Native encoder pool={native}");
+            }
+            self.frames = color.start(self.frames, self.stop.clone())?;
+        }
         ready.send(())?;
         let mut out = Output {
             nv12,
@@ -853,11 +916,8 @@ impl Recorder {
                     }
                     let delay = ticks(clock.time())? - time;
                     max_delay = max_delay.max(delay);
-                    if delay > 6 * TICKS {
-                        self.budget.overloaded();
-                    } else if delay > 3 * TICKS {
-                        self.budget.pressure();
-                    }
+                    self.budget
+                        .observe(delay, out.broadcast.as_ref().map_or(0, |b| b.backlog()));
                     if report.elapsed() >= Duration::from_secs(60) {
                         eprintln!(
                             "Output frames={} repeats={} held_slots={} video_drops={} audio_drops={} preview_skips={} network={} network_skips={}",
@@ -1198,4 +1258,17 @@ fn color_worker_drains_queued_frames_in_timestamp_order() -> Result<()> {
         Err(mpsc::RecvTimeoutError::Disconnected)
     ));
     Ok(())
+}
+
+#[test]
+fn separate_network_encoder_can_throttle_preview_independently() {
+    let budget = PreviewBudget::default();
+    budget.observe(0, 3);
+    assert!(budget.allow(TICKS));
+    budget.observe(0, 4);
+    assert!(!budget.allow(2 * TICKS));
+    assert!(budget.allow(3 * TICKS));
+    budget.observe(0, 7);
+    assert!(!budget.allow(6 * TICKS));
+    assert!(budget.allow(7 * TICKS));
 }

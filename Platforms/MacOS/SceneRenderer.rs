@@ -670,10 +670,24 @@ impl Graph {
             if let Some(blend) = &self.blend {
                 canvas = blend.apply(canvas, elapsed)
             }
-            self.context.render_toCVPixelBuffer(
-                &canvas.imageByCroppingToRect(bounds),
-                &*target.as_ptr().cast(),
-            );
+            let canvas = canvas.imageByCroppingToRect(bounds);
+            let pixel = &*target.as_ptr().cast();
+            if crate::timings::enabled() {
+                use objc2_core_image::CIRenderDestination;
+                // The destination and image stay alive through completion.
+                let dest =
+                    CIRenderDestination::initWithPixelBuffer(CIRenderDestination::alloc(), pixel);
+                let task = self
+                    .context
+                    .startTaskToRender_toDestination_error(&canvas, &dest)
+                    .map_err(|e| e.to_string())?;
+                let info = task
+                    .waitUntilCompletedAndReturnError()
+                    .map_err(|e| e.to_string())?;
+                Stage::SceneGpu.seconds(info.kernelExecutionTime());
+            } else {
+                self.context.render_toCVPixelBuffer(&canvas, pixel);
+            }
         }
         Stage::Render.from(render_start);
         self.renders += 1;

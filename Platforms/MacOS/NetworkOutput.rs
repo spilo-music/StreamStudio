@@ -3,7 +3,10 @@ use apple_cf::cf::{CFDictionary, CFNumber, CFString};
 use apple_cf::cm::{CMSampleBuffer, CMVideoParameterSets};
 use apple_cf::{cm::CMTime, cv::CVPixelBuffer};
 use std::sync::mpsc;
-use std::sync::{Arc, atomic::Ordering};
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 use studio_engine::publish::{Publisher, Status, Target};
 use videotoolbox::prelude::{CompressionSession, FrameProperties};
 
@@ -49,6 +52,7 @@ fn only_fixed_two_second_profiles_can_share() {
 }
 
 pub struct Broadcast {
+    raw_pending: Arc<AtomicUsize>,
     worker: std::thread::JoinHandle<()>,
     fixed_kbps: Option<u32>,
     config: CMVideoParameterSets,
@@ -59,15 +63,6 @@ pub struct Broadcast {
     drops: Arc<std::sync::atomic::AtomicU64>,
 }
 impl Broadcast {
-    pub fn start(
-        opts: Options,
-        status: Arc<Status>,
-        size: (u32, u32),
-        nv12: bool,
-    ) -> super::live_recorder::Result<Self> {
-        let warm = WarmEncoder::new(size, opts.bitrate, opts.key_seconds, nv12)?;
-        Self::attach(opts, status, warm)
-    }
     pub fn attach(
         opts: Options,
         status: Arc<Status>,
@@ -117,8 +112,10 @@ impl Broadcast {
         let (frames, rx) = mpsc::sync_channel::<(Video, i64)>(crate::live_recorder::STUDIO_QUEUE);
         let drops = Arc::<std::sync::atomic::AtomicU64>::default();
         let skipped = drops.clone();
+        let raw_pending = Arc::<AtomicUsize>::default();
+        let pending = raw_pending.clone();
         let mut rate = opts.bitrate;
-        let worker=std::thread::Builder::new()
+        let worker = std::thread::Builder::new()
             .name("StudioNetworkVideo".into())
             .spawn(move || {
                 crate::live_recorder::media_priority();
@@ -128,6 +125,9 @@ impl Broadcast {
                 let mut shared = 0u64;
                 let mut resume = false;
                 while let Ok((buffer, index)) = rx.recv() {
+                    if matches!(buffer, Video::Raw(..)) {
+                        pending.fetch_sub(1, Ordering::Relaxed);
+                    }
                     if status.video_suspended() {
                         suspended += 1;
                         skipped.fetch_add(1, Ordering::Relaxed);
@@ -194,6 +194,7 @@ impl Broadcast {
             })?;
         Ok(Self {
             worker,
+            raw_pending,
             fixed_kbps: fixed_profile(opts.bitrate, opts.key_seconds, opts.dynamic),
             config,
             sharing: false,
@@ -216,6 +217,13 @@ impl Broadcast {
             eprintln!("Network publisher did not finish within the shutdown window");
         }
     }
+    pub fn backlog(&self) -> usize {
+        if self.publisher.status.video_suspended() {
+            0
+        } else {
+            self.raw_pending.load(Ordering::Relaxed)
+        }
+    }
     pub fn skipped(&self) -> u64 {
         self.drops.load(Ordering::Relaxed)
     }
@@ -233,6 +241,8 @@ impl Broadcast {
     }
     pub fn submit(&mut self, buffer: &CVPixelBuffer, index: i64) {
         self.sharing = false;
+        // Reserve before publication so a fast receiver cannot underflow.
+        self.raw_pending.fetch_add(1, Ordering::Relaxed);
         // SAFETY: retain the pool allocation until the network encoder has consumed it.
         if let Some(frame) = unsafe { CVPixelBuffer::from_raw_borrowed(buffer.as_ptr()) }
             && self
@@ -242,6 +252,7 @@ impl Broadcast {
         {
             return;
         }
+        self.raw_pending.fetch_sub(1, Ordering::Relaxed);
         self.drops.fetch_add(1, Ordering::Relaxed);
     }
 }

@@ -194,7 +194,12 @@ impl Preview {
             move |command: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
                 let _retained_until_complete = &buffer;
                 // SAFETY: Metal supplies a valid command buffer for the duration of this callback.
-                let ok = unsafe { command.as_ref() }.status() == MTLCommandBufferStatus::Completed;
+                let command = unsafe { command.as_ref() };
+                let ok = command.status() == MTLCommandBufferStatus::Completed;
+                if ok && crate::timings::enabled() && command.GPUStartTime() > 0. {
+                    crate::timings::Stage::PreviewGpu
+                        .seconds(command.GPUEndTime() - command.GPUStartTime());
+                }
                 status.store(if ok { READY } else { FAILED }, Ordering::Release);
             },
         );

@@ -52,7 +52,7 @@ During preview or recording, choose **Edit layout**. Drag an unlocked source or 
 
 When recording and streaming use the same fixed bitrate, a two-second keyframe interval and matching AVC headers, Studio can feed both outputs from the MP4 encoder. The network encoder stays ready to resume with a keyframe when recording stops. Different bitrates, different keyframe intervals and dynamic bitrate keep the two encoders independent.
 
-Studio converts each incoming Metal surface to NV12 on a worker while the encoders handle the previous frame. Both encoders can read that buffer. If conversion is unavailable they fall back to BGRA. The studio recorder and network encoder each have a 15-frame queue (250 ms at 60 Hz). The recording budget includes 12 waiting inputs, one conversion in progress and two converted frames. Raw capture callbacks keep a seven-buffer limit. The network queue drops incoming frames when full to protect recording. A delay above three frames limits the preview to about 30 FPS. Above six frames or with a full recording queue, the preview targets 15 FPS for 30 input frames, then recovers in steps. The output clocks stay at 60 FPS.
+Studio converts each incoming Metal surface to NV12 on a worker while the encoders handle the previous frame. Both encoders can read that buffer. Studio supplies the NV12 layout to VideoToolbox and checks the initial encoder pool for the expected size, format and IOSurface support. If rejected, it keeps the bounded studio pool. The log shows `Native encoder pool=true` when the check passes. If conversion is unavailable they fall back to BGRA. The studio recorder and network encoder each have a 15-frame queue (250 ms at 60 Hz). The recording budget includes 12 waiting inputs, one conversion in progress and two converted frames. Raw capture callbacks keep a seven-buffer limit. The network queue drops incoming frames when full to protect recording. A recording delay or independent network backlog above three frames limits the preview to about 30 FPS. Above six frames or with a full recording queue, the preview targets 15 FPS for 30 input frames, then recovers in steps. The output clocks stay at 60 FPS.
 
 In **Audio Mixer**, open a channel’s settings and select **Voice filters**. RNNoise processes 44.1 and 48 kHz inputs as mono. The 44.1 kHz path converts each 10 ms block to 480 samples and back. Other rates bypass noise suppression. Gate, compressor and limiter use linked stereo gain. Changes apply before the channel fader and last for the current session.
 
@@ -81,6 +81,19 @@ To test matching fixed profiles, add `STREAMSTUDIO_MATCH_PROFILES=1` to the debu
 Studio requests up to 90 screen buffers per second for 60 Hz composition. Raw recording still requests 120. The live preview runs eight warm-up cycles before the output clock starts. Without a camera, the screen renderer keeps the latest arrival per 60 Hz interval for up to four intervals. It can recover up to three late slots with distinct buffers that arrived by the respective deadlines. Cameras keep host timestamps. The preview temporarily targets 30 FPS during live startup or after a scene draw takes at least 12 ms. Output stays scheduled at 60 FPS.
 
 Compare the two output files with the encoder counters. `Screen` counts captured pixel buffers. `ScreenReuse` counts scene updates without a new screen buffer, including stationary content. These are separate from output loss. `Convert` measures shared NV12 conversion. Network frame counts reflect admission to the live send queue. Skips include suspended encodes during retries and packets rejected by the queue. On final stop the recorder waits for pending network encodes before closing the packet queue. The publisher gets a 250 ms drain window and the recorder waits up to 300 ms for its socket worker. Stopping only the stream keeps file recording independent. Compare counts against the actual receiver file to verify delivery.
+
+### Isolate GPU and encoder costs
+
+Build the debug app once before measuring. Use the same scene, duration and background load in each trial. Restart the local listener for each RTMP run. The dual-output probe above uses separate 12 and 4 Mb/s profiles.
+
+| Trial | Changes to the live screen command | Check |
+| --- | --- | --- |
+| MP4 only | Omit `STREAMSTUDIO_RTMP_TEST_PORT` and save output to `File.log` | `bun Scripts/CheckFrameLoss.ts --file-only File.log` |
+| RTMP only | Keep the port, add `STREAMSTUDIO_STREAM_ONLY=1` and save output to `Stream.log` | `bun Scripts/CheckFrameLoss.ts --stream-only Stream.log` |
+
+With frame timings enabled, the Metal-backed Core Image context uses a render task and waits for completion. `SceneGpu` is the kernel execution time reported by Core Image. `PreviewGpu` is the interval between Metal start and end timestamps for completed preview command buffers. Missing or zero intervals are omitted. `Render` includes the CPU-side call and wait. These measurements overlap. Encoder timings include waiting for VideoToolbox, so they cannot be interpreted as GPU utilization.
+
+For device-wide context, run `bun Scripts/SampleGpu.ts 60 > Device.csv` in another terminal. It samples each available macOS accelerator once per second and includes other applications. Some drivers do not expose this counter. Compare against a baseline with the studio closed. Avoid inferring per-app utilization from the difference.
 
 ### Frame diagnostics
 

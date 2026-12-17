@@ -146,6 +146,9 @@ async fn layer_fixture() -> Result<Option<std::path::PathBuf>> {
     calibration::write(&path).map_err(|e| e.to_string())?;
     Ok(Some(path))
 }
+fn stream_only_probe() -> bool {
+    layer_probe() && std::env::var_os("STREAMSTUDIO_STREAM_ONLY").is_some()
+}
 fn screen_layer_probe() -> bool {
     layer_probe() && std::env::var_os("STREAMSTUDIO_SCREEN_LAYER").is_some()
 }
@@ -200,7 +203,7 @@ fn probe_done(
             if success
                 && presented > 0
                 && (readings > 0 || !std::env::args().any(|a| a == "--live-sync-test"))
-                && message.ends_with(".mp4")
+                && (message.ends_with(".mp4") || stream_only_probe())
             {
                 0
             } else {
@@ -465,6 +468,10 @@ async fn start(
         broadcast,
         filters,
     } = output;
+    if stream_only_probe() && broadcast.is_none() {
+        return Err("Stream-only probe requires a local RTMP listener".into());
+    }
+    let record = record && !stream_only_probe();
     let mut broadcast = broadcast;
     if layer_probe()
         && std::env::var_os("STREAMSTUDIO_MATCH_PROFILES").is_some()

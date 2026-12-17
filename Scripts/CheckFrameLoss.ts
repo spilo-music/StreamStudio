@@ -1,9 +1,15 @@
-// Check one uninterrupted 60 Hz layer probe with simultaneous RTMP and MP4.
+// Check uninterrupted 60 Hz layer probes. Require both outputs unless explicitly isolated.
 import { readFileSync } from "node:fs";
 
 const logs = process.argv.slice(2);
-if (!logs.length)
-  throw new Error("Usage: bun Scripts/CheckFrameLoss.ts Probe.log [...]");
+const mode = logs[0]?.startsWith("--") ? logs.shift() : undefined;
+if (
+  !logs.length ||
+  (mode && mode !== "--file-only" && mode !== "--stream-only")
+)
+  throw new Error(
+    "Usage: bun Scripts/CheckFrameLoss.ts [--file-only|--stream-only] Probe.log [...]",
+  );
 
 for (const path of logs) {
   const log = readFileSync(path, "utf8");
@@ -49,6 +55,8 @@ for (const path of logs) {
     "LateWake",
     "Sources",
     "Render",
+    "SceneGpu",
+    "PreviewGpu",
     "ColorQueue",
     "Convert",
     "Queue",
@@ -63,19 +71,26 @@ for (const path of logs) {
     );
   }
   const recorder = summary("Recorder:");
-  const network = summary("Network video ");
+  const network = mode === "--file-only" ? null : summary("Network video ");
+  const file = /^Live preview: .*\.mp4\s*$/m.test(log);
+  if (
+    file !== (mode !== "--stream-only") ||
+    (mode === "--file-only" && /^Network video /m.test(log))
+  ) {
+    throw new Error(`${path}: unexpected outputs for ${mode ?? "dual output"}`);
+  }
   const slots = recorder("output");
   const held = recorder("held_slots");
   const repeats = recorder("repeats");
   const input = recorder("video_drops");
-  const skipped = network("skipped");
+  const skipped = network?.("skipped") ?? 0;
   // A full queue can produce a hold or repeat for the same missing image.
   // Count that interval once, then include any additional network skips.
   const missing =
     Math.max(input, held + repeats, slots - recorder("samples")) + skipped;
   const complete =
     slots >= 1800 &&
-    network("frames") + skipped === slots - held &&
+    (!network || network("frames") + skipped === slots - held) &&
     recorder("audio_blocks") === slots &&
     recorder("audio_drops") === 0;
   const passed = complete && missing * 1000 < slots;

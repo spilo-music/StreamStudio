@@ -13,6 +13,8 @@ pub enum Stage {
     ScreenReuse,
     Sources,
     Render,
+    SceneGpu,
+    PreviewGpu,
     Queue,
     Convert,
     FileEncode,
@@ -26,11 +28,13 @@ pub enum Stage {
     LateWake,
 }
 use Stage::*;
-const STAGES: [Stage; 15] = [
+const STAGES: [Stage; 17] = [
     Screen,
     ScreenReuse,
     Sources,
     Render,
+    SceneGpu,
+    PreviewGpu,
     Queue,
     Convert,
     FileEncode,
@@ -58,12 +62,17 @@ static STATS: [Stats; STAGES.len()] = [const {
         slow: AtomicU64::new(0),
     }
 }; STAGES.len()];
-fn enabled() -> bool {
+pub fn enabled() -> bool {
     static ACTIVE: OnceLock<bool> = OnceLock::new();
     cfg!(debug_assertions)
         && *ACTIVE.get_or_init(|| std::env::var_os("STREAMSTUDIO_FRAME_TIMINGS").is_some())
 }
 impl Stage {
+    pub fn seconds(self, seconds: f64) {
+        if enabled() && seconds.is_finite() && seconds > 0. {
+            self.sample((seconds * 1_000_000.).round() as u64);
+        }
+    }
     pub fn from(self, start: Instant) {
         if enabled() {
             self.sample(start.elapsed().as_micros() as u64);

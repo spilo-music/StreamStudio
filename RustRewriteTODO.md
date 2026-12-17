@@ -147,6 +147,8 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [x] Az NV12-átalakítás [külön szálon](Platforms/MacOS/LiveRecorder.rs) dolgozik a kódolókkal párhuzamosan. A 15 helyből 12 bemeneti kép, egy átalakítás és két kész kép fér el.
 - [x] [Képidőmérés](Scripts/CheckFrameLoss.ts) külön a színkonverzió előtti várakozásra, a teljes rögzítési sorra és a hálózati kódoló sorára. A 16,67 ms feletti hívások száma külön látható.
 - [x] Teljes leállításkor a rögzítő megvárja a hálózati képkódolót, majd lezárja a csomagok sorát. A hálózati küldőre legfeljebb 300 ms-ig vár. Adás közbeni kimenetváltáskor a fájlíró tovább fut.
+- [x] [A GPU-idők elkülönítése](README.md#isolate-gpu-and-encoder-costs). Külön mérhető a jelenet Core Image-kernelje, az előnézet Metal-parancspuffere és a teljes renderhívás. A [gépszintű GPU-mérés](Scripts/SampleGpu.ts) más alkalmazások terhelését is tartalmazza.
+- [x] A VideoToolbox megkapja az NV12-bemenet leírását. Ellenőrzött méret, 420v formátum és IOSurface esetén a kezdeti kódoló pufferkészlete használható. Eltérő profilnál a hálózati sor hossza is szabályozza az előnézetet.
 - [ ] Élő képernyőn a 0,1% alatti cél ismételhető elérése. Külön mérendő a képernyőréteg frissessége, az induláskori renderelés és az időnkénti hosszú kódolás.
 - [ ] Kétórás RTMPS-próba részletes időzítéssel. A korábbi 112–114. perc kiváltó oka a régi naplóból nem állapítható meg. A négykódolós próba a torlódás mechanizmusát igazolta.
 - [ ] SRT, eltérő felbontások, mért hálózati sebesség és nyolcórás terhelés.
@@ -191,7 +193,7 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 | --- | --- | --- |
 | 1080p60 és UI | 16,67 ms képkockánként, 60 FPS | A kétperces, fordítás nélküli tesztben az adás és az MP4 7202 friss képet kapott. Az előnézet 6848 képet mutatott. Terhelés alatt további optimalizálás kell. |
 | Kép és hang eltérése | 20 ms alatt | Szintetikus tesztjel 0,063 ms. Élő képpel és generált hanggal legfeljebb 8,81 ms. A két valódi hangbemenet között legfeljebb 5,67 ms. A három jelút közös, hosszú próbája nyitott. |
-| Motor miatti képkockavesztés | 0,1% alatt | 🟡 Élő képernyővel, 12 és 4 Mb/s külön profillal két CPU-terhelő folyamat mellett 14,391% és 13,126%, további terhelés nélkül 12,692%. A korábbi csomag kontrollmérése 18,266%. A 36 másodperces próbák alapján a cél nem igazolt. A korábbi kétórás mérés 6503/432 268 (1,50%). A hosszú távú cél igazolása nyitott. |
+| Motor miatti képkockavesztés | 0,1% alatt | 🟡 A 12 Mb/s-os MP4 és a 4 Mb/s-os RTMP három rövid képernyőpróbája 7,365%, 4,676% és 5,937%. A cél továbbra is nyitott. A korábbi kétórás mérés 6503/432 268 (1,50%). |
 | 8 órás terhelés | Stabil memória, CPU/GPU/RAM napló | Mérésre vár |
 | További profilok | 1440p60, később 4K60 | Mérésre vár |
 
@@ -205,7 +207,7 @@ A [Tauri prototípus](https://github.com/spilo-music/StreamStudio/commit/ef3c352
 | Ellenőrzés | Állapot | Megjegyzés |
 | --- | --- | --- |
 | Tauri 2 és Vue build | 🟢 Kész | macOS 15+ cél, Intel debug csomag. A folyamat elindult. |
-| Rust | 🟢 Kész | 45 sikeres teszt, 8 külön indítható hardverteszt. Az új színkonverziós sor leürítése és időbélyegsorrendje, a két Metal-próba, a PCM-ismétlés és az NV12-visszaolvasás külön is átment. A rustfmt és a Clippy rendben. |
+| Rust | 🟢 Kész | 46 sikeres teszt, 8 külön indítható hardverteszt. Az új színkonverziós sor leürítése és időbélyegsorrendje, a két Metal-próba, a PCM-ismétlés és az NV12-visszaolvasás külön is átment. A rustfmt és a Clippy rendben. |
 | Vue és TypeScript | 🟢 Kész | 229 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
 | StudioView | 🟢 Betöltve | A csomagolt alkalmazás ellenőrizte a négy fő panelt, a két keverőcsatornát és a Beállítások ablak hét menüpontját. |
 | Médiahang és kép | 🟢 Rövid próba kész | 604 dekódolt kép, 483 200 sztereó mintapár, 10 villanás és 10 hangjel. A legnagyobb eltérés 0,042 ms. |
@@ -225,6 +227,13 @@ A [Tauri prototípus](https://github.com/spilo-music/StreamStudio/commit/ef3c352
 | Korábbi két alkalmazás · négy kódoló | 🟡 Cél felett · 30 s | A két példányban 666/1809 és 675/1810 érintett képidő a hálózati kihagyásokkal együtt. A sorból példányonként csak 5 kép esett ki, de mindkét kimeneti idővonalon 651 kitartás és 15 ismétlés volt. A kódolók átlagos ideje 25–26 ms. |
 | Visszaolvasás | 🟢 Kész | Az öt MP4 és öt fogadott FLV teljes kép- és hangsávja dekódolható. A képszám mindegyiknél egyezik a kódolónaplóval. A tesztklip mindkét NV12 képsíkja és időbélyege egyezett 121 képen át, a PCM három cikluson át mintára pontos volt. |
 | Közvetlen képernyő · 36 s | 🟡 Cél felett | Két CPU-terhelő folyamat, 1080p60 MP4, saját tesztablak. Előtte 37/2167 (1,71%), utána 20/2176 (0,92%) ismételt vagy kitartott képidő. Mindkét futásban 0 bemeneti sorveszteség. |
+| GPU és külön kódolók · feltételek | 🟡 Rövid mérések | 36 s, 1080p60, saját mozgó ablak, videóbetét, két CPU-terhelő folyamat, Intel debug alkalmazás. Az alábbi idők átlagok. A GPU-idő és a renderhívás átfed, a VideoToolbox ideje a várakozást is tartalmazza. A gép GPU-kihasználtsága a stúdió nélkül is 8–98% között mozgott nyolc mintában. |
+| 12 + 4 Mb/s · 1. | 🟡 Cél felett · 7,365% | 2159 képidő, 159 kitartás, 0 ismétlés, 0 hálózati kihagyás. Jelenet / előnézet / renderhívás 1,145 / 0,177 / 6,72 ms. MP4 / RTMP kódolás 15,415 / 15,787 ms. Dekódolt képek 2000 / 2000. |
+| Csak MP4 · 12 Mb/s | 🟡 Cél felett · 2,738% | 2155 képidő, 59 kitartás, 0 ismétlés, 0 hálózati kihagyás. Jelenet / előnézet / renderhívás 1,164 / 0,174 / 6,48 ms. MP4 / RTMP kódolás 13,274 / – ms. Dekódolt képek 2096 / –. |
+| Csak RTMP · eredeti puffer | 🟡 Cél felett · 8,464% | 2162 képidő, 1 kitartás, 2 ismétlés, 180 hálózati kihagyás. Jelenet / előnézet / renderhívás 1,114 / 0,18 / 6,774 ms. MP4 / RTMP kódolás – / 15,212 ms. Dekódolt képek – / 1981. |
+| 12 + 4 Mb/s · 2. | 🟡 Cél felett · 4,676% | 2160 képidő, 101 kitartás, 0 ismétlés, 0 hálózati kihagyás. Jelenet / előnézet / renderhívás 1,145 / 0,168 / 6,931 ms. MP4 / RTMP kódolás 14,992 / 15,671 ms. Dekódolt képek 2059 / 2059. |
+| Csak RTMP · natív puffer | 🟡 Cél felett · 1,113% | 2157 képidő, 0 kitartás, 0 ismétlés, 24 hálózati kihagyás. Jelenet / előnézet / renderhívás 1,113 / 0,174 / 6,524 ms. MP4 / RTMP kódolás – / 12,904 ms. Dekódolt képek – / 2133. |
+| 12 + 4 Mb/s · 3. | 🟡 Cél felett · 5,937% | 2156 képidő, 128 kitartás, 0 ismétlés, 0 hálózati kihagyás. Jelenet / előnézet / renderhívás 1,113 / 0,159 / 6,98 ms. MP4 / RTMP kódolás 14,876 / 15,595 ms. Dekódolt képek 2028 / 2028. |
 | Párhuzamos konverzió · mérési feltételek | 🟡 1080p60 | Intel debug alkalmazás, saját mozgó ablak, videóbetét, 12 Mb/s MP4 és 4 Mb/s helyi RTMP, 36 másodperc próbánként. A négy mérésben nem volt hangvesztés vagy hálózati kihagyás. A háttérterhelés változott. A sorvesztés és a kitartás átfedhet. |
 | Korábbi csomag · két CPU-terhelő folyamat | 🟡 Cél felett · 18,266% | 2157 képidő, 0 ismétlés, 394 kitartás, 385 sorvesztés. Átlagos / legnagyobb renderidő 6,54 / 113,782 ms. Átlagos MP4 / RTMP kódolás 16,452 / 17,654 ms. 5 képernyőréteg-ismétlés. Mindkét kimeneten 1763 dekódolt kép. |
 | Új csomag · két CPU-terhelő folyamat · 1. | 🟡 Cél felett · 14,391% | 2161 képidő, 0 ismétlés, 311 kitartás, 307 sorvesztés. Átlagos / legnagyobb renderidő 7,029 / 130,859 ms. Átlagos MP4 / RTMP kódolás 17,345 / 18,135 ms. 12 képernyőréteg-ismétlés. Mindkét kimeneten 1850 dekódolt kép. |
@@ -331,6 +340,7 @@ A korábbi, kizárólag saját tesztablakot rögzítő `--live-sync-test` külö
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-17 | GPU-idő és kódolási idő külön mérése, önálló MP4- és RTMP-próba, natív VideoToolbox-pufferek. | Az adáskódoló és a fájlkódoló késésének további csökkentése, azonos körülmények között megismételt 1080p60-méréssel. |
 | 2026-12-17 | Külön NV12-konverzió, Mach-időzítés, 90 Hz-es stúdióbemenet és kétlépcsős előnézeti terheléscsökkentés. | A 12 és 4 Mb/s profiloknál továbbra is ellenőrizni kell a kódolók 16,67 ms feletti hívásait és a képernyőréteg frissességét. |
 | 2026-12-17 | Képernyőképek kiválasztása határidő szerint, előnézeti bemelegítés és egyező H.264-profilok közös használata. | Az eltérő profilok terheléses eredményét az egyező profiloktól külön kell értékelni. |
 | 2026-12-17 | Élő képernyő és videóbetét együttes terhelése. Kimenetek előkészítése és lezárása külön szálon, közös NV12-kép a két kódolónak. | Tartós élő terhelés és négy kódoló mellett a 16,67 ms-os keret elérése. |
