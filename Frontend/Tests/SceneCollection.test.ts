@@ -129,3 +129,44 @@ test('renderer uses the visible stack and never selects a camera implicitly', ()
   scene.update('Display Capture', { visible: false })
   expect(sceneLayers(scene.current.value).map((l) => l.value)).toEqual(['/Movies/Clip.mov'])
 })
+
+test('movie gain and crop survive edits, restart and mute', () => {
+  const storage = memory()
+  const scene = new SceneCollection(storage)
+  scene.add(MovieKind, 'Video')
+  scene.setProperties('Video', { value: '/Movies/Clip.mov' })
+  scene.setProperties('Video', { volume: 35 })
+  const effects = { rotation: -90, left: 25, right: 5, bottom: 3, top: 2, opacity: 60 }
+  scene.transform('Video', effects)
+  const saved = new SceneCollection(storage)
+  expect(sceneLayers(saved.current.value)[0]).toMatchObject({
+    value: '/Movies/Clip.mov',
+    gain: 0.35,
+    effects
+  })
+  saved.setProperties('Video', { volume: 0 })
+  expect(sceneLayers(saved.current.value)[0]?.gain).toBe(0)
+  expect(() => saved.setProperties('Video', { volume: 201 })).toThrow()
+  saved.update('Video', { visible: false })
+  expect(sceneLayers(saved.current.value).some((l) => l.kind === 'Movie')).toBe(false)
+})
+
+test('invalid and locked transforms preserve the saved scene', () => {
+  const scene = new SceneCollection()
+  const fx = { rotation: 0, opacity: 100, left: 0, right: 0, top: 0, bottom: 0 }
+  for (const patch of [
+    { rotation: 181 },
+    { opacity: -1 },
+    { top: 50, bottom: 50 },
+    { left: NaN }
+  ]) {
+    expect(() => {
+      scene.transform('Display Capture', { ...fx, ...patch })
+    }).toThrow()
+  }
+  scene.update('Display Capture', { locked: true })
+  expect(() => {
+    scene.transform('Display Capture', fx)
+  }).toThrow('Unlock')
+  expect(sceneLayers(scene.current.value)[0]?.effects).toEqual(fx)
+})

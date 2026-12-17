@@ -178,20 +178,7 @@ pub struct Movie {
 impl Movie {
     #[allow(deprecated)]
     pub fn open(path: &str) -> Result<Self> {
-        let file = Path::new(path);
-        if !file.is_absolute()
-            || !file.is_file()
-            || !matches!(
-                file.extension()
-                    .and_then(|v| v.to_str())
-                    .unwrap_or_default()
-                    .to_lowercase()
-                    .as_str(),
-                "mov" | "mp4" | "m4v"
-            )
-        {
-            return Err("Choose a local MP4, MOV or M4V video".into());
-        }
+        validate_movie(path)?;
         // SAFETY: only local video tracks are added to this worker-owned reader.
         unsafe {
             let url = NSURL::fileURLWithPath(&NSString::from_str(path));
@@ -255,7 +242,7 @@ impl Movie {
             if self
                 .pending
                 .as_ref()
-                .is_none_or(|(pts, _)| *pts > time - self.epoch)
+                .is_none_or(|(pts, _)| *pts > time - self.epoch + 1e-9)
             {
                 break;
             }
@@ -263,4 +250,48 @@ impl Movie {
         }
         Ok(frame)
     }
+}
+
+pub fn validate_movie(path: &str) -> Result<()> {
+    let file = Path::new(path);
+    if !file.is_absolute()
+        || !file.is_file()
+        || !matches!(
+            file.extension()
+                .and_then(|v| v.to_str())
+                .unwrap_or_default()
+                .to_lowercase()
+                .as_str(),
+            "mov" | "mp4" | "m4v"
+        )
+    {
+        return Err("Choose a local MP4, MOV or M4V video".into());
+    }
+    Ok(())
+}
+
+pub fn probe_camera(name: &str) -> Result<()> {
+    let devices = cameras()?;
+    let mut found = devices.iter().filter(|d| d.name == name);
+    let device = found.next().ok_or("Requested camera is unavailable")?;
+    if found.next().is_some() {
+        return Err("Ambiguous camera name".into());
+    }
+    let camera = Camera::open(&device.id)?;
+    let start = std::time::Instant::now();
+    let mut count = 0;
+    while start.elapsed() < Duration::from_secs(5) {
+        if let Some(frame) = camera.take() {
+            if count == 0 {
+                println!("Camera dimensions: {} x {}", frame.width(), frame.height());
+            }
+            count += 1;
+        }
+        std::thread::sleep(Duration::from_millis(3));
+    }
+    println!("Camera frames in five seconds: {count}");
+    if count < 2 {
+        return Err("No continuous camera signal".into());
+    }
+    Ok(())
 }

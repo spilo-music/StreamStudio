@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import LayerControls from '../Components/Layout/LayerControls.vue'
 import PreviewOverlay from '../Components/Layout/PreviewOverlay.vue'
 import { sceneLayers } from '../Services/SceneLayers'
 import { invoke } from '@tauri-apps/api/core'
@@ -259,7 +260,7 @@ async function start(record: boolean, probe = false) {
       scene.removeLayer('Display Capture')
       for (const name of ['Base', 'Inset']) {
         scene.add(MovieKind, name)
-        scene.update(name, { value: fixture })
+        scene.update(name, { value: fixture, volume: 50 })
       }
       scene.geometry('Inset', { x: 0, y: 0, width: 480, height: 270 })
       scene.add(ColorKind, 'Background')
@@ -363,7 +364,13 @@ onMounted(async () => {
       })
       await pause(500)
       await toggleLayout()
-      await pause(duration - 2500)
+      await pause(750)
+      await invoke('move_layer', {
+        name: 'Inset',
+        rect: { x: 1050, y: 300, width: 600, height: 600 },
+        effects: { rotation: 90, left: 50, right: 0, top: 0, bottom: 0, opacity: 65 }
+      })
+      await pause(duration - 3250)
     } else await pause(duration)
     if (token === generation) await stop()
   }
@@ -449,6 +456,7 @@ onBeforeUnmount(() => {
         <span>H.264 · 60 FPS · Movies/StreamStudio · Unmute inputs before recording</span>
       </div>
     </div>
+    <LayerControls v-if="active && editing && !layerTest" />
     <div v-if="active" class="flex shrink-0 items-center gap-3 p-1 text-xs">
       {{ active === 'preview' ? 'Preview' : 'Recording' }} ·
       <button class="rounded bg-surface-hover px-2 py-1" @click="toggleLayout">

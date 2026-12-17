@@ -1,4 +1,5 @@
 import {
+  defaultEffects,
   CameraKind,
   MovieKind,
   ImageKind,
@@ -47,6 +48,8 @@ export function sceneLayers(scene: { layers: Layer[]; title: string }) {
     return {
       name: l.name,
       rect: layerRect(l),
+      effects: l.effects ?? defaultEffects,
+      ...(kind === 'Movie' ? { gain: (l.volume ?? 100) / 100 } : {}),
       kind,
       value: kind === 'Bitmap' ? bitmap(l) : l.value
     }

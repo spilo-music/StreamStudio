@@ -11,9 +11,13 @@ export const ImageKind = 'image_source'
 export const CameraKind = 'dshow_input'
 export const MovieKind = 'ffmpeg_source'
 const kinds = [CameraKind, MovieKind, DisplayKind, WindowKind, TextKind, ColorKind, ImageKind]
+export const defaultEffects = { rotation: 0, opacity: 100, left: 0, right: 0, top: 0, bottom: 0 }
+export type Effects = typeof defaultEffects
 export interface Layer extends SourceInfo {
   value: string
   rect?: Rect
+  effects?: Effects
+  volume?: number
 }
 export function layerRect(l: Layer): Rect {
   if (l.rect) return { ...l.rect }
@@ -63,6 +67,24 @@ function validate(data: Collection) {
         kinds.includes(l.kind),
         'Supported sources: Display Capture, Window Capture, Camera, Media, Text, Image and Color Source.'
       )
+      if (l.effects !== undefined) {
+        const { rotation, opacity, left, right, top, bottom } = l.effects
+        check(
+          [rotation, opacity, left, right, top, bottom].every(Number.isFinite) &&
+            Math.abs(rotation) <= 180 &&
+            opacity >= 0 &&
+            opacity <= 100 &&
+            Math.min(left, right, top, bottom) >= 0 &&
+            left + right <= 99 &&
+            top + bottom <= 99,
+          'Invalid transform'
+        )
+      }
+      if (l.volume !== undefined)
+        check(
+          l.kind === MovieKind && Number.isFinite(l.volume) && l.volume >= 0 && l.volume <= 200,
+          'Invalid media volume'
+        )
       if (l.rect !== undefined) {
         const { x, y, width, height } = l.rect
         check(
@@ -251,15 +273,24 @@ export class SceneCollection {
   }
   public update(
     name: string,
-    patch: Partial<Pick<Layer, 'name' | 'locked' | 'visible' | 'value'>>
+    patch: Partial<Pick<Layer, 'name' | 'locked' | 'visible' | 'value' | 'volume'>>
   ) {
     this.edit((s) => {
       const layer = s.layers.find((l) => l.name === name)
       check(layer, 'Source missing')
-      if (layer.locked && patch.value !== undefined) throw new Error('Unlock this source first.')
+      if (layer.locked && (patch.value !== undefined || patch.volume !== undefined))
+        throw new Error('Unlock this source first.')
       if (patch.visible && isVideo(layer))
         for (const other of s.layers) if (isVideo(other)) other.visible = false
       Object.assign(layer, patch)
+    })
+  }
+  public transform(name: string, effects: Effects) {
+    this.edit((s) => {
+      const layer = s.layers.find((l) => l.name === name)
+      check(layer, 'Source missing')
+      check(!layer.locked, 'Unlock this source first.')
+      layer.effects = { ...effects }
     })
   }
   public geometry(name: string, { x, y, width, height }: Rect) {
@@ -300,7 +331,7 @@ export class SceneCollection {
         description: camera
           ? 'Starts with preview or recording'
           : movie
-            ? 'MP4, MOV or M4V · looping video without audio'
+            ? 'MP4, MOV or M4V · looping video and audio'
             : image
               ? 'PNG, JPEG or WebP · 40 × 40 px'
               : color
@@ -319,16 +350,40 @@ export class SceneCollection {
         disabled: item.locked
       })
     }
-    return { kind: item.kind, values: { value: item.value }, definitions }
+    const file = definitions[0]
+    if (item.kind === MovieKind && file) {
+      definitions.push({
+        ...file,
+        key: 'volume',
+        type: 'Int',
+        label: 'Recording volume',
+        description: 'Mix the audio track into recordings. Set to 0 to mute.',
+        min: 0,
+        max: 200,
+        step: 1,
+        suffix: '%',
+        defaultValue: 100
+      })
+    }
+    return {
+      kind: item.kind,
+      values: {
+        value: item.value,
+        ...(item.kind === MovieKind ? { volume: item.volume ?? 100 } : {})
+      },
+      definitions
+    }
   }
   public setProperties(name: string, values: JsonValue) {
-    check(
-      values &&
-        typeof values === 'object' &&
-        !Array.isArray(values) &&
-        typeof values.value === 'string'
-    )
-    this.update(name, { value: values.value })
+    check(values && typeof values === 'object' && !Array.isArray(values))
+    const { value, volume } = values
+    check(value === undefined || typeof value === 'string')
+    check(volume === undefined || typeof volume === 'number')
+    check(value !== undefined || volume !== undefined)
+    this.update(name, {
+      ...(value !== undefined ? { value } : {}),
+      ...(volume !== undefined ? { volume } : {})
+    })
     return { values: this.properties(name).values }
   }
 }

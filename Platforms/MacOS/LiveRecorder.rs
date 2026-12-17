@@ -26,6 +26,7 @@ const TICKS: i64 = BLOCK as i64;
 
 #[derive(Clone, Default)]
 pub struct Inputs {
+    pub movies: Vec<(String, f32)>,
     pub title: Option<Arc<[u8]>>,
     pub delays: [u32; 2],
     pub system: Option<f32>,
@@ -254,6 +255,7 @@ struct Recorder {
 }
 
 struct Output {
+    tracks: Vec<crate::movie_audio::Track>,
     composite: Option<crate::compositor::Composite>,
     test_channel: Arc<[Channel; 2]>,
     encoder: CompressionSession,
@@ -272,6 +274,11 @@ impl Output {
     fn sound_until(&mut self, end: i64) -> Result<()> {
         if let Some(track) = self.audio {
             while self.sound_blocks < end {
+                for track in &mut self.tracks {
+                    objc2::rc::autoreleasepool(|_| {
+                        track.mix_until(&mut self.mixer, (self.sound_blocks + 1) * TICKS)
+                    })?;
+                }
                 let mut pcm = [0; BLOCK * 4];
                 let pts = CMTime::new(self.mixer.render(&mut pcm), RATE as i32);
                 append(|| self.writer.append_audio_pcm(track, &pcm, BLOCK, pts))?;
@@ -354,6 +361,14 @@ impl Recorder {
         (w, h): (u32, u32),
         ready: mpsc::Sender<()>,
     ) -> Result<PathBuf> {
+        let mut tracks = Vec::new();
+        for (path, gain) in &self.inputs.movies {
+            if let Some(track) =
+                objc2::rc::autoreleasepool(|_| crate::movie_audio::Track::open(path, *gain))?
+            {
+                tracks.push(track)
+            }
+        }
         let writer = Writer::create(&path, FileType::Mp4)?;
         let make_encoder = |mode| {
             CompressionSession::builder(w as i32, h as i32, Codec::H264)
@@ -390,15 +405,19 @@ impl Recorder {
             .add_video_input_from_sample(warm.cm_sample_buffer().ok_or("Missing H.264 format")?)?;
         drop(warm);
         drop(surface);
-        let audio =
-            if self.inputs.system.is_some() || self.inputs.mic.is_some() || self.inputs.sync_test {
-                Some(writer.add_audio_input_pcm(RATE as f64, 2, 16)?)
-            } else {
-                None
-            };
+        let audio = if !tracks.is_empty()
+            || self.inputs.system.is_some()
+            || self.inputs.mic.is_some()
+            || self.inputs.sync_test
+        {
+            Some(writer.add_audio_input_pcm(RATE as f64, 2, 16)?)
+        } else {
+            None
+        };
         writer.start_session(CMTime::new(0, FPS))?;
         ready.send(())?;
         let mut out = Output {
+            tracks,
             composite,
             test_channel: self.bus.channels.clone(),
             encoder,

@@ -29,7 +29,8 @@ A pipák az ellenőrzött részfeladatokat jelölik. Minden fejlesztési lépés
 - [ ] Funkcióleltár a régi parancsok, események, Electron-hidak, tesztek és ismert hibák alapján.
 - [ ] Profilok, jelenetek és beállítások verziózott importja másolaton, visszaállítási teszttel.
 - [ ] Függőségek, licencfeltételek és tranzitív csomagok ellenőrzése. CI tiltsa az OBS és Electron bekerülését.
-- [ ] A kiváltott C++, Electron, telepítő és régi buildszkriptek kivezetése az új ágról.
+- [x] A kiváltott C++ backend, a Windows-telepítő és a régi buildszkriptek [eltávolítása](https://github.com/spilo-music/StreamStudio/commit/d373cb1). A protokollgenerátor csak TypeScriptet ír, az ikonok az Apps/Desktop/Assets könyvtárban maradtak.
+- [ ] A tesztekhez még szükséges korábbi TypeScript-szolgáltatások migrálása és az Electron-mappák teljes kivezetése.
 
 **Névhasználat** · Saját mappák és fájlok PascalCase néven készülnek, például `Apps/Desktop/Source/Main.rs`, `Platforms/MacOS/ScreenCapture.rs`. Az eszközök kötött nevei és a generált állományok kivételek. Rust azonosítóknál a nyelvi konvenciók érvényesek.
 
@@ -85,7 +86,7 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [x] [Közös médiaóra](Crates/StudioEngine/Source/Lib.rs) egész alapú időbélyegekkel, tört FPS és túlcsordulás tesztjeivel.
 - [x] [Egyelemű előnézeti puffer](Crates/StudioEngine/Source/LatestFrame.rs). A megjelenítő a legfrissebb elérhető képet kapja. A rögzítő szál nem vár rá.
 - [ ] A médiaóra bekötése élő forrásokhoz, újrahasznosított pufferek és túlterhelési stratégia a kimenetekhez.
-- [ ] wgpu kompozitor, rétegek, vágás, forgatás, átméretezés, átlátszóság és színkezelés.
+- [ ] A Metal kompozitor funkcióinak hordozható wgpu változata és platformfüggetlen színkezelés.
 - [x] [Rust hangkeverő](Crates/StudioEngine/Source/AudioEngine.rs) 48 kHz-es sztereó f32 pufferrel, lineáris újramintavételezéssel, bemenetenkénti erősítéssel, csúcsszintméréssel és kimeneti korlátozással.
 - [x] Nem blokkoló hangátadás, időbélyeg szerinti illesztés és videóképenként 800 sztereó mintapár a közös AAC-sávon.
 - [x] Bemenetenkénti óraigazítás, 0–2000 ms késleltetés és csúcs/RMS kijelzés felvétel közben. A teszt két órairány eltérését ellenőrzi egy órányi szimulált időbélyegen.
@@ -108,7 +109,12 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [x] [Többrétegű Metal-kompozitor](Platforms/MacOS/SceneRenderer.rs). A rétegsorrend, az átlátszó szöveg és a pozíció közös az előnézetben és az MP4-ben. Szerkesztés közben a Vue kicsinyített képet mutat.
 - [x] [AVFoundation](Platforms/MacOS/VideoSources.rs) videófájlok a Media Source ablakban. MP4, MOV és M4V ismétlése, több párhuzamos videó.
 - [x] Video Capture Device eszközlista, mentett azonosító, engedélykérés és képkockák fogadása a natív adapterben.
-- [ ] Fizikai kamera élő képe, engedélymegtagadás és lecsatlakozás ellenőrzése. Médiahang bekötése, lejátszásvezérlés, hosszú GPU-terhelés.
+- [x] [Médiahang](Platforms/MacOS/MovieAudio.rs) a felvételen. Az első hangsáv ismétlődik, a 48 kHz-es sztereó keverőbe kerül, forrásonként 0–200% hangerővel. A rejtett és némított források kimaradnak.
+- [x] [Rétegvezérlők](Frontend/Source/Renderer/Components/Layout/LayerControls.vue) élő szerkesztéshez. Forgatás ±180°, négyoldali vágás, 0–100% fedettség, visszaállítás és mentés.
+- [x] Változatlan képkockák újrafelhasználása. Ugyanazon fájl egyszerre induló rétegei közös videódekódert használnak.
+- [x] Öt másodperces, képet nem mentő kamerateszt név szerinti eszközválasztással.
+- [ ] Fizikai kamera élő képe, engedélymegtagadás és lecsatlakozás ellenőrzése. Jelenleg nincs csatlakoztatott fizikai kamera.
+- [ ] Médiahang monitorozása, lejátszásvezérlés, élő hangerőszabályzás és hosszú GPU-terhelés.
 - [ ] Böngésző, dokkolható panelek, régi kimeneti profilok, csoportosítás, másolás és visszavonás.
 - [ ] Beállítások, gyorsbillentyűk, fordítások, sötét téma, Retina és akadálymentesség. WKWebView regressziós tesztek.
 
@@ -169,12 +175,14 @@ A [Tauri prototípus](https://github.com/spilo-music/StreamStudio/commit/ef3c352
 | Ellenőrzés | Állapot | Megjegyzés |
 | --- | --- | --- |
 | Tauri 2 és Vue build | 🟢 Kész | macOS 15+ cél, Intel debug csomag. A folyamat elindult. |
-| Rust | 🟢 Kész | 26 egységteszt sikeres. A három külön indítható hardverteszt közül most a layered_movie futott. A rustfmt és a Clippy rendben. |
-| Vue és TypeScript | 🟢 Kész | 223 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
+| Rust | 🟢 Kész | 27 egységteszt sikeres. A négy külön indítható hardverteszt közül most a layered_movie és a transformed_pixels futott. A rustfmt és a Clippy rendben. |
+| Vue és TypeScript | 🟢 Kész | 225 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
 | StudioView | 🟢 Betöltve | A csomagolt alkalmazás ellenőrizte a négy fő panelt, a két keverőcsatornát és a Beállítások ablak hét menüpontját. |
+| Médiahang és kép | 🟢 Rövid próba kész | 604 dekódolt kép, 483 200 sztereó mintapár, 10 villanás és 10 hangjel. A legnagyobb eltérés 0,042 ms. |
+| GPU és rétegeffektek | 🟢 Rövid próba kész | 90°-os forgatás és 50%-os bal oldali vágás után a piros és kék sávok mért helye megfelelt az elvárásnak. 100%, 50% és 0% fedettséghez három renderelés kellett, 60 változatlan képhez egy sem. |
 | Elrendezés | 🟢 Alapfunkciók | A mentés, újratöltés, zárolás, sorrend és láthatóság tesztelt. A csomagolt próbában a 480 × 270-es videó a bal felső sarokból a jobb alsóba került, 960 × 540-es méretben. |
-| Kamera | 🟡 Hardvertesztre vár | Az Intel Mac egy választható virtuális eszközt jelzett. Az üres azonosítót az adapter elutasította. Fizikai kameraképet még nem ellenőriztünk. |
-| Videófájlok és Metal | 🟢 Rövid próba kész | Két ismétlődő H.264-videó, szöveg és színes háttér. A média saját hangsávja még kimarad. |
+| Kamera | 🟡 Hardvertesztre vár | Az Intel Mac egy választható virtuális eszközt jelzett. Az üres azonosítót az adapter elutasította. A hiányzó névvel indított kamerateszt 1-es kóddal, eszköz megnyitása nélkül leállt. Fizikai kameraképet még nem ellenőriztünk. |
+| Videófájlok és Metal | 🟢 Rövid próba kész | Két ismétlődő H.264-videó, szöveg és színes háttér. A videók hangja a felvételbe kerül. Az előnézetben nincs hangmonitorozás. |
 | Metal feliratsáv | 🟢 Kész | A dekóder 3604/3604 képen azonosította a feliratsáv színes szélét és hátterét. |
 | USB-mikrofon és rendszerhang | 🟢 Rövid próba kész | Három mérés, kilenc jel, legfeljebb 5,67 ms becsült eltérés. |
 | Jelenetek és új források | 🟢 Alapfunkciók | A csomagolt alkalmazás külön tesztkulcsról töltötte vissza a szöveget, színt és logót. A dekódolt videón 605/605 képen látszott a sáv és a logó, 10 generált hangjel mellett legfeljebb 4,50 ms eltérést mértünk. |
@@ -226,7 +234,13 @@ A `--live-sync-test` a képernyőről érkező fehér jel eredeti időbélyegén
 
 A Metal számláló a leállításig visszaigazolt megjelenítéseket mutatja. A rögzítés külön ágon fut. Egy korábbi csomagolt próbán nulla megjelenítés érkezett. Az ismétlésekhez a tesztmód előtérben tartja a két ablakot. Normál használatban takaráskor az előnézet szünetel, a rögzítés folytatódik.
 
-**Többrétegű próba az Intel Macen** · A csomagolt debug alkalmazás `STREAMSTUDIO_TEST_SECONDS=5` és `--live-layer-test` beállítással futott. A visszaolvasott 5,2 másodperces 1080p60 felvétel 312 képkockáján a háttér és a felirat végig látszott. Az időbélyegek hibátlanok voltak. Öt villanás igazolta a videó ismétlődését. A rögzítő 16 képkockát ismételt, a videósor nem csordult túl. A külön kétvideós Rust-próbán 301 képből 25 ismétlődött. A stabil, másodpercenként 60 friss kép továbbra is nyitott cél.
+**Médiahang és rétegeffektek az Intel Macen** · A teszt ugyanazt a két másodperces fájlt két rétegben, egy videódekóderrel, hangsávonként 50%-os hangerővel játssza le. A kimeneti fájlt külön AVAssetReader ellenőrzi. A hangelemzés a villanást az első 1000 feletti abszolút PCM16 mintához hasonlítja.
+
+A korábbi, terhelés alatti 364 képkockás próbában 88 ismétlés és 7 videosor-túlcsordulás mellett a hat hangjelből egyhez hiányzott a villanás. Az ismételt tíz másodperces futásban tízből tíz jel megvolt. Emiatt a fájlalapú jelenetek a kimeneti képkocka sorszámával időzítenek, és rövid lemaradásnál legfeljebb négy képkockát pótolhatnak. Élő kameránál és képernyőnél a gép órája marad az alap.
+
+Az új időzítéssel a felület nélküli ellenőrzés 301 képkockát mentett ismétlés nélkül. Az egyik csomagolt próba nem állt le a várt időben. A tesztablak ezért induláskor fókuszt kap, és a natív folyamat is figyeli az időkorlátot. A végleges csomagban a `STREAMSTUDIO_TEST_SECONDS=10` és `--live-layer-test` futás 604 képet mentett, egy ismétléssel, nulla videó- és hangpuffer-túlcsordulással. Az időbélyegek hibátlanok voltak. A külön dekódolás mind a 604 képen felismerte a feliratot. A forgatás után 380 képen azonosította a 65%-os fedettséggel kevert színsávokat. A mérés rövid fájltesztre vonatkozik. A tartós élő terhelés még nyitott.
+
+**Korábbi többrétegű próba az Intel Macen** · A csomagolt debug alkalmazás `STREAMSTUDIO_TEST_SECONDS=5` és `--live-layer-test` beállítással futott. A visszaolvasott 5,2 másodperces 1080p60 felvétel 312 képkockáján a háttér és a felirat végig látszott. Az időbélyegek hibátlanok voltak. Öt villanás igazolta a videó ismétlődését. A rögzítő 16 képkockát ismételt, a videósor nem csordult túl. A külön kétvideós Rust-próbán 301 képből 25 ismétlődött. A stabil, másodpercenként 60 friss kép továbbra is nyitott cél.
 
 A korábbi, kizárólag saját tesztablakot rögzítő `--live-sync-test` külön futott. 253 képkocka, 53 ismétlés, négy szintetikus hangjel és legfeljebb 6,02 ms eltérés. Ez a mérés nem ellenőrzi a kamerát vagy a médiafájl hangsávját.
 
@@ -236,6 +250,7 @@ A korábbi, kizárólag saját tesztablakot rögzítő `--live-sync-test` külö
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-17 | Médiahang, közös videódekóder, GPU-kép újrafelhasználása, élő forgatás, vágás és fedettség. | Fizikai kamera, hangmonitorozás és hosszú terhelés. |
 | 2026-12-17 | A C++ backend, az OBS buildszkriptek és a Windows-telepítő kikerültek a Rust-ágról. Az eredetiek a main ágon elérhetők. | A még tesztelt TypeScript-szolgáltatások migrációja. |
 | 2026-12-17 | Rétegszerkesztő, kameraadapter, ismétlődő videók és közös Metal-kimenet. | Fizikai kamera, médiahang és tartós többforrásos terhelés. |
 | 2026-12-17 | Akusztikus hangpróba, PCM16 és PCM24, jelenetmentés, ablak, szöveg, háttérszín és képlogó. | Többrétegű kompozíció és hosszú kép-hang terhelés. |

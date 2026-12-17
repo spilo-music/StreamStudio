@@ -1,4 +1,7 @@
 #[cfg(target_os = "macos")]
+#[path = "../../../Platforms/MacOS/MovieAudio.rs"]
+mod movie_audio;
+#[cfg(target_os = "macos")]
 #[path = "../../../Platforms/MacOS/SceneRenderer.rs"]
 mod scene_renderer;
 #[cfg(target_os = "macos")]
@@ -241,6 +244,7 @@ async fn move_layer(
     state: State<'_, Active>,
     name: String,
     rect: scene_renderer::Rect,
+    effects: Option<scene_renderer::Effects>,
 ) -> Result<()> {
     state
         .lock()
@@ -248,7 +252,7 @@ async fn move_layer(
         .as_ref()
         .and_then(|s| s.renderer.as_ref())
         .ok_or("Scene inactive")?
-        .move_layer(name, rect)
+        .move_layer(name, rect, effects)
 }
 #[tauri::command]
 async fn start(
@@ -315,13 +319,38 @@ fn main() -> tauri::Result<()> {
     let app = tauri::Builder::default()
         .manage(Active::default())
         .setup(|app| {
+            if cfg!(debug_assertions)
+                && let Some(name) = std::env::args()
+                    .find_map(|s| s.strip_prefix("--camera-test=").map(str::to_owned))
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    let result = objc2::rc::autoreleasepool(|_| video_sources::probe_camera(&name));
+                    if let Err(e) = &result {
+                        eprintln!("Camera test: {e}")
+                    }
+                    handle.exit(i32::from(result.is_err()));
+                });
+            }
             let mut id = None;
-            if probe_mode() && !layer_probe() {
+            if probe_mode() {
                 let main = app
                     .get_webview_window("main")
                     .ok_or("Missing preview window")?;
                 main.set_always_on_top(true)?;
                 main.set_focus()?;
+                // A suspended WebView cannot deliver the test timer. Bound debug
+                // recordings even if the UI never sends probe_done.
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(
+                        u64::from(live_probe()) + 20000,
+                    ));
+                    eprintln!("Debug capture timed out");
+                    handle.exit(1);
+                });
+            }
+            if probe_mode() && !layer_probe() {
                 let window = tauri::WebviewWindowBuilder::new(
                     app,
                     "pattern",

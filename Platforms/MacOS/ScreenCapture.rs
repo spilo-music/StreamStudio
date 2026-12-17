@@ -154,6 +154,15 @@ impl Session {
         inputs: Inputs,
         layers: Vec<Layer>,
     ) -> Result<Self> {
+        let mut inputs = inputs;
+        if layers.len() > 16 {
+            return Err("Too many visible layers".into());
+        }
+        inputs.movies = layers
+            .iter()
+            .filter(|l| matches!(l.kind, Kind::Movie))
+            .map(|l| (l.value.clone(), l.gain.unwrap_or(1.0)))
+            .collect();
         let screen_needed = !matches!(target, Target::Studio);
         if layers
             .iter()
