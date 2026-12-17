@@ -1,4 +1,8 @@
 #[cfg(target_os = "macos")]
+#[path = "../../../Platforms/MacOS/LiveRecorder.rs"]
+mod live_recorder;
+
+#[cfg(target_os = "macos")]
 #[path = "../../../Platforms/MacOS/MetalPreview.rs"]
 mod metal_preview;
 
@@ -56,13 +60,25 @@ fn clear_preview() -> u32 {
 
 fn probe_mode() -> bool {
     cfg!(debug_assertions)
-        && std::env::args()
-            .any(|a| matches!(a.as_str(), "--live-preview-test" | "--live-display-test"))
+        && std::env::args().any(|a| {
+            matches!(
+                a.as_str(),
+                "--live-preview-test" | "--live-display-test" | "--live-sync-test"
+            )
+        })
 }
 
 #[tauri::command]
-fn live_probe() -> bool {
-    probe_mode()
+fn live_probe() -> u32 {
+    if !probe_mode() {
+        return 0;
+    }
+    std::env::var("STREAMSTUDIO_TEST_SECONDS")
+        .ok()
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(4)
+        .clamp(4, 120)
+        * 1000
 }
 
 #[tauri::command]
@@ -99,7 +115,8 @@ async fn start_probe(app: tauri::AppHandle, state: State<'_, Active>) -> Result<
         capture::Session::test_window(
             id,
             path,
-            std::env::args().any(|a| a == "--live-display-test"),
+            std::env::args()
+                .any(|a| matches!(a.as_str(), "--live-display-test" | "--live-sync-test")),
         )
         .map_err(|e| e.to_string())?,
     );
@@ -135,8 +152,8 @@ async fn start(
     state: State<'_, Active>,
     id: u32,
     record: bool,
-    audio: bool,
-    microphone: bool,
+    audio: Option<f32>,
+    microphone: Option<f32>,
 ) -> Result<()> {
     let mut slot = state.lock().map_err(|_| "Capture unavailable")?;
     if slot.is_some() {

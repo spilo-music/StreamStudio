@@ -56,6 +56,9 @@ struct Preview {
     layer: Retained<CAMetalLayer>,
     device: Retained<ProtocolObject<dyn MTLDevice>>,
     queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
+    textures: std::collections::VecDeque<(u32, Retained<ProtocolObject<dyn MTLTexture>>)>,
+    imports: u32,
+    hits: u32,
     size: (usize, usize),
     status: Arc<AtomicU8>,
     presented: Arc<AtomicU32>,
@@ -83,6 +86,9 @@ impl Preview {
             layer,
             device,
             queue,
+            textures: std::collections::VecDeque::with_capacity(8),
+            imports: 0,
+            hits: 0,
             size: (0, 0),
             status: Arc::default(),
             presented: Arc::default(),
@@ -114,16 +120,19 @@ impl Preview {
             return Ok(false);
         };
         let pixels = NSSize::new(width as f64, height as f64);
-        CATransaction::begin();
-        CATransaction::setDisableActions(true);
-        if self.view.frame() != rect {
-            self.view.setFrame(rect)
+        if self.view.frame() != rect || self.layer.drawableSize() != pixels || self.view.isHidden()
+        {
+            CATransaction::begin();
+            CATransaction::setDisableActions(true);
+            if self.view.frame() != rect {
+                self.view.setFrame(rect)
+            }
+            if self.layer.drawableSize() != pixels {
+                self.layer.setDrawableSize(pixels);
+            }
+            self.view.setHidden(false);
+            CATransaction::commit();
         }
-        if self.layer.drawableSize() != pixels {
-            self.layer.setDrawableSize(pixels);
-        }
-        self.view.setHidden(false);
-        CATransaction::commit();
         let Some(buffer) = buffer else {
             return Ok(false);
         };
@@ -131,26 +140,41 @@ impl Preview {
             return Err("Expected BGRA");
         }
         let surface = buffer.io_surface().ok_or("Frame has no IOSurface")?;
-        // SAFETY: the retained, single-plane BGRA buffer owns this IOSurface through GPU completion.
-        let source = unsafe { &*surface.as_ptr().cast::<IOSurfaceRef>() };
-        // SAFETY: dimensions come directly from the validated non-empty pixel buffer.
-        let descriptor = unsafe {
-            MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
-                MTLPixelFormat::BGRA8Unorm,
-                width,
-                height,
-                false,
-            )
-        };
-        descriptor.setStorageMode(if self.device.hasUnifiedMemory() {
-            MTLStorageMode::Shared
+        let id = surface.id();
+        let texture = if let Some((_, cached)) =
+            self.textures.iter().find(|(key, _)| *key == id && id != 0)
+        {
+            self.hits += 1;
+            cached.clone()
         } else {
-            MTLStorageMode::Managed
-        });
-        let texture = self
-            .device
-            .newTextureWithDescriptor_iosurface_plane(&descriptor, source, 0)
-            .ok_or("Cannot import IOSurface")?;
+            // SAFETY: the retained, single-plane BGRA buffer owns this IOSurface through GPU completion.
+            let source = unsafe { &*surface.as_ptr().cast::<IOSurfaceRef>() };
+            // SAFETY: dimensions come directly from the validated non-empty pixel buffer.
+            let descriptor = unsafe {
+                MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
+                    MTLPixelFormat::BGRA8Unorm,
+                    width,
+                    height,
+                    false,
+                )
+            };
+            descriptor.setStorageMode(if self.device.hasUnifiedMemory() {
+                MTLStorageMode::Shared
+            } else {
+                MTLStorageMode::Managed
+            });
+            let texture = self
+                .device
+                .newTextureWithDescriptor_iosurface_plane(&descriptor, source, 0)
+                .ok_or("Cannot import IOSurface")?;
+            // The texture retains its IOSurface, keeping the surface ID unique until eviction.
+            self.imports += 1;
+            if self.textures.len() == 8 {
+                self.textures.pop_front();
+            }
+            self.textures.push_back((id, texture.clone()));
+            texture
+        };
         let drawable = self.layer.nextDrawable().ok_or("No Metal drawable")?;
         let output = drawable.texture();
         if (output.width(), output.height()) != (width, height) {
@@ -224,6 +248,12 @@ pub fn render(
 pub fn clear() -> u32 {
     PREVIEW.with_borrow_mut(|slot| {
         let Some(preview) = slot.take() else { return 0 };
+        if cfg!(debug_assertions) {
+            println!(
+                "Metal texture cache: {} imports, {} hits",
+                preview.imports, preview.hits
+            );
+        }
         preview.view.removeFromSuperview();
         preview.presented.load(Ordering::Relaxed)
     })

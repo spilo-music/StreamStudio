@@ -17,24 +17,27 @@ Choose **Create test clip** to check the hardware H.264 encoder without granting
 
 Run `cargo test -p studio-engine` for the portable clock, signal and preview buffer tests. After building the renderer, run `cargo test -p streamstudio encode_calibration_clip -- --ignored --nocapture` on a Mac to write a temporary clip and verify that a second write cannot overwrite it. The test prints the file path for playback checks.
 
-Choose **Find displays** to request screen access. Select a display and start a silent preview or a recording. Audio inputs default to off. Stop preview before recording. Stop recording before opening the MP4 in Movies/StreamStudio. Record only content you have permission to capture.
+Choose **Find displays** to request screen access. Select a display and start a silent preview or a recording. System and microphone audio default to off. Enable either input and set its gain (0–200%) before recording. The Rust mixer places mono or stereo Float32 packets on the video timeline, resamples to 48 kHz, sums the two inputs and clamps the result before AAC encoding. It buffers 100 ms of sound to accommodate late packets. The recording contains a single stereo mix. Stop preview before recording. Stop recording before opening the MP4 in Movies/StreamStudio. Record only content you have permission to capture.
 
 Run `bun run test` for the Rust and frontend suites. Run `bun run lint` after building the UI. The Windows PowerShell updater tests run only on Windows. The old Electron main and preload sources are outside the Tauri build and type checks.
 
 ## Native preview and live recording checks
 
-The macOS preview imports the captured BGRA IOSurface as a Metal texture, then copies it on the GPU into a CAMetalLayer drawable. The Vue renderer supplies the panel bounds. Pixel data stays out of JavaScript on the Metal path. A single pending GPU command bounds the work in flight. If Metal setup or rendering fails, the status changes to **Canvas fallback** and the renderer requests downsampled CPU frames.
+The macOS preview imports the captured BGRA IOSurface as a Metal texture, then copies it on the GPU into a CAMetalLayer drawable. The Vue renderer supplies the panel bounds. Pixel data stays out of JavaScript on the Metal path. The preview keeps up to eight textures keyed by IOSurface ID and allows one GPU command in flight. A separate worker warms up VideoToolbox before capture and passes captured surfaces to the H.264 encoder. The writer schedules 60 frames per second, reusing the previous image during gaps or static content. The log separates repeats from video and audio queue overflows. If Metal setup or rendering fails, the status changes to **Canvas fallback** and the renderer requests downsampled CPU frames.
 
 On a Mac with a graphical session, run these checks separately after `bun run ui`.
 
 ```sh
 cargo run --locked -- --live-preview-test
 cargo run --locked -- --live-display-test
+STREAMSTUDIO_TEST_SECONDS=60 cargo run --locked -- --live-sync-test
 ```
 
-Both debug checks create a moving color pattern in a dedicated window owned by StreamStudio. The first captures that window directly at 960 × 540. The second selects its display, includes only that window, crops to its bounds and scales the result to 1920 × 1080. The source window is 640 × 360 points. Both disable cursor, system audio and microphone capture. If the source cannot be identified, the test stops. macOS may require screen recording permission.
+All three debug checks create a moving color pattern in a dedicated window owned by StreamStudio. The first captures that window directly at 960 × 540. The other two select its display, includes only that window, crops to its bounds and scales the result to 1920 × 1080. The source window is 640 × 360 points. All disable cursor, system audio and microphone capture. If the source cannot be identified, the test stops. macOS may require screen recording permission.
 
-Each run stops after about four seconds and prints the temporary MP4 path, Metal submissions and presentations observed before teardown. A successful exit requires a finalized file and a nonzero Metal presentation count. Check playback separately for full-frame bars and a moving green marker. Preview counts measure a separate path from encoded video frames.
+The sync check detects the white patch at the top center of the captured image and feeds a 50 ms, 1 kHz tone to the mixer at the original capture timestamp. Compare the first white frame of each pulse with the first decoded PCM16 sample above 1000 in absolute amplitude. Check for matching counts, less than 20 ms of skew and frame timestamps at n/60 seconds. This measures the recording pipeline. Physical input latency and independent device clock drift require separate checks.
+
+Each run stops after four seconds by default (override with `STREAMSTUDIO_TEST_SECONDS`, 4–120) and prints the temporary MP4 path, Metal submissions and presentations observed before teardown. A successful exit requires a finalized file and a nonzero Metal presentation count. Check playback separately for full-frame bars and a moving green marker. Preview counts measure a separate path from encoded video frames.
 
 ## Windows 0.3.28 reference
 

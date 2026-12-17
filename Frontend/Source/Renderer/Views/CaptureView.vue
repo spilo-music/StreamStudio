@@ -14,6 +14,8 @@ const displays = ref<Display[]>([])
 const selected = ref<number>()
 const audio = ref(false)
 const microphone = ref(false)
+const systemGain = ref(100)
+const micGain = ref(100)
 const busy = ref(false)
 const active = ref<'preview' | 'recording' | null>(null)
 const error = ref('')
@@ -46,7 +48,8 @@ async function refresh() {
 async function preview(token: number) {
   try {
     if (token !== generation || !canvas.value) return
-    elapsed.value = performance.now() - started
+    const now = performance.now()
+    if (now - started - elapsed.value >= 200) elapsed.value = now - started
     if (metal.value) {
       const { x, y, width, height } = canvas.value.getBoundingClientRect()
       try {
@@ -68,7 +71,10 @@ async function preview(token: number) {
       if (frame.byteLength) drawFrame(canvas.value, frame)
     }
     if (token === generation)
-      timer = window.setTimeout(() => void preview(token), metal.value ? 15 : 80)
+      timer = window.setTimeout(
+        () => void preview(token),
+        metal.value ? Math.max(0, 15 - (performance.now() - now)) : 80
+      )
   } catch (e) {
     if (token === generation) {
       error.value = String(e)
@@ -105,8 +111,8 @@ async function start(record: boolean, probe = false) {
       await invoke('start', {
         id: selected.value,
         record,
-        audio: audio.value,
-        microphone: microphone.value
+        audio: audio.value ? systemGain.value / 100 : null,
+        microphone: microphone.value ? micGain.value / 100 : null
       })
     active.value = record ? 'recording' : 'preview'
     started = performance.now()
@@ -137,13 +143,14 @@ async function stop() {
 
 onMounted(async () => {
   await stop()
-  if (!(await invoke<boolean>('live_probe'))) return
+  const duration = await invoke<number>('live_probe')
+  if (!duration) return
   const pause = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms))
   await pause(900)
   await start(true, true)
   if (active.value) {
     const token = generation
-    await pause(4000)
+    await pause(duration)
     if (token === generation) await stop()
   }
   await invoke('probe_done', {
@@ -221,10 +228,30 @@ onBeforeUnmount(() => {
               ><input v-model="audio" type="checkbox" class="accent-primary" />Record system
               audio</label
             >
+            <label v-if="audio" class="grid gap-1"
+              >System level · {{ systemGain }}%
+              <input
+                v-model.number="systemGain"
+                type="range"
+                min="0"
+                max="200"
+                class="w-full accent-primary"
+              />
+            </label>
             <label class="flex gap-2"
               ><input v-model="microphone" type="checkbox" class="accent-primary" />Record
               microphone</label
             >
+            <label v-if="microphone" class="grid gap-1"
+              >Microphone level · {{ micGain }}%
+              <input
+                v-model.number="micGain"
+                type="range"
+                min="0"
+                max="200"
+                class="w-full accent-primary"
+              />
+            </label>
           </fieldset>
           <div v-if="!active" class="rounded-md bg-surface-raised p-3">
             <button
@@ -241,7 +268,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="mt-auto flex flex-col gap-2">
             <p class="pb-2 text-xs leading-5 text-content-secondary">
-              H.264 · MP4 · up to 30 FPS<br />Movies / StreamStudio
+              H.264 · MP4 · 60 FPS target<br />Movies / StreamStudio
             </p>
             <button
               v-if="active"

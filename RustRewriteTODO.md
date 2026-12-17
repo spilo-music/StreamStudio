@@ -66,6 +66,9 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [x] VideoToolbox hardveres H.264 munkamenet létrehozása és előkészítése 1920 × 1080 felbontáson Intel Macen.
 - [ ] Kijelzőválasztás, képernyőengedélyek, saját ablak kizárása, kézi indítás és leállítás.
 - [x] ScreenCaptureKit ablak- és kijelzőforrás ellenőrzése külön, saját mozgó tesztablakkal.
+- [x] [Élő rögzítő](Platforms/MacOS/LiveRecorder.rs) előkészített VideoToolbox kódolóval, 60 FPS-es MP4 idővonallal és külön ismétlésszámlálóval.
+- [x] Legfeljebb nyolc Metal-textúra újrafelhasználása IOSurface-azonosító szerint.
+- [x] Az élő tesztablak villanásaihoz generált hangjel és a kész fájl időbélyegeinek ellenőrzése.
 - [ ] Rendszerhang és külön kapcsolható mikrofon élő próbája.
 - [x] Szintetikus 1080p60 tesztjel mentése és visszaolvasása képernyő és mikrofon nélkül.
 - [x] Élő képernyőről készült H.264 MP4, fájlzárás megvárása és visszajátszás ellenőrzése.
@@ -83,7 +86,9 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [x] [Egyelemű előnézeti puffer](Crates/StudioEngine/Source/LatestFrame.rs). A megjelenítő a legfrissebb elérhető képet kapja. A rögzítő szál nem vár rá.
 - [ ] A médiaóra bekötése élő forrásokhoz, újrahasznosított pufferek és túlterhelési stratégia a kimenetekhez.
 - [ ] wgpu kompozitor, rétegek, vágás, forgatás, átméretezés, átlátszóság és színkezelés.
-- [ ] 48 kHz f32 mixer, újramintavételezés, óraeltérés javítása, szintmérés, monitorozás és sávok. Az audio callback ne blokkoljon.
+- [x] [Rust hangkeverő](Crates/StudioEngine/Source/AudioEngine.rs) 48 kHz-es sztereó f32 pufferrel, lineáris újramintavételezéssel, bemenetenkénti erősítéssel, csúcsszintméréssel és kimeneti korlátozással.
+- [x] Nem blokkoló hangátadás, időbélyeg szerinti illesztés és videóképenként 800 sztereó mintapár a közös AAC-sávon.
+- [ ] Független eszközórák tartós eltérésének kompenzálása, élő szintkijelzés, monitorozás és külön hangsávok.
 - [ ] Források, jelenetgyűjtemények, egymásba ágyazás és ciklusvédelem.
 - [ ] Serde, SQLite, migrációk, strukturált hibák, naplózás és diagnosztika.
 
@@ -136,9 +141,9 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 
 | Mérés | Cél | Eredmény |
 | --- | --- | --- |
-| 1080p60 és UI | 16,67 ms képkockánként, 60 FPS | Mérésre vár |
-| Kép és hang eltérése | 20 ms alatt | Szintetikus tesztjel 0,063 ms. Az élő mérés nyitott. |
-| Motor miatti képkockavesztés | 0,1% alatt | Mérésre vár |
+| 1080p60 és UI | 16,67 ms képkockánként, 60 FPS | 60,13 s, 3608 szabályos időbélyeg, 21 ismétlés. A folyamatosan friss kép még ellenőrzés alatt. |
+| Kép és hang eltérése | 20 ms alatt | Szintetikus tesztjel 0,063 ms. Élő képpel és generált hanggal legfeljebb 12,17 ms. A fizikai bemenet mérése nyitott. |
+| Motor miatti képkockavesztés | 0,1% alatt | 1 eldobott bemenet 4926-ból (0,020%) az egyperces próbán. A rövid próbákon 0–1, a tartós terhelés nyitott. |
 | 8 órás terhelés | Stabil memória, CPU/GPU/RAM napló | Mérésre vár |
 | További profilok | 1440p60, később 4K60 | Mérésre vár |
 
@@ -152,25 +157,31 @@ A [Tauri prototípus](https://github.com/spilo-music/StreamStudio/commit/ef3c352
 | Ellenőrzés | Állapot | Megjegyzés |
 | --- | --- | --- |
 | Tauri 2 és Vue build | 🟢 Kész | macOS 15+ cél, Intel debug csomag. A folyamat elindult. |
-| Rust | 🟢 Kész | 13 egységteszt és 1 külön futtatott hardverteszt sikeres, rustfmt és Clippy rendben |
+| Rust | 🟢 Kész | 18 egységteszt és 1 külön futtatott hardverteszt sikeres, rustfmt és Clippy rendben |
 | Vue és TypeScript | 🟢 Kész | 214 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
 | [Metal-előnézet](Platforms/MacOS/MetalPreview.rs) | 🟢 Kész | Intel Macen a GPU visszaigazolta a képkockák megjelenítését. A Canvas a tartalék útvonal. |
-| Élő ablakfelvétel | 🟢 Kész | Csomagolt alkalmazás, 960 × 540, 4,05 s, 117 dekódolt képkocka, 113 visszaigazolt megjelenítés. Mind a 117 képen helyes a tesztminta. |
-| Élő kijelzőrészlet | 🟢 Kész | A csomagolt Intel debug alkalmazás három próbáján 327/327 képkockán helyes volt a minta. A videók nem tartalmaztak hangot. |
-| Stabil élő 30 FPS | 🟡 Folyamatban | A három 1080p kimenet átlaga külön-külön 26,63–27,57 FPS közé esett. |
-| VideoToolbox | 🟡 Folyamatban | A tesztklip hardveres H.264 kódolása sikerült Intel Macen. Az élő rögzítés sebessége és az Apple Silicon teszt még nyitott. |
+| [Élő MP4](Platforms/MacOS/LiveRecorder.rs) | 🟢 Kész | A négy Intel debug próba minden képkockája dekódolható volt. A H.264 időbélyegek végig az n/60 s ütemet követték. |
+| Stabil élő 1080p60 | 🟡 Folyamatban | A kimenet 60 FPS. Az egyperces próbán 3587 friss és 21 ismételt kép volt. A teljes kijelző és a tartós terhelés még nyitott. |
+| VideoToolbox | 🟡 Folyamatban | Intel Macen a kötelező hardveres munkamenet az élő teszteken is elindult. Apple Silicon és szoftveres tartalékút még tesztelendő. |
+| [Hangkeverő](Crates/StudioEngine/Source/AudioEngine.rs) | 🟢 Alapfunkciók | Két kapcsolható bemenet, 0–200% erősítés. Monó, síkonkénti és összefűzött sztereó PCM tesztelve. |
+| Élő kép és teszthang | 🟢 Kész | 60 villanás, 60 hangjel, 2 886 400 dekódolt sztereó mintapár. A legnagyobb eltérés 12,17 ms. |
 | [Tesztklip](Platforms/MacOS/Calibration.rs) | 🟢 Kész | Két sikeres mentés és független AVAssetReader visszaolvasás. Mindkét fájl 2 s, 120 képkocka, 96 000 sztereó mintapár. |
-| Teljes asztal és hang | ⚪ Tesztre vár | A kijelzőtesztbe csak a saját tesztablak került be. A teljes asztal, a saját ablak kizárása és a hangszinkron ellenőrzése nyitott. |
+| Teljes asztal és hang | ⚪ Tesztre vár | A kijelzőtesztbe csak a saját tesztablak került be. A teljes asztal, a saját ablak kizárása és a valódi rendszerhang és mikrofon késleltetésének ellenőrzése nyitott. |
 
 ### Élő tesztek az Intel Macen
 
 A [tesztmódok](README.md#native-preview-and-live-recording-checks) csak a saját 640 × 360 pontos mozgó tesztablakot engedik be. Az alábbi kijelzőteszt a kivágott területet 1920 × 1080-ra skálázza. A H.264 MP4 lezárása után az AVAssetReader külön dekódolta a fájlt. A színsávokat, a mozgó jelzőt és az időbélyegek sorrendjét is ellenőriztük.
 
-| Próba | Időtartam | MP4 képkockák | Átlagos FPS | Metal beküldve / megjelent |
-| --- | ---: | ---: | ---: | ---: |
-| 1 | 4,055 s | 112 | 27,57 | 111 / 109 |
-| 2 | 4,018 s | 109 | 27,13 | 109 / 108 |
-| 3 | 3,968 s | 106 | 26,63 | 103 / 101 |
+| Próba | Idő | MP4 képek | FPS | Ismétlés | Videósor vesztesége | Metal beküldve / megjelent |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1080p szinkron | 60,133 s | 3608 | 60 | 21 | 1 | 3843 / 3841 |
+| 1080p néma | 4,100 s | 246 | 60 | 3 | 1 | 256 / 254 |
+| 540p ablak | 4,033 s | 242 | 60 | 2 | 1 | 252 / 250 |
+| 1080p szinkron | 4,083 s | 245 | 60 | 11 | 0 | 242 / 240 |
+
+Az egyperces próbán a Metal 7 textúrát importált és 3836 alkalommal használt újra textúrát. A rögzítő legfeljebb 120 bemeneti képet kér másodpercenként. A 60 FPS-es ütem üres helyeire az előző képet írja. Az ismétlések aránya 0,58% volt. A bemeneti sor túlcsordulását külön mérjük.
+
+A `--live-sync-test` a képernyőről érkező fehér jel eredeti időbélyegén 50 ms-os, 1 kHz-es hangot kever be. A kész fájlban az első fehér kép és az 1000-es abszolút PCM16 szintet átlépő első hangminta időpontját hasonlítjuk össze. Ez a keverést, a kódolást és az MP4 időzítését ellenőrzi. A mikrofon és a rendszerhang a tesztek alatt ki volt kapcsolva.
 
 A Metal számláló a leállításig visszaigazolt megjelenítéseket mutatja. A rögzítés külön ágon fut. Egy korábbi csomagolt próbán nulla megjelenítés érkezett. Az ismétlésekhez a tesztmód előtérben tartja a két ablakot. Normál használatban takaráskor az előnézet szünetel, a rögzítés folytatódik.
 
@@ -180,6 +191,7 @@ A Metal számláló a leállításig visszaigazolt megjelenítéseket mutatja. A
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-17 | Hardveres 60 FPS-es rögzítő, Metal-textúrák újrafelhasználása, saját Rust hangkeverő, egyperces kép-hang próba. | Képkockaismétlések csökkentése, eszközök késleltetése és tartós terhelés. |
 | 2026-12-17 | Natív Metal-előnézet, két élő tesztmód, a fekete képszélek javítása. | Stabil képkockasebesség és hangszinkron mérése. |
 | 2026-12-17 | Közös médiaóra, előnézeti puffer, időmérő és hardveres MP4 tesztjel. Az Intel Macen mért eredmények fent láthatók. | Élő forrás ellenőrzése és közvetlen GPU-előnézet |
 | 2026-12-17 | A prototípus felkerült a GitHubra. | Közös médiaóra és külön tesztjel fejlesztése |

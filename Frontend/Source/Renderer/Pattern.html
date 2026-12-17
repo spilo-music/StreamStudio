@@ -41,6 +41,23 @@
         background: #53fc18;
         animation: travel 1.5s linear infinite alternate;
       }
+      aside {
+        position: absolute;
+        top: 0;
+        left: 44vw;
+        width: 12vw;
+        height: 10vh;
+        animation: pulse 1s step-end infinite;
+      }
+      @keyframes pulse {
+        0%,
+        12% {
+          background: transparent;
+        }
+        2% {
+          background: white;
+        }
+      }
       @keyframes travel {
         to {
           transform: translateX(90vw);
@@ -50,6 +67,7 @@
   </head>
   <body>
     <main><span>StreamStudio</span><span>Live window test</span></main>
+    <aside></aside>
     <section></section>
     <footer></footer>
   </body>

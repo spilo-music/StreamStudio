@@ -1,11 +1,9 @@
+use crate::live_recorder::{Inputs, Recording, VideoHandler};
 use screencapturekit::cg::CGRect;
-use screencapturekit::{
-    cm::CMSampleBufferExt, cv::CVPixelBufferLockFlags, prelude::*, recording_output::*,
-};
+use screencapturekit::{cm::CMSampleBufferExt, cv::CVPixelBufferLockFlags, prelude::*};
 use std::{
     path::PathBuf,
     sync::{Arc, mpsc},
-    time::Duration,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -56,12 +54,15 @@ fn dimensions(w: u32, h: u32, limit: u32) -> (u32, u32) {
     (scale(w), scale(h))
 }
 
-struct Preview(Latest);
+struct Preview(Latest, Option<VideoHandler>);
 
 impl SCStreamOutputTrait for Preview {
     fn did_output_sample_buffer(&self, sample: CMSampleBuffer, _: SCStreamOutputType) {
         if let Some(buffer) = sample.pixel_buffer() {
             self.0.publish(buffer);
+            if let Some(tx) = &self.1 {
+                tx.send(sample)
+            }
         }
     }
 }
@@ -88,12 +89,6 @@ fn pack(bytes: &[u8], w: usize, h: usize, stride: usize) -> Option<Vec<u8>> {
     Some(out)
 }
 
-struct Recording {
-    _output: SCRecordingOutput,
-    done: mpsc::Receiver<std::result::Result<(), String>>,
-    path: PathBuf,
-}
-
 pub struct Session {
     stream: SCStream,
     latest: Latest,
@@ -109,7 +104,12 @@ impl SCStreamDelegateTrait for Delegate {
 }
 
 impl Session {
-    pub fn start(id: u32, path: Option<PathBuf>, audio: bool, microphone: bool) -> Result<Self> {
+    pub fn start(
+        id: u32,
+        path: Option<PathBuf>,
+        audio: Option<f32>,
+        microphone: Option<f32>,
+    ) -> Result<Self> {
         let content = SCShareableContent::get()?;
         let display = content
             .displays()
@@ -159,21 +159,13 @@ impl Session {
                 1920,
                 1080,
                 Some(path),
-                false,
-                false,
+                None,
+                None,
                 Source::TestDisplay(crop),
             );
         }
         let filter = SCContentFilter::create().with_window(&window).build()?;
-        Self::open(
-            filter,
-            960,
-            540,
-            Some(path),
-            false,
-            false,
-            Source::TestWindow,
-        )
+        Self::open(filter, 960, 540, Some(path), None, None, Source::TestWindow)
     }
 
     fn open(
@@ -181,22 +173,31 @@ impl Session {
         w: u32,
         h: u32,
         path: Option<PathBuf>,
-        audio: bool,
-        microphone: bool,
+        audio: Option<f32>,
+        microphone: Option<f32>,
         source: Source,
     ) -> Result<Self> {
+        let inputs = Inputs {
+            system: audio.filter(|_| path.is_some()),
+            mic: microphone.filter(|_| path.is_some()),
+            sync_test: cfg!(debug_assertions)
+                && matches!(source, Source::TestDisplay(_))
+                && std::env::args().any(|a| a == "--live-sync-test"),
+        };
         let config = SCStreamConfiguration::new()
             .with_width(w)
             .with_height(h)
             .with_scales_to_fit(true)
             .with_preserves_aspect_ratio(true)?
             .with_pixel_format(PixelFormat::BGRA)
-            .with_queue_depth(4)
-            .with_fps(if path.is_some() { 30 } else { 60 })
+            .with_queue_depth(7)
+            .with_fps(if path.is_some() { 120 } else { 60 })
             .with_shows_cursor(matches!(source, Source::Display))
-            .with_captures_audio(audio && path.is_some())
+            .with_sample_rate(48000)
+            .with_channel_count(2)
+            .with_captures_audio(inputs.system.is_some())
             .with_excludes_current_process_audio(true)
-            .with_captures_microphone(microphone && path.is_some())?;
+            .with_captures_microphone(inputs.mic.is_some())?;
         let config = match source {
             Source::Display => config,
             Source::TestWindow => config.with_ignores_shadows_single_window(true)?,
@@ -207,36 +208,13 @@ impl Session {
         let (tx, errors) = mpsc::channel();
         let mut stream = SCStream::new_with_delegate(&filter, &config, Delegate(tx.clone()))?;
         let latest = Latest::default();
-        stream.add_output_handler(Preview(latest.clone()), SCStreamOutputType::Screen)?;
-        let recording = if let Some(path) = path {
-            if path.try_exists()? {
-                return Err("Recording already exists".into());
-            }
-            let options = SCRecordingOutputConfiguration::new()?
-                .with_output_url(&path)?
-                .with_video_codec(SCRecordingOutputCodec::H264)
-                .with_output_file_type(SCRecordingOutputFileType::MP4);
-            let (finish, done) = mpsc::channel();
-            let fail = finish.clone();
-            let callbacks = RecordingCallbacks::new()
-                .on_finish(move || {
-                    let _ = finish.send(Ok(()));
-                })
-                .on_fail(move |error| {
-                    let _ = tx.send(error.clone());
-                    let _ = fail.send(Err(error));
-                });
-            let output = SCRecordingOutput::new_with_delegate(&options, callbacks)
-                .ok_or("Recording unavailable on this Mac")?;
-            stream.add_recording_output(&output)?;
-            Some(Recording {
-                _output: output,
-                done,
-                path,
-            })
+        let (recording, video) = if let Some(path) = path {
+            let (recorder, handler) = Recording::create(&mut stream, path, (w, h), inputs, tx)?;
+            (Some(recorder), Some(handler))
         } else {
-            None
+            (None, None)
         };
+        stream.add_output_handler(Preview(latest.clone(), video), SCStreamOutputType::Screen)?;
         stream.start_capture()?;
         Ok(Self {
             stream,
@@ -276,18 +254,14 @@ impl Session {
     }
 
     pub fn stop(self) -> Result<Option<PathBuf>> {
-        self.stream.stop_capture()?;
-        if let Some(rec) = self.recording {
-            rec.done
-                .recv_timeout(Duration::from_secs(12))
-                .map_err(|_| "Recording finalization not confirmed")??;
-            if rec.path.metadata()?.len() == 0 {
-                return Err("Recording is empty".into());
-            }
-            Ok(Some(rec.path))
-        } else {
-            Ok(None)
+        if let Some(recorder) = &self.recording {
+            recorder.mark_end();
         }
+        let stopped = self.stream.stop_capture();
+        drop(self.stream);
+        let path = self.recording.map(Recording::finish).transpose()?;
+        stopped?;
+        Ok(path)
     }
 }
 

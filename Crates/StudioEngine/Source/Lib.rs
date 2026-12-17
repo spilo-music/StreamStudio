@@ -58,3 +58,6 @@ mod tests {
 #[path = "LatestFrame.rs"]
 mod latest_frame;
 pub use latest_frame::LatestFrame;
+
+#[path = "AudioEngine.rs"]
+pub mod audio;
