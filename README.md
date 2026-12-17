@@ -69,6 +69,29 @@ Set `STREAMSTUDIO_FRAME_TIMINGS=1` on the debug app command above. Each `Timing`
 
 When a fresh frame arrives more than three ticks late and slots are missing, MP4 and RTMP can hold the previous image until the new timestamp. This reduces redundant encoding under load. Audio continues on its original clock. The resulting video can have variable frame durations. Subtract `held_slots` from the output timeline count for the number of submitted video frames. Check network skips separately.
 
+### Short load check
+
+Run one generated scene at 1080p60 with separate 12 Mb/s recording and 4 Mb/s RTMP encoders. Use the local listener above, a debug build and a fresh log for each run. The example runs two CPU workers for the duration of the probe and stops them on exit.
+
+```sh
+cargo build --locked
+(
+  python3 -c 'import hashlib
+while True: hashlib.sha256(bytes(65536)).digest()' &
+  first=$!
+  python3 -c 'import hashlib
+while True: hashlib.sha256(bytes(65536)).digest()' &
+  second=$!
+  trap 'kill "$first" "$second" 2>/dev/null || true' EXIT
+  STREAMSTUDIO_FRAME_TIMINGS=1 STREAMSTUDIO_RTMP_TEST_PORT=19364 \
+    STREAMSTUDIO_TEST_SECONDS=50 target/debug/StreamStudio --live-layer-test > Probe.log 2>&1
+) && bun Scripts/CheckFrameLoss.ts Probe.log
+```
+
+The checker evaluates each log independently. It requires at least 1,800 timeline slots, a complete audio clock and matching encoder totals. It uses the largest of the input drop count, the input frame deficit and the sum of held and repeated slots, then adds network skips. This estimates missing frames without counting the same queue overflow twice. Exactly 0.1% fails. Check both saved files with FFmpeg separately. The log cannot detect a lost packet downstream, repeated content within the source or a missed preview presentation.
+
+Movie layers decode ahead on a bounded worker. At startup the first movie can cache up to 180 frames of a clip up to three seconds long. The lossless NV12 cache allows 16 MiB of compressed data. If the clip exceeds the budget, the worker streams it normally. Clips up to five seconds reuse decoded stereo PCM. File-only scenes can catch up for 250 ms. Live capture never waits for space in the video queue.
+
 ### Extended local check
 
 Use the local listener above and set `STREAMSTUDIO_TEST_SECONDS=7200` for two hours of generated layers. Run `caffeinate -i env STREAMSTUDIO_RTMP_TEST_PORT=19364 STREAMSTUDIO_TEST_SECONDS=7200 cargo run --locked -- --live-layer-test`. Monitor free space for both the temporary recording and the receiver file. The probe prints frame counts, repeats, queue drops, preview skips and stream state once per minute. Long runs leave the window free to move behind other windows. A macOS activity token limits App Nap while an output is active. The recorder attempts to finalize the partial file after an error. Check the log before using a partial recording. Keep the desktop session active. Only generated-layer checks support durations beyond two minutes.

@@ -150,7 +150,7 @@ fn image(buffer: &CVPixelBuffer) -> Retained<CIImage> {
     unsafe { CIImage::imageWithCVPixelBuffer(&*buffer.as_ptr().cast()) }
 }
 impl Node {
-    fn new(spec: Layer, earlier: &[Node]) -> Result<Self> {
+    fn new(spec: Layer, earlier: &[Node], preload: bool) -> Result<Self> {
         if !spec.rect.valid() || !spec.effects.valid() {
             return Err("Invalid layer rectangle".into());
         }
@@ -164,7 +164,7 @@ impl Node {
                 matches!(node.source, Source::Movie(_)) && node.spec.value == spec.value
             }) {
                 Some(index) => Source::SharedMovie(index),
-                None => Source::Movie(Movie::open(&spec.value)?),
+                None => Source::Movie(Movie::open(&spec.value, preload)?),
             },
             Kind::Bitmap => {
                 let encoded = spec
@@ -193,7 +193,7 @@ impl Node {
             image,
         })
     }
-    fn update(&mut self, screen: &Slot, elapsed: f64) -> Result<()> {
+    fn update(&mut self, screen: &Slot, elapsed: f64, live: bool) -> Result<()> {
         match &mut self.source {
             Source::SharedMovie(_) => return Ok(()),
             Source::Static => {}
@@ -210,7 +210,7 @@ impl Node {
                 }
             }
             Source::Movie(movie) => {
-                if let Some(b) = movie.take(elapsed)? {
+                if let Some(b) = movie.take(elapsed, live)? {
                     self.dirty = true;
                     // SAFETY: preferredTransform is supplied by the selected video track.
                     self.image =
@@ -331,7 +331,7 @@ impl Graph {
                     .iter()
                     .enumerate()
                     .filter(|(_, n)| matches!(n.source, Source::Movie(_)))
-                    .map(|(i, n)| Movie::open(&n.spec.value).map(|movie| (i, movie)))
+                    .map(|(i, n)| Movie::open(&n.spec.value, false).map(|movie| (i, movie)))
                     .collect::<Result<Vec<_>>>()?;
                 for (i, movie) in movies {
                     self.nodes[i].source = Source::Movie(movie);
@@ -379,7 +379,7 @@ impl Graph {
                         }
                         _ => {}
                     }
-                    next.push(Node::new(layer, &next)?);
+                    next.push(Node::new(layer, &next, false)?);
                 }
                 if old_camera.is_some() != camera.is_some()
                     || old_screen.is_some() != screen.is_some()
@@ -443,7 +443,12 @@ impl Graph {
             .map_err(|_| "Cannot create scene pool")?;
         let mut nodes = Vec::with_capacity(layers.len());
         for layer in layers {
-            nodes.push(Node::new(layer, &nodes)?);
+            // Bound preloading to one movie per initial scene. Scene switches
+            // and restarts use streaming decode to avoid blocking live output.
+            let preload = !nodes
+                .iter()
+                .any(|node: &Node| matches!(node.source, Source::Movie(_)));
+            nodes.push(Node::new(layer, &nodes, preload)?);
         }
         println!(
             "Movie video decoders: {}",
@@ -463,6 +468,11 @@ impl Graph {
             context,
         })
     }
+    fn has_live_input(&self) -> bool {
+        self.nodes
+            .iter()
+            .any(|node| matches!(node.source, Source::Camera(_) | Source::Screen))
+    }
     fn draw(&mut self, screen: &Slot, elapsed: f64) -> Result<CVPixelBuffer> {
         let source_start = Instant::now();
         let mut changed = self.blend.is_some();
@@ -473,6 +483,7 @@ impl Graph {
         {
             self.blend = None;
         }
+        let live = self.has_live_input();
         for node in &mut self.nodes {
             node.update(
                 screen,
@@ -481,6 +492,7 @@ impl Graph {
                 } else {
                     elapsed
                 },
+                live,
             )?;
             if std::mem::take(&mut node.dirty) {
                 node.static_layer = None;
@@ -613,7 +625,9 @@ impl Renderer {
                             .nodes
                             .iter_mut()
                             .filter(|n| matches!(n.source, Source::Screen | Source::Camera(_)))
-                            .try_for_each(|n| n.update(&screen, waiting.elapsed().as_secs_f64()))
+                            .try_for_each(|n| {
+                                n.update(&screen, waiting.elapsed().as_secs_f64(), true)
+                            })
                     });
                     if let Err(e) = result {
                         let _ = errors.send(e);
@@ -625,10 +639,7 @@ impl Renderer {
                 let clock = CMClock::host_time_clock();
                 // File-only scenes can replay a few missed slots after short decoder stalls.
                 // Live sources must stay on the host clock instead of replaying old input.
-                let live = graph
-                    .nodes
-                    .iter()
-                    .any(|node| matches!(node.source, Source::Camera(_) | Source::Screen));
+                let live = graph.has_live_input();
                 let epoch = clock.time().convert_scale(48000);
                 let mut n = 0u64;
                 while active.load(Ordering::Acquire) {
@@ -669,14 +680,18 @@ impl Renderer {
                                 if let Some(copy) =
                                     unsafe { CVPixelBuffer::from_raw_borrowed(frame.as_ptr()) }
                                 {
-                                    v.send(copy, pts)
+                                    v.send_rendered(copy, pts, !live)
                                 }
                             }
                             preview.publish(frame);
                         }
                     }
                     let wall = (start.elapsed().as_secs_f64() * 60.) as u64;
-                    n = (n + 1).max(if live { wall } else { wall.saturating_sub(4) });
+                    n = (n + 1).max(if live {
+                        wall
+                    } else {
+                        wall.saturating_sub(crate::live_recorder::MOVIE_WINDOW as u64)
+                    });
                     let due = start + Duration::from_secs_f64(n as f64 / 60.);
                     thread::sleep(due.saturating_duration_since(Instant::now()));
                     Stage::LateWake.from(due);

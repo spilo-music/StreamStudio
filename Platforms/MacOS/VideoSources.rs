@@ -57,11 +57,11 @@ pub fn pick_movie() -> Result<Option<String>> {
     Ok(panel.URL().and_then(|u| u.path()).map(|v| v.to_string()))
 }
 
-fn settings() -> Retained<NSDictionary<NSString, AnyObject>> {
-    let bgra = NSNumber::numberWithUnsignedInt(u32::from_be_bytes(*b"BGRA"));
+fn settings(format: [u8; 4]) -> Retained<NSDictionary<NSString, AnyObject>> {
+    let pixel_format = NSNumber::numberWithUnsignedInt(u32::from_be_bytes(format));
     NSDictionary::from_slices(
         &[&*NSString::from_str("PixelFormatType")],
-        &[&*bgra as &AnyObject],
+        &[&*pixel_format as &AnyObject],
     )
 }
 
@@ -132,7 +132,7 @@ impl Camera {
                 return Err("Camera output unavailable".into());
             }
             session.addOutput(&output);
-            output.setVideoSettings(Some(&settings()));
+            output.setVideoSettings(Some(&settings(*b"BGRA")));
             let delegate = Delegate::alloc().set_ivars(Slot::default());
             let delegate: Retained<Delegate> = msg_send![super(delegate), init];
             let queue = dispatch2::DispatchQueue::new("StudioCamera", None);
@@ -165,19 +165,183 @@ impl Drop for Camera {
     }
 }
 
+// Readers are single-use. Preserve the loaded asset and track across loop
+// boundaries instead of synchronously reopening the file on the media clock.
+pub(crate) struct LoopReader {
+    pub reader: Retained<AVAssetReader>,
+    pub output: Retained<AVAssetReaderTrackOutput>,
+}
+impl LoopReader {
+    pub fn new(
+        asset: &AVAsset,
+        track: &AVAssetTrack,
+        settings: &NSDictionary<NSString, AnyObject>,
+    ) -> Result<Self> {
+        // SAFETY: reader and track belong to the same local asset. Consumers only
+        // read sample data, retaining the CVPixelBuffer or copying the PCM.
+        unsafe {
+            let reader =
+                AVAssetReader::assetReaderWithAsset_error(asset).map_err(|e| e.to_string())?;
+            let output = AVAssetReaderTrackOutput::assetReaderTrackOutputWithTrack_outputSettings(
+                track,
+                Some(settings),
+            );
+            output.setAlwaysCopiesSampleData(false);
+            if !reader.canAddOutput(&output) {
+                return Err("Unsupported movie track".into());
+            }
+            reader.addOutput(&output);
+            if !reader.startReading() {
+                return Err("Cannot decode movie track".into());
+            }
+            Ok(Self { reader, output })
+        }
+    }
+    pub fn rewind(&mut self) -> Result<()> {
+        // SAFETY: the previous reader remains alive until the replacement starts.
+        unsafe {
+            let settings = self
+                .output
+                .outputSettings()
+                .ok_or("Missing decoder settings")?;
+            *self = Self::new(&self.reader.asset(), &self.output.track(), &settings)?;
+        }
+        Ok(())
+    }
+}
+
+#[path = "MovieCache.rs"]
+mod movie_cache;
+
+type TimedImage = (f64, CVPixelBuffer);
+
 pub struct Movie {
-    reader: Retained<AVAssetReader>,
-    output: Retained<AVAssetReaderTrackOutput>,
-    path: String,
     pub transform: CGAffineTransform,
+    frames: mpsc::Receiver<Result<TimedImage>>,
+    pending: Option<TimedImage>,
+}
+
+enum MovieSource {
+    Streaming(Decoder),
+    Cached(movie_cache::Cache),
+}
+
+impl MovieSource {
+    fn open(path: &str, preload: bool) -> Result<(Self, CGAffineTransform)> {
+        let (mut decoder, transform) = Decoder::open(path)?;
+        if preload && decoder.duration <= 3. {
+            if let Some(cache) = movie_cache::Cache::build(&mut decoder) {
+                return Ok((Self::Cached(cache), transform));
+            }
+            decoder.epoch = 0.;
+            decoder.reader.rewind()?;
+        }
+        Ok((Self::Streaming(decoder), transform))
+    }
+
+    fn next(&mut self) -> Result<TimedImage> {
+        objc2::rc::autoreleasepool(|_| match self {
+            Self::Cached(cache) => cache
+                .next()
+                .ok_or_else(|| "Cannot restore movie frame".into()),
+            Self::Streaming(decoder) => decoder.next(),
+        })
+    }
+}
+
+impl Movie {
+    pub fn open(path: &str, preload: bool) -> Result<Self> {
+        let path = path.to_owned();
+        let (ready, wait) = mpsc::sync_channel(1);
+        let (tx, frames) = mpsc::sync_channel(8);
+        std::thread::Builder::new()
+            .name("StudioMovie".into())
+            .spawn(move || {
+                crate::live_recorder::media_priority();
+                let opened = objc2::rc::autoreleasepool(|_| MovieSource::open(&path, preload));
+                let (mut decoder, transform) = match opened {
+                    Ok(pair) => pair,
+                    Err(e) => {
+                        let _ = ready.send(Err(e));
+                        return;
+                    }
+                };
+                // Prime a small window before the media clock starts. Pausing or
+                // replacing the scene blocks or disconnects this bounded producer.
+                for _ in 0..4 {
+                    match decoder.next() {
+                        Ok(frame) => {
+                            if tx.send(Ok(frame)).is_err() {
+                                return;
+                            }
+                        }
+                        Err(e) => {
+                            let _ = ready.send(Err(e));
+                            return;
+                        }
+                    }
+                }
+                if ready.send(Ok(transform)).is_err() {
+                    return;
+                }
+                loop {
+                    let frame = decoder.next();
+                    let failed = frame.is_err();
+                    if tx.send(frame).is_err() || failed {
+                        break;
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?;
+        let transform = wait.recv().map_err(|_| "Movie worker stopped")??;
+        Ok(Self {
+            transform,
+            frames,
+            pending: None,
+        })
+    }
+    pub fn take(&mut self, time: f64, live: bool) -> Result<Option<CVPixelBuffer>> {
+        let mut current = None;
+        for _ in 0..16 {
+            if self.pending.is_none() {
+                // A movie decoder must never stall screen or camera presentation.
+                let result = if current.is_none() && !live {
+                    self.frames
+                        .recv_timeout(Duration::from_secs(2))
+                        .map_err(|_| "Movie decoder unavailable")?
+                } else {
+                    match self.frames.try_recv() {
+                        Ok(next) => next,
+                        Err(mpsc::TryRecvError::Empty) => break,
+                        Err(mpsc::TryRecvError::Disconnected) => {
+                            return Err("Movie worker stopped".into());
+                        }
+                    }
+                };
+                self.pending = Some(result?);
+            }
+            if self
+                .pending
+                .as_ref()
+                .is_some_and(|(pts, _)| *pts > time + 1e-9)
+            {
+                break;
+            }
+            current = self.pending.take().map(|(_, frame)| frame);
+        }
+        Ok(current)
+    }
+}
+
+struct Decoder {
+    reader: LoopReader,
     duration: f64,
     epoch: f64,
-    pending: Option<(f64, CVPixelBuffer)>,
-    done: bool,
 }
-impl Movie {
+
+impl Decoder {
     #[allow(deprecated)]
-    pub fn open(path: &str) -> Result<Self> {
+    fn open(path: &str) -> Result<(Self, CGAffineTransform)> {
         validate_movie(path)?;
         // SAFETY: only local video tracks are added to this worker-owned reader.
         unsafe {
@@ -192,63 +356,41 @@ impl Movie {
                 return Err("Invalid video duration".into());
             }
             let transform = track.preferredTransform();
-            let reader =
-                AVAssetReader::assetReaderWithAsset_error(&asset).map_err(|e| e.to_string())?;
-            let output = AVAssetReaderTrackOutput::assetReaderTrackOutputWithTrack_outputSettings(
-                &track,
-                Some(&settings()),
-            );
-            if !reader.canAddOutput(&output) {
-                return Err("Unsupported video format".into());
-            }
-            reader.addOutput(&output);
-            if !reader.startReading() {
-                return Err("Cannot decode video".into());
-            }
-            Ok(Self {
-                reader,
-                output,
-                path: path.into(),
+            // Core Image consumes native bi-planar YUV without an intermediate BGRA conversion.
+            let decoder = LoopReader::new(&asset, &track, &settings(*b"420v"))?;
+            Ok((
+                Self {
+                    reader: decoder,
+                    duration,
+                    epoch: 0.,
+                },
                 transform,
-                duration,
-                epoch: 0.,
-                pending: None,
-                done: false,
-            })
+            ))
         }
     }
-    pub fn take(&mut self, time: f64) -> Result<Option<CVPixelBuffer>> {
-        if time - self.epoch >= self.duration {
-            let epoch = time - (time - self.epoch) % self.duration;
-            *self = Self::open(&self.path)?;
-            self.epoch = epoch;
-        }
-        let mut frame = None;
-        for _ in 0..8 {
-            if self.pending.is_none() && !self.done {
-                // SAFETY: this reader has started and is accessed serially.
-                unsafe {
-                    if let Some(s) = self.output.copyNextSampleBuffer() {
-                        let pts = s.presentation_time_stamp().seconds();
-                        self.pending = Some((pts, pixel(&s).ok_or("Missing video image")?));
-                    } else {
-                        if self.reader.status() == AVAssetReaderStatus::Failed {
-                            return Err("Video decode failed".into());
-                        }
-                        self.done = true;
+
+    fn next(&mut self) -> Result<TimedImage> {
+        for _ in 0..2 {
+            // SAFETY: all AVAssetReader calls stay on the owning decoder thread.
+            unsafe {
+                if let Some(sample) = self.reader.output.copyNextSampleBuffer() {
+                    let pts = sample.presentation_time_stamp().seconds();
+                    if !pts.is_finite() {
+                        return Err("Invalid movie timestamp".into());
                     }
+                    return Ok((
+                        self.epoch + pts,
+                        pixel(&sample).ok_or("Missing video image")?,
+                    ));
+                }
+                if self.reader.reader.status() == AVAssetReaderStatus::Failed {
+                    return Err("Video decode failed".into());
                 }
             }
-            if self
-                .pending
-                .as_ref()
-                .is_none_or(|(pts, _)| *pts > time - self.epoch + 1e-9)
-            {
-                break;
-            }
-            frame = self.pending.take().map(|(_, image)| image);
+            self.reader.rewind()?;
+            self.epoch += self.duration;
         }
-        Ok(frame)
+        Err("No movie frames".into())
     }
 }
 

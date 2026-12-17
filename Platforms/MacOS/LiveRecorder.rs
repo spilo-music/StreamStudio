@@ -30,6 +30,8 @@ pub(crate) type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const FPS: i32 = 60;
 // Wait 250 ms for late system packets without shifting their presentation times.
 const DELAY: i64 = 15;
+// Keep file-only catch-up inside the existing audio lookahead.
+pub(crate) const MOVIE_WINDOW: i64 = DELAY;
 const TICKS: i64 = BLOCK as i64;
 
 #[derive(Clone, Default)]
@@ -138,16 +140,32 @@ impl PreviewBudget {
 pub struct VideoHandler {
     budget: Arc<PreviewBudget>,
     pub changes: mpsc::Sender<(CMTime, Change)>,
-    tx: mpsc::SyncSender<(CVPixelBuffer, CMTime, Instant)>,
+    tx: mpsc::SyncSender<(CVPixelBuffer, CMTime, Instant, bool)>,
     drops: Arc<AtomicU64>,
 }
 impl VideoHandler {
     pub fn send(&self, buffer: CVPixelBuffer, pts: CMTime) {
+        self.send_rendered(buffer, pts, false);
+    }
+
+    pub fn send_rendered(&self, buffer: CVPixelBuffer, pts: CMTime, replayable: bool) {
         self.budget.tick();
-        if let Err(mpsc::TrySendError::Full(_)) = self.tx.try_send((buffer, pts, Instant::now())) {
-            Stage::Overflow.count();
+        let start = Instant::now();
+        let mut frame = (buffer, pts, start, replayable);
+        loop {
+            match self.tx.try_send(frame) {
+                Ok(()) | Err(mpsc::TrySendError::Disconnected(_)) => return,
+                Err(mpsc::TrySendError::Full(value)) => frame = value,
+            }
             self.budget.pressure();
-            self.drops.fetch_add(1, Ordering::Relaxed);
+            // File timelines can burst after a decoder stall. Give the writer
+            // up to three ticks to catch up, never wait on live capture callbacks.
+            if !replayable || start.elapsed() >= Duration::from_millis(50) {
+                Stage::Overflow.count();
+                self.drops.fetch_add(1, Ordering::Relaxed);
+                return;
+            }
+            thread::sleep(Duration::from_millis(1));
         }
     }
 }
@@ -348,7 +366,7 @@ struct Recorder {
     stream_failed: Arc<AtomicBool>,
 
     bus: Bus,
-    frames: mpsc::Receiver<(CVPixelBuffer, CMTime, Instant)>,
+    frames: mpsc::Receiver<(CVPixelBuffer, CMTime, Instant, bool)>,
     sound: mpsc::Receiver<Audio>,
     stop: Arc<AtomicBool>,
     cutoff: Arc<AtomicI64>,
@@ -668,6 +686,7 @@ impl Recorder {
         let clock = CMClock::host_time_clock();
         let mut received = 0u64;
         let mut max_delay = 0;
+        let mut idle_grace = 6;
         let mut report = Instant::now();
         let mut timing = Instant::now();
         let mut scratch = Vec::with_capacity(4096);
@@ -683,7 +702,8 @@ impl Recorder {
                 let stopping = self.stop.load(Ordering::Acquire);
                 let sample = self.frames.recv_timeout(Duration::from_millis(18));
                 let idle = sample.is_err();
-                if let Ok((buffer, pts, queued)) = sample {
+                if let Ok((buffer, pts, queued, replayable)) = sample {
+                    idle_grace = if replayable { MOVIE_WINDOW } else { 6 };
                     Stage::Queue.from(queued);
                     let time = ticks(pts)?;
                     if time >= self.cutoff.load(Ordering::Acquire) {
@@ -746,7 +766,7 @@ impl Recorder {
                     if idle && let Some(ref last) = previous {
                         let wall =
                             ticks(clock.time())?.min(self.cutoff.load(Ordering::Acquire)) - epoch;
-                        out.hold_until(last, wall.div_euclid(TICKS) - 6, 0)?;
+                        out.hold_until(last, wall.div_euclid(TICKS) - idle_grace, 0)?;
                     }
                 }
             }
