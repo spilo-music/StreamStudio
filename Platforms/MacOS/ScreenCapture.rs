@@ -365,6 +365,8 @@ impl Session {
             .with_queue_depth(7)
             .with_fps(if w == 16 && h == 16 {
                 1
+            } else if record && inputs.studio {
+                90
             } else if record {
                 120
             } else {

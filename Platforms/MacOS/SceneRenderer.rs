@@ -531,7 +531,16 @@ impl Graph {
         }
         let device = objc2_metal::MTLCreateSystemDefaultDevice().ok_or("Metal is unavailable")?;
         // SAFETY: the retained context owns this valid Metal device.
-        let context = unsafe { CIContext::contextWithMTLDevice(&device) };
+        let context = unsafe {
+            // Moving sources rarely reuse intermediate pixels. Keep immutable
+            // layer caching in Graph and let Core Image recycle its scratch space.
+            let cache = objc2_foundation::NSNumber::numberWithBool(false);
+            let options = NSDictionary::from_slices(
+                &[objc2_core_image::kCIContextCacheIntermediates],
+                &[&*cache as &objc2::runtime::AnyObject],
+            );
+            CIContext::contextWithMTLDevice_options(&device, Some(&options))
+        };
         let pool = CVPixelBufferPool::create(
             1920,
             1080,
@@ -842,7 +851,7 @@ impl Renderer {
                         wall.saturating_sub(crate::live_recorder::MOVIE_WINDOW as u64)
                     });
                     let due = start + Duration::from_secs_f64(n as f64 / 60.);
-                    thread::sleep(due.saturating_duration_since(Instant::now()));
+                    crate::timings::wait_until(due);
                     Stage::LateWake.from(due);
                 }
                 println!(

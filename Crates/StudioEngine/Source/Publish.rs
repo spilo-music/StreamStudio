@@ -101,6 +101,7 @@ struct Frame {
     created: Instant,
 }
 pub struct Publisher {
+    worker: Option<thread::JoinHandle<()>>,
     tx: mpsc::SyncSender<Frame>,
     pub status: Arc<Status>,
 }
@@ -109,7 +110,7 @@ impl Publisher {
         let (tx, rx) = mpsc::sync_channel(96);
         let worker = status.clone();
         status.rate.store(target.kbps, Release);
-        thread::Builder::new()
+        let worker = thread::Builder::new()
             .name("StudioPublish".into())
             .spawn(move || {
                 let mut attempt = 0;
@@ -138,7 +139,26 @@ impl Publisher {
                     }
                 }
             })?;
-        Ok(Self { tx, status })
+        Ok(Self {
+            tx,
+            status,
+            worker: Some(worker),
+        })
+    }
+    /// Close packet admission before waiting for the socket. On a stalled
+    /// connection leave the cancelled worker to finish its own I/O timeout.
+    pub fn finish(mut self) -> bool {
+        let worker = self.worker.take();
+        drop(self);
+        let Some(worker) = worker else { return true };
+        let deadline = Instant::now() + Duration::from_millis(300);
+        while !worker.is_finished() {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+        worker.join().is_ok()
     }
     /// True only when the live connection accepted the packet into its queue.
     pub fn send(&self, timestamp: i64, video: bool, key: bool, data: &[u8]) -> bool {
@@ -445,6 +465,7 @@ fn packet_acceptance_requires_live_state_and_capacity() {
     let (tx, rx) = mpsc::sync_channel(1);
     let status = Arc::<Status>::default();
     let publisher = Publisher {
+        worker: None,
         tx,
         status: status.clone(),
     };
@@ -456,4 +477,22 @@ fn packet_acceptance_requires_live_state_and_capacity() {
     drop(publisher);
     assert_eq!(rx.recv().unwrap().timestamp, 800);
     assert!(rx.recv().is_err());
+}
+
+#[test]
+fn finishing_closes_admission_and_waits_for_the_last_packet() {
+    let (tx, rx) = mpsc::sync_channel::<Frame>(2);
+    let status = Arc::<Status>::default();
+    status.state.store(1, Release);
+    let worker = thread::spawn(move || {
+        assert_eq!(rx.recv().unwrap().timestamp, 800);
+        assert!(rx.recv().is_err());
+    });
+    let publisher = Publisher {
+        tx,
+        status,
+        worker: Some(worker),
+    };
+    assert!(publisher.send(800, true, true, &[1]));
+    assert!(publisher.finish());
 }

@@ -284,7 +284,7 @@ impl Output {
             }
         };
         let size = self.size;
-        let nv12 = self.shared_color.is_some();
+        let nv12 = self.nv12;
         let worker = thread::Builder::new()
             .name("StudioPrepare".into())
             .spawn(move || {

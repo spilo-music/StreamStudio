@@ -32,7 +32,7 @@ impl Options {
     }
 }
 enum Video {
-    Raw(CVPixelBuffer),
+    Raw(CVPixelBuffer, std::time::Instant),
     Shared(CMSampleBuffer),
 }
 
@@ -49,6 +49,7 @@ fn only_fixed_two_second_profiles_can_share() {
 }
 
 pub struct Broadcast {
+    worker: std::thread::JoinHandle<()>,
     fixed_kbps: Option<u32>,
     config: CMVideoParameterSets,
     sharing: bool,
@@ -117,7 +118,7 @@ impl Broadcast {
         let drops = Arc::<std::sync::atomic::AtomicU64>::default();
         let skipped = drops.clone();
         let mut rate = opts.bitrate;
-        std::thread::Builder::new()
+        let worker=std::thread::Builder::new()
             .name("StudioNetworkVideo".into())
             .spawn(move || {
                 crate::live_recorder::media_priority();
@@ -138,7 +139,8 @@ impl Broadcast {
                             resume = true;
                             Some(sample)
                         }
-                        Video::Raw(buffer) => {
+                        Video::Raw(buffer, queued) => {
+                            crate::timings::Stage::StreamQueue.from(queued);
                             let next = status.rate.load(Ordering::Acquire);
                             if rate != next {
                                 if set_rate(&encoder, next) {
@@ -191,6 +193,7 @@ impl Broadcast {
                 );
             })?;
         Ok(Self {
+            worker,
             fixed_kbps: fixed_profile(opts.bitrate, opts.key_seconds, opts.dynamic),
             config,
             sharing: false,
@@ -199,6 +202,19 @@ impl Broadcast {
             frames,
             drops,
         })
+    }
+    // Final shutdown only. Switching off a stream while recording must
+    // never block the file writer on network cleanup.
+    pub fn finish(self) {
+        drop(self.frames);
+        if self.worker.join().is_err() {
+            eprintln!("Network video worker failed during shutdown");
+        }
+        if let Ok(publisher) = Arc::try_unwrap(self.publisher)
+            && !publisher.finish()
+        {
+            eprintln!("Network publisher did not finish within the shutdown window");
+        }
     }
     pub fn skipped(&self) -> u64 {
         self.drops.load(Ordering::Relaxed)
@@ -219,7 +235,10 @@ impl Broadcast {
         self.sharing = false;
         // SAFETY: retain the pool allocation until the network encoder has consumed it.
         if let Some(frame) = unsafe { CVPixelBuffer::from_raw_borrowed(buffer.as_ptr()) }
-            && self.frames.try_send((Video::Raw(frame), index)).is_ok()
+            && self
+                .frames
+                .try_send((Video::Raw(frame, std::time::Instant::now()), index))
+                .is_ok()
         {
             return;
         }

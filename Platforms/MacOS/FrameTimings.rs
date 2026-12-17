@@ -18,13 +18,15 @@ pub enum Stage {
     FileEncode,
     FileWrite,
     Audio,
+    ColorQueue,
+    StreamQueue,
     StreamEncode,
     Repeat,
     Overflow,
     LateWake,
 }
 use Stage::*;
-const STAGES: [Stage; 13] = [
+const STAGES: [Stage; 15] = [
     Screen,
     ScreenReuse,
     Sources,
@@ -34,6 +36,8 @@ const STAGES: [Stage; 13] = [
     FileEncode,
     FileWrite,
     Audio,
+    ColorQueue,
+    StreamQueue,
     StreamEncode,
     Repeat,
     Overflow,
@@ -104,4 +108,43 @@ pub fn report(frame: i64) {
         let _ = write!(line, " {stage:?}={count}/{total}/{peak}/{slow}");
     }
     eprintln!("{line}");
+}
+
+// Use the same monotonic timebase on Intel and Apple Silicon. Recompute
+// the remaining interval after an interrupted wait, never spin on failure.
+pub fn wait_until(deadline: Instant) {
+    #[repr(C)]
+    struct Timebase {
+        numer: u32,
+        denom: u32,
+    }
+    unsafe extern "C" {
+        fn mach_timebase_info(info: *mut Timebase) -> i32;
+        fn mach_absolute_time() -> u64;
+        fn mach_wait_until(deadline: u64) -> i32;
+    }
+    static SCALE: OnceLock<Option<Timebase>> = OnceLock::new();
+    let scale = SCALE.get_or_init(|| {
+        let mut info = Timebase { numer: 0, denom: 0 };
+        // SAFETY: this is writable storage for mach_timebase_info_data_t.
+        let ok = unsafe { mach_timebase_info(&mut info) } == 0;
+        (ok && info.numer != 0 && info.denom != 0).then_some(info)
+    });
+    if let Some(scale) = scale {
+        // SAFETY: the Mach clock functions accept scalar arguments only.
+        let now = unsafe { mach_absolute_time() };
+        let Some(left) = deadline.checked_duration_since(Instant::now()) else {
+            return;
+        };
+        let ticks = left.as_nanos() * u128::from(scale.denom) / u128::from(scale.numer);
+        if let Ok(delta) = u64::try_from(ticks)
+            && let Some(end) = now.checked_add(delta)
+        {
+            // SAFETY: end is an absolute deadline in Mach ticks.
+            if unsafe { mach_wait_until(end) } == 0 {
+                return;
+            }
+        }
+    }
+    std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
 }

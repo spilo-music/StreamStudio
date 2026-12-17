@@ -115,6 +115,7 @@ impl SCStreamOutputTrait for SoundHandler {
 // The scene and both output clocks continue at 60 Hz.
 #[derive(Default)]
 pub struct PreviewBudget {
+    severe: AtomicU32,
     frames: AtomicU32,
     last: AtomicI64,
     skipped: AtomicU64,
@@ -123,9 +124,18 @@ impl PreviewBudget {
     fn pressure(&self) {
         self.frames.store(60, Ordering::Relaxed);
     }
+    fn overloaded(&self) {
+        self.pressure();
+        self.severe.store(30, Ordering::Relaxed);
+    }
     pub fn allow(&self, now: i64) -> bool {
+        let interval = if self.severe.load(Ordering::Relaxed) > 0 {
+            4
+        } else {
+            2
+        };
         if self.frames.load(Ordering::Relaxed) > 0
-            && now - self.last.load(Ordering::Relaxed) < TICKS * 2 - 96
+            && now - self.last.load(Ordering::Relaxed) < TICKS * interval - 96
         {
             self.skipped.fetch_add(1, Ordering::Relaxed);
             return false;
@@ -135,15 +145,20 @@ impl PreviewBudget {
     }
     fn tick(&self) {
         let _ = self
+            .severe
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_sub(1));
+        let _ = self
             .frames
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_sub(1));
     }
 }
 
+type QueuedVideo = (CVPixelBuffer, CMTime, Instant, bool);
+const CONVERTED: usize = 2;
 pub struct VideoHandler {
     budget: Arc<PreviewBudget>,
     pub changes: mpsc::Sender<(CMTime, Change)>,
-    tx: mpsc::SyncSender<(CVPixelBuffer, CMTime, Instant, bool)>,
+    tx: mpsc::SyncSender<QueuedVideo>,
     drops: Arc<AtomicU64>,
 }
 impl VideoHandler {
@@ -163,7 +178,7 @@ impl VideoHandler {
                 Ok(()) | Err(mpsc::TrySendError::Disconnected(_)) => return,
                 Err(mpsc::TrySendError::Full(value)) => frame = value,
             }
-            self.budget.pressure();
+            self.budget.overloaded();
             // File timelines can burst after a decoder stall. Give the writer
             // up to three ticks to catch up, never wait on live capture callbacks.
             if !replayable || start.elapsed() >= Duration::from_millis(50) {
@@ -214,7 +229,24 @@ impl Recording {
             return Err("Recording already exists".into());
         }
         let cutoff = Arc::new(AtomicI64::new(i64::MAX));
-        let (video, frames) = mpsc::sync_channel(if inputs.studio { STUDIO_QUEUE } else { 7 });
+        let color = if inputs.studio
+            && inputs.port.is_none()
+            && inputs.title.is_none()
+            && !inputs.sync_test
+        {
+            SharedColor::new(size)
+        } else {
+            None
+        };
+        // Count the image being converted against the same 15-frame budget.
+        let capacity = if color.is_some() {
+            STUDIO_QUEUE - CONVERTED - 1
+        } else if inputs.studio {
+            STUDIO_QUEUE
+        } else {
+            7
+        };
+        let (video, frames) = mpsc::sync_channel(capacity);
         let (audio, sound) = mpsc::sync_channel(64);
         let drops = Arc::<AtomicU64>::default();
         let audio_drops = Arc::<AtomicU64>::default();
@@ -265,6 +297,7 @@ impl Recording {
                 clocks: Default::default(),
             },
             frames,
+            color,
             sound,
             stop: stop.clone(),
             cutoff: cutoff.clone(),
@@ -372,7 +405,8 @@ struct Recorder {
     stream_failed: Arc<AtomicBool>,
 
     bus: Bus,
-    frames: mpsc::Receiver<(CVPixelBuffer, CMTime, Instant, bool)>,
+    frames: mpsc::Receiver<QueuedVideo>,
+    color: Option<SharedColor>,
     sound: mpsc::Receiver<Audio>,
     stop: Arc<AtomicBool>,
     cutoff: Arc<AtomicI64>,
@@ -399,6 +433,38 @@ impl SharedColor {
         .ok()?;
         Some(Self { transfer, pool })
     }
+    // Convert the next frame while both hardware sessions consume the previous
+    // one. Only this worker can block on the converted queue, never capture.
+    fn start(
+        self,
+        source: mpsc::Receiver<QueuedVideo>,
+        stop: Arc<AtomicBool>,
+    ) -> Result<mpsc::Receiver<QueuedVideo>> {
+        let (tx, rx) = mpsc::sync_channel(CONVERTED);
+        thread::Builder::new()
+            .name("StudioColor".into())
+            .spawn(move || {
+                media_priority();
+                loop {
+                    match source.recv_timeout(Duration::from_millis(18)) {
+                        Ok((frame, pts, queued, replayable)) => {
+                            Stage::ColorQueue.from(queued);
+                            let pixel = Stage::Convert
+                                .measure(|| self.convert(&frame))
+                                .unwrap_or(frame);
+                            if tx.send((pixel, pts, queued, replayable)).is_err() {
+                                break;
+                            }
+                        }
+                        Err(mpsc::RecvTimeoutError::Timeout) if !stop.load(Ordering::Acquire) => {
+                            continue;
+                        }
+                        Err(_) => break,
+                    }
+                }
+            })?;
+        Ok(rx)
+    }
     fn convert(&self, input: &CVPixelBuffer) -> Option<CVPixelBuffer> {
         let output = self.pool.create_pixel_buffer().ok()?;
         self.transfer.transfer(input, &output).ok()?;
@@ -407,7 +473,7 @@ impl SharedColor {
 }
 
 struct Output {
-    shared_color: Option<SharedColor>,
+    nv12: bool,
     size: (u32, u32),
     broadcast: Option<crate::network_output::Broadcast>,
     playback: Playback,
@@ -470,18 +536,11 @@ impl Output {
 
     fn emit(&mut self, buffer: &CVPixelBuffer) -> Result<()> {
         let pts = CMTime::new(self.next, FPS);
-        // A format switch can force both hardware sessions to reconfigure.
-        // Keep the same input format even while only one sink is attached.
-        let shared = self
-            .shared_color
-            .as_ref()
-            .and_then(|color| Stage::Convert.measure(|| color.convert(buffer)));
-        let buffer = shared.as_ref().unwrap_or(buffer);
         // The stream worker stays ready for file stop. Only share immutable
         // encoded samples when both fixed profiles and AVC headers agree.
         let mut shared_stream = None;
         if let Some(b) = &mut self.broadcast {
-            if self.shared_color.is_some()
+            if self.nv12
                 && self.file.as_ref().is_some_and(|f| {
                     f.closing.is_none() && b.matches_file(f.kbps, f.config.as_ref())
                 })
@@ -699,17 +758,16 @@ impl Recorder {
             .as_deref()
             .map(|pixels| crate::compositor::Composite::new(w as usize, h as usize, pixels))
             .transpose()?;
-        let shared_color = if self.inputs.studio && stream.is_none() && composite.is_none() {
-            SharedColor::new((w, h))
-        } else {
-            None
-        };
+        let nv12 = self.color.is_some();
+        if let Some(color) = self.color.take() {
+            self.frames = color.start(self.frames, self.stop.clone())?;
+        }
         let broadcast = if let Some(opts) = self.inputs.broadcast.take() {
             Some(crate::network_output::Broadcast::start(
                 opts,
                 self.network.clone(),
                 (w, h),
-                shared_color.is_some(),
+                nv12,
             )?)
         } else {
             None
@@ -728,7 +786,7 @@ impl Recorder {
                         (w, h),
                         self.inputs.recording_kbps.unwrap_or(12000),
                         2,
-                        shared_color.is_some(),
+                        nv12,
                     )?,
                     0,
                     audio,
@@ -738,7 +796,7 @@ impl Recorder {
             .transpose()?;
         ready.send(())?;
         let mut out = Output {
-            shared_color,
+            nv12,
             size: (w, h),
             broadcast,
             playback,
@@ -795,7 +853,9 @@ impl Recorder {
                     }
                     let delay = ticks(clock.time())? - time;
                     max_delay = max_delay.max(delay);
-                    if delay > 3 * TICKS {
+                    if delay > 6 * TICKS {
+                        self.budget.overloaded();
+                    } else if delay > 3 * TICKS {
                         self.budget.pressure();
                     }
                     if report.elapsed() >= Duration::from_secs(60) {
@@ -836,7 +896,9 @@ impl Recorder {
                         out.emit(&buffer)?;
                         previous = Some(buffer);
                     }
-                } else if stopping {
+                } else if stopping
+                    && (!nv12 || matches!(sample, Err(mpsc::RecvTimeoutError::Disconnected)))
+                {
                     break;
                 }
                 if let Some(epoch) = base {
@@ -875,8 +937,11 @@ impl Recorder {
             }
             return Err(error);
         }
-        crate::timings::report(out.next);
         let path = out.finish_file()?;
+        if let Some(broadcast) = out.broadcast.take() {
+            broadcast.finish();
+        }
+        crate::timings::report(out.next);
         println!(
             "Preview pressure skips={}",
             self.budget.skipped.load(Ordering::Relaxed)
@@ -1079,4 +1144,58 @@ fn preview_budget_recovers_without_slowing_the_output_clock() {
         budget.tick();
     }
     assert!(budget.allow(TICKS * 3));
+}
+
+#[test]
+fn preview_steps_back_up_after_encoder_backlog() {
+    let budget = PreviewBudget::default();
+    budget.overloaded();
+    assert!(!budget.allow(3 * TICKS));
+    assert!(budget.allow(4 * TICKS));
+    for _ in 0..30 {
+        budget.tick();
+    }
+    assert!(budget.allow(6 * TICKS));
+    assert!(!budget.allow(7 * TICKS));
+    for _ in 0..30 {
+        budget.tick();
+    }
+    assert!(budget.allow(7 * TICKS));
+}
+
+#[test]
+#[ignore = "requires VideoToolbox and IOSurface"]
+fn color_worker_drains_queued_frames_in_timestamp_order() -> Result<()> {
+    let color = SharedColor::new((640, 360)).ok_or("Missing color transfer")?;
+    let pool = apple_cf::cv::CVPixelBufferPool::create(640, 360, u32::from_be_bytes(*b"BGRA"), 8)
+        .map_err(|_| "Missing test pool")?;
+    let (tx, rx) = mpsc::sync_channel(6);
+    let stop = Arc::new(AtomicBool::new(false));
+    let out = color.start(rx, stop.clone())?;
+    for index in 0..6 {
+        let pixel = pool
+            .create_pixel_buffer()
+            .map_err(|_| "Missing test frame")?;
+        tx.send((
+            pixel,
+            CMTime::new(index, FPS),
+            Instant::now(),
+            index % 2 == 0,
+        ))
+        .map_err(|_| "Converter disconnected")?;
+    }
+    stop.store(true, Ordering::Release);
+    // Keep the sender open to exercise the stop path, including the tail
+    // of the queue that cannot fit in the converted channel.
+    for index in 0..6 {
+        let (pixel, pts, _, replayable) = out.recv_timeout(Duration::from_secs(2))?;
+        assert_eq!(ticks(pts)?, index * TICKS);
+        assert_eq!(replayable, index % 2 == 0);
+        assert_eq!(pixel.pixel_format(), u32::from_be_bytes(*b"420v"));
+    }
+    assert!(matches!(
+        out.recv_timeout(Duration::from_secs(2)),
+        Err(mpsc::RecvTimeoutError::Disconnected)
+    ));
+    Ok(())
 }

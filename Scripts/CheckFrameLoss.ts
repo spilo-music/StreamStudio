@@ -17,15 +17,49 @@ for (const path of logs) {
       return Number(match[1]);
     };
   }
-  const count = (name: string) =>
-    Array.from(log.matchAll(new RegExp(`\\b${name}=(\\d+)/`, "g"))).reduce(
-      (total, match) => total + Number(match[1]),
-      0,
-    );
-  const screens = count("Screen");
+  const stages = new Map<
+    string,
+    { count: number; total: number; peak: number; slow: number }
+  >();
+  for (const line of log.split("\n")) {
+    if (!line.startsWith("Timing frame=")) continue;
+    for (const [, name, count, total, peak, slow] of line.matchAll(
+      /\b(\w+)=(\d+)\/(\d+)\/(\d+)\/(\d+)\b/g,
+    )) {
+      const stage = stages.get(name) ?? {
+        count: 0,
+        total: 0,
+        peak: 0,
+        slow: 0,
+      };
+      stage.count += Number(count);
+      stage.total += Number(total);
+      stage.peak = Math.max(stage.peak, Number(peak));
+      stage.slow += Number(slow);
+      stages.set(name, stage);
+    }
+  }
+  const screens = stages.get("Screen")?.count;
   if (screens) {
     console.log(
-      `ScreenCaptureKit buffers=${screens} screen_reuse=${count("ScreenReuse")}`,
+      `ScreenCaptureKit buffers=${screens} screen_reuse=${stages.get("ScreenReuse")?.count ?? 0}`,
+    );
+  }
+  for (const name of [
+    "LateWake",
+    "Sources",
+    "Render",
+    "ColorQueue",
+    "Convert",
+    "Queue",
+    "FileEncode",
+    "StreamQueue",
+    "StreamEncode",
+  ]) {
+    const stage = stages.get(name);
+    if (!stage?.count) continue;
+    console.log(
+      `${name} avg_ms=${(stage.total / stage.count / 1000).toFixed(3)} peak_ms=${(stage.peak / 1000).toFixed(3)} over_budget=${stage.slow}/${stage.count}`,
     );
   }
   const recorder = summary("Recorder:");
