@@ -25,7 +25,10 @@ const priorities = ProcessPriorities.map((value) => ({ label: t(value), value })
 
 <template>
   <SettingsSection :title="t('General')">
-    <SettingsRow :label="t('Process priority')">
+    <SettingsRow
+      label="Media priority"
+      hint="Applies to new rendering, decoding and encoding threads on macOS."
+    >
       <Select
         v-model="model.processPriority"
         :options="priorities"

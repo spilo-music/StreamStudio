@@ -3,7 +3,7 @@ import { connect } from 'node:net'
 import { createServer } from 'node:tls'
 import { join } from 'node:path'
 
-export async function interruptingProxy(dir: string, ports: number[]) {
+export async function interruptingProxy(dir: string, ports: number[], outage = false) {
   const run = (...args: string[]) => {
     const openssl = Bun.spawnSync(['openssl', ...args], { cwd: dir })
     if (openssl.exitCode !== 0) throw Error(openssl.stderr.toString())
@@ -65,7 +65,9 @@ subjectAltName=IP:127.0.0.1
   for (const name of ['Root.key', 'Server.key']) unlinkSync(join(dir, name))
   let count = 0
   const server = createServer({ key, cert: readFileSync(join(dir, 'Server.pem')) }, (client) => {
-    const port = ports[count++]
+    count++
+    if (outage && (count === 2 || count === 3)) return client.destroy()
+    const port = ports[outage && count === 4 ? 1 : count - 1]
     if (!port) return client.destroy()
     const upstream = connect(port, '127.0.0.1')
     const close = () => {

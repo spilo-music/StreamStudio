@@ -27,7 +27,9 @@ use studio_engine::stream::Stream;
 use videotoolbox::prelude::{Codec, CompressionSession, FrameProperties, HardwareAcceleration};
 
 pub(crate) type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+#[cfg(test)]
 const FPS: i32 = 60;
+use crate::video_profile::{VideoProfile, blocks, frames, samples};
 // Wait 250 ms for late system packets without shifting their presentation times.
 const DELAY: i64 = 15;
 // Keep each video queue within one 250 ms audio lookahead. Raw ScreenCaptureKit
@@ -39,6 +41,7 @@ const TICKS: i64 = BLOCK as i64;
 
 #[derive(Clone, Default)]
 pub struct Inputs {
+    pub profile: VideoProfile,
     pub recording_kbps: Option<u32>,
     pub broadcast: Option<crate::network_output::Options>,
     pub filters: [Settings; 2],
@@ -113,7 +116,7 @@ impl SCStreamOutputTrait for SoundHandler {
 }
 
 // Reduce only the preview workload for one second after missed deadlines.
-// The scene and both output clocks continue at 60 Hz.
+// The scene and both outputs retain the selected frame rate.
 #[derive(Default)]
 pub struct PreviewBudget {
     severe: AtomicU32,
@@ -508,6 +511,7 @@ impl SharedColor {
 }
 
 struct Output {
+    fps: i32,
     nv12: bool,
     size: (u32, u32),
     broadcast: Option<crate::network_output::Broadcast>,
@@ -577,7 +581,7 @@ impl Output {
     }
 
     fn emit(&mut self, buffer: &CVPixelBuffer) -> Result<()> {
-        let pts = CMTime::new(self.next, FPS);
+        let pts = CMTime::new(self.next, self.fps);
         // The stream worker stays ready for file stop. Only share immutable
         // encoded samples when both fixed profiles and AVC headers agree.
         let mut shared_stream = None;
@@ -644,20 +648,20 @@ impl Output {
                 Stage::FileWrite
                     .measure(|| append(|| file.writer.append_sample(file.video, sample)))?;
                 if let Some(stream) = &self.stream {
-                    stream.send(b'V', self.next * TICKS, &encoded.data);
+                    stream.send(b'V', samples(self.next, self.fps), &encoded.data);
                 }
             }
         }
         self.next += 1;
-        Stage::Audio.measure(|| self.sound_until(self.next - DELAY))
+        Stage::Audio.measure(|| self.sound_until(blocks(self.next, self.fps) - DELAY))
     }
 
     fn hold_until(&mut self, buffer: &CVPixelBuffer, end: i64, delay: i64) -> Result<()> {
         let gap = end - self.next;
-        if gap > i64::from(FPS) * 2 {
+        if gap > i64::from(self.fps) * 2 {
             eprintln!("Video clock gap: {gap} frames at {}", self.next);
             // Bound recovery work on bad timestamps or a long system suspension.
-            if gap > i64::from(FPS) * 30 {
+            if gap > i64::from(self.fps) * 30 {
                 return Err("Video clock discontinuity".into());
             }
         }
@@ -670,7 +674,7 @@ impl Output {
         if !opening_file && self.stream.is_none() && !self.sync_test && should_hold(gap, delay) {
             self.held_slots += gap;
             self.next = end;
-            return Stage::Audio.measure(|| self.sound_until(end - DELAY));
+            return Stage::Audio.measure(|| self.sound_until(blocks(end, self.fps) - DELAY));
         }
         while self.next < end {
             self.emit(buffer)?;
@@ -744,19 +748,69 @@ impl Drop for OutputActivity {
     }
 }
 
+// Keep the original user-initiated default. Apply changes only to new
+// media workers, never to the WebView, event loop or system audio callbacks.
+const MEDIA_QOS: [(&str, u32, i32); 5] = [
+    ("High", 0x21, 0),
+    ("Above Normal", 0x21, -5),
+    ("Normal", 0x19, 0),
+    ("Below Normal", 0x11, 0),
+    ("Idle", 0x09, 0),
+];
+static PRIORITY: AtomicU8 = AtomicU8::new(2);
+pub(crate) fn set_media_priority(name: &str) -> std::result::Result<(), String> {
+    let index = MEDIA_QOS
+        .iter()
+        .position(|entry| entry.0 == name)
+        .ok_or("Unknown media priority")?;
+    PRIORITY.store(index as u8, Ordering::Relaxed);
+    Ok(())
+}
+#[test]
+fn mac_media_priorities_apply_on_worker_threads() {
+    unsafe extern "C" {
+        fn pthread_get_qos_class_np(
+            thread: *mut std::ffi::c_void,
+            qos: *mut u32,
+            relative: *mut i32,
+        ) -> i32;
+        fn pthread_self() -> *mut std::ffi::c_void;
+    }
+    for &(_, class, relative) in &MEDIA_QOS {
+        thread::spawn(move || {
+            assert_eq!(apply_priority(class, relative), 0);
+            let (mut actual, mut offset) = (0, 0);
+            // SAFETY: the calling thread is live and both output locations are writable.
+            assert_eq!(
+                unsafe { pthread_get_qos_class_np(pthread_self(), &mut actual, &mut offset) },
+                0
+            );
+            assert_eq!((actual, offset), (class, relative));
+        })
+        .join()
+        .unwrap();
+    }
+    assert!(set_media_priority("Realtime").is_err());
+}
 pub(crate) fn media_priority() {
+    let (name, class, relative) = MEDIA_QOS[PRIORITY.load(Ordering::Relaxed) as usize];
+    let code = apply_priority(class, relative);
+    if code != 0 {
+        eprintln!("Cannot set media priority {name}: {code}");
+    }
+}
+fn apply_priority(class: u32, relative: i32) -> i32 {
     unsafe extern "C" {
         fn pthread_set_qos_class_self_np(class: u32, relative: i32) -> i32;
     }
-    // SAFETY: QOS_CLASS_USER_INITIATED and zero relative priority apply to this worker only.
-    unsafe {
-        pthread_set_qos_class_self_np(0x19, 0);
-    }
+    // SAFETY: SDK QoS constants and valid offsets apply only to this worker.
+    unsafe { pthread_set_qos_class_self_np(class, relative) }
 }
 fn encoder(
     (w, h): (u32, u32),
     kbps: u32,
     key_seconds: u32,
+    fps: i32,
     source: Option<&SharedColor>,
 ) -> Result<CompressionSession> {
     if !(500..=50000).contains(&kbps) || key_seconds > 10 {
@@ -769,8 +823,8 @@ fn encoder(
             .with_real_time(true)
             .with_allow_frame_reordering(false)
             .with_average_bit_rate(kbps as i32 * 1000)
-            .with_expected_frame_rate(FPS.into())
-            .with_max_keyframe_interval(FPS * key as i32);
+            .with_expected_frame_rate(fps.into())
+            .with_max_keyframe_interval(fps * key as i32);
         if explicit
             && let Some(attributes) = source.and_then(|color| color.pool.pixel_buffer_attributes())
         {
@@ -802,6 +856,7 @@ impl Recorder {
         (w, h): (u32, u32),
         ready: mpsc::Sender<()>,
     ) -> Result<Option<PathBuf>> {
+        let fps = self.inputs.profile.fps;
         let playback = objc2::rc::autoreleasepool(|_| Playback::open(&self.inputs.movies))?;
         let stream = self
             .inputs
@@ -820,7 +875,8 @@ impl Recorder {
         // the session to the network thread so a later recording can share it.
         let mut native = false;
         let broadcast = if let Some(opts) = self.inputs.broadcast.take() {
-            let warm = control::WarmEncoder::new((w, h), opts.bitrate, opts.key_seconds, nv12)?;
+            let warm =
+                control::WarmEncoder::new((w, h), opts.bitrate, opts.key_seconds, nv12, fps)?;
             if path.is_none()
                 && let Some(color) = self.color.as_mut()
             {
@@ -849,6 +905,7 @@ impl Recorder {
                         self.inputs.recording_kbps.unwrap_or(12000),
                         2,
                         nv12,
+                        fps,
                     )?,
                     0,
                     audio,
@@ -867,6 +924,7 @@ impl Recorder {
         }
         ready.send(())?;
         let mut out = Output {
+            fps,
             nv12,
             size: (w, h),
             broadcast,
@@ -944,7 +1002,11 @@ impl Recorder {
                         report = Instant::now();
                     }
                     let delta = time - epoch;
-                    let index = frame_index(delta, out.next);
+                    let index = if fps == 60 {
+                        frame_index(delta, out.next)
+                    } else {
+                        frames(delta + RATE as i64 / (2 * i64::from(fps)), fps)
+                    };
                     received += 1;
                     if index < out.next {
                         // Save an unused oversampled image for a gap in the next slot.
@@ -952,7 +1014,7 @@ impl Recorder {
                     } else {
                         if let Some((candidate, pts)) = spare.take()
                             && index > out.next
-                            && (out.next * TICKS - pts).abs() <= TICKS
+                            && (samples(out.next, fps) - pts).abs() <= samples(1, fps)
                         {
                             out.test_pulse(&candidate, pts)?;
                             out.emit(&candidate)?;
@@ -984,7 +1046,7 @@ impl Recorder {
                     if idle && let Some(ref last) = previous {
                         let wall =
                             ticks(clock.time())?.min(self.cutoff.load(Ordering::Acquire)) - epoch;
-                        out.hold_until(last, wall.div_euclid(TICKS) - idle_grace, 0)?;
+                        out.hold_until(last, frames(wall, fps) - idle_grace, 0)?;
                     }
                 }
             }
@@ -1002,12 +1064,14 @@ impl Recorder {
             if let Some(ref last) = previous {
                 out.hold_until(
                     last,
-                    (ticks(clock.time())?.min(self.cutoff.load(Ordering::Acquire)) - epoch)
-                        .div_euclid(TICKS),
+                    frames(
+                        ticks(clock.time())?.min(self.cutoff.load(Ordering::Acquire)) - epoch,
+                        fps,
+                    ),
                     0,
                 )?;
             }
-            out.sound_until(out.next)?;
+            out.sound_until(blocks(out.next, fps))?;
             Ok(())
         })();
         if let Err(error) = result {

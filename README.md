@@ -8,7 +8,7 @@
 | Studio UI | Vue 3, TypeScript, Pinia, Tailwind CSS, PrimeVue |
 | macOS capture and output | ScreenCaptureKit, Metal, Core Image, VideoToolbox, AudioToolbox |
 
-The default branch is the macOS prototype. The original Vue StudioView from main loads at startup, including the scene and source panels, mixer, preview, settings and dialogs. NativeStudio connects the Pinia stores to Tauri. Scene edits persist in the local WebView profile. The Metal compositor mixes screen, camera, movie and bitmap layers at 1920 × 1080. Accounts, updates and custom resolution profiles still need native services. The original Windows backend and installer remain on main. TypeScript migration tests still use selected legacy services.
+The default branch is the macOS prototype. The original Vue StudioView from main loads at startup, including the scene and source panels, mixer, preview, settings and dialogs. NativeStudio connects the Pinia stores to Tauri. Scene edits persist in the local WebView profile. The Metal compositor mixes screen, camera, movie and bitmap layers at 1920 × 1080. The output resolution and frame rate are configurable. Accounts and updates still need native services. The original Windows backend and installer remain on main. TypeScript migration tests still use selected legacy services.
 
 ## Local development
 
@@ -29,11 +29,12 @@ From the repository root after setup, choose one command.
 
 | Command | Scope |
 | --- | --- |
-| `bun run check:local --quick` | Native adapter, scene catalog, filters, destinations, recording profiles and Rust engine. No desktop window. |
+| `bun run check:local --quick` | Native adapter, scene catalog, filters, destinations, recording and video profiles and Rust engine. No desktop window. |
 | `bun run check:local` | Build Vue, run Bun and workspace Rust tests, then launch the debug app in a private WebView on a logged-in Mac with Metal. |
 | `bun run check:local --lint` | Also run formatting, lint and type checks. |
 | `bun run check:outputs` | Run both start and stop orders through Record and Go Live, then decode the MP4 and local RTMP capture for each order. |
 | `bun run check:rtmps` | Interrupt a loopback TLS connection during recording, observe reconnection in the studio, then decode both received segments and the MP4. |
+| `bun run check:outage` | Set 960×540 at 25 FPS, interrupt local RTMPS and reject both retries. Verify failure, manual restart, continuous recording in the selected folder and decoding of all three files. |
 
 The default desktop check creates a temporary text scene, opens the preview and edits the layer. Leave the window alone until it closes. It uses muted inputs and skips screen capture, recording and publishing. Each stage reports its duration. A failure stops the run and prints the temporary log directory. Closing the window early fails the check. See the [UI coverage table](RustRewriteTODO.md#ui-checks) for remaining gaps.
 
@@ -47,7 +48,9 @@ The RTMPS check also needs OpenSSL. It generates a one-day CA and server certifi
 
 Assign shortcuts in **Settings → Hotkeys** and enable **Hotkeys in the background** in General. Use function keys or modified combinations. Meta means Command, Ctrl means Control. A conflicting shortcut remains unavailable globally. Backspace clears a binding. The general UI test briefly reserves Control + Shift + Command + F8 and restores the disabled state in its private profile.
 
-**Show tray icon** adds a macOS menu bar icon that restores the studio. **Confirm on exit** prompts before closing the main window or quitting. In **Video**, Fit preserves the entire frame and Fill crops the preview around its center. Both modes keep the encoded picture at 1080p60.
+**Advanced → Media priority** sets the macOS scheduling priority of newly created video workers. Normal preserves the original user-initiated QoS. Lower settings can increase dropped frames. The interface and system audio callbacks retain their own scheduling.
+
+**Show tray icon** adds a macOS menu bar icon that restores the studio. **Confirm on exit** prompts before closing the main window or quitting. In **Video**, Fit preserves the entire frame and Fill crops the preview around its center. Fit and Fill affect only the preview. Set an even output size from 320×180 to 3840×2160 and an integer rate from 1 to 120 FPS. Type a custom size such as `960x540` or select a preset. The next session uses that profile for both outputs. A 1920×1080 scene is centered with black bars when the aspect ratio differs. High quality enables Core Image high-quality downsampling. Supported throughput depends on the GPU and encoders.
 
 ## Scenes and sources
 
@@ -73,12 +76,12 @@ During preview or recording, choose **Edit layout**. Drag an unlocked source or 
 ## RTMP and RTMPS
 
 1. Open **Settings → Stream** and enable one destination. Use a server with an application path such as `rtmps://example.org/live`. Enter the key separately. Only the server address persists. Prefer RTMPS for encrypted transport. Default ports are 443 and 1935 respectively for RTMPS and RTMP.
-2. Set the video target (500–50000 kb/s) and **Adaptive bitrate**. **Output** controls the AAC bitrate, reconnect delay and retry limit. The preview footer shows the encoder target. Congestion reduces it by 25%. A healthy queue restores 5% of the configured maximum every two seconds.
-3. Select the capture source and unmute the inputs you need. **Go Live** sends the stream without creating an MP4. **Record** starts a local file independently. Either can start first. Stop either output while the other continues. Each recording starts with a new keyframe. In **Output → Recording quality**, choose High (12 Mb/s) or Very high (24 Mb/s) before starting a file. Recording uses a two-second keyframe interval. The stream has its own video bitrate and keyframe interval (0 selects two seconds). Adaptive bitrate adjusts only the network encoder. Both profiles use 1080p60 H.264. Actual bitrate depends on scene complexity.
+2. Set the video target (500–50000 kb/s) and **Adaptive bitrate**. **Output** controls the AAC bitrate, reconnect delay and retry limit. The preview shows the encoder target and retry counter. When retries run out, Go Live can restart the stream while an active MP4 keeps recording. Congestion reduces it by 25%. A healthy queue restores 5% of the configured maximum every two seconds.
+3. Select the capture source and unmute the inputs you need. **Go Live** sends the stream without creating an MP4. **Record** starts a local file independently. Either can start first. Stop either output while the other continues. Each recording starts with a new keyframe. In **Output → Recording quality**, choose High (12 Mb/s) or Very high (24 Mb/s) before starting a file. Recording uses a two-second keyframe interval. The stream has its own video bitrate and keyframe interval (0 selects two seconds). Adaptive bitrate adjusts only the network encoder. Both use H.264 at the session resolution and frame rate (default 1080p60). **Output → Recording folder** sets one subfolder under Movies, defaulting to StreamStudio. Actual bitrate depends on scene complexity.
 
 When recording and streaming use the same fixed bitrate, a two-second keyframe interval and matching AVC headers, Studio can feed both outputs from the MP4 encoder. The network encoder stays ready to resume with a keyframe when recording stops. Different bitrates, different keyframe intervals and dynamic bitrate keep the two encoders independent.
 
-Studio converts each incoming Metal surface to NV12 on a worker while the encoders handle the previous frame. Both encoders can read that buffer. Studio supplies the NV12 layout to VideoToolbox and checks the initial encoder pool for the expected size, format and IOSurface support. If rejected, it keeps the bounded studio pool. The log shows `Native encoder pool=true` when the check passes. If conversion is unavailable they fall back to BGRA. The studio recorder and network encoder each have a 15-frame queue (250 ms at 60 Hz). The recording budget includes 12 waiting inputs, one conversion in progress and two converted frames. Raw capture callbacks keep a seven-buffer limit. The network queue drops incoming frames when full to protect recording. A recording delay or independent network backlog above three frames limits the preview to about 30 FPS. Above six frames or with a full recording queue, the preview targets 15 FPS for 30 input frames, then recovers in steps. The output clocks stay at 60 FPS.
+Studio converts each incoming Metal surface to NV12 on a worker while the encoders handle the previous frame. Both encoders can read that buffer. Studio supplies the NV12 layout to VideoToolbox and checks the initial encoder pool for the expected size, format and IOSurface support. If rejected, it keeps the bounded studio pool. The log shows `Native encoder pool=true` when the check passes. If conversion is unavailable they fall back to BGRA. The studio recorder and network encoder each have a 15-frame queue (250 ms at 60 Hz). The recording budget includes 12 waiting inputs, one conversion in progress and two converted frames. Raw capture callbacks keep a seven-buffer limit. The network queue drops incoming frames when full to protect recording. A recording delay or independent network backlog above three frames limits the preview to about 30 FPS. Above six frames or with a full recording queue, the preview targets 15 FPS for 30 input frames, then recovers in steps. Preview throttling preserves the selected output frame rate.
 
 In **Audio Mixer**, open a channel’s settings and select **Voice filters**. RNNoise processes 44.1 and 48 kHz inputs as mono. The 44.1 kHz path converts each 10 ms block to 480 samples and back. Other rates bypass noise suppression. Gate, compressor and limiter use linked stereo gain. Changes apply before the channel fader and last for the current session.
 

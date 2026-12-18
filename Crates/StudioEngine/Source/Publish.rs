@@ -67,6 +67,8 @@ impl Target {
 pub struct Status {
     state: AtomicU8,
     pub rate: AtomicU32,
+    pub attempts: AtomicU32,
+    pub limit: AtomicU32,
     idr: AtomicBool,
     overflow: AtomicBool,
     stop: AtomicBool,
@@ -109,6 +111,7 @@ impl Publisher {
     pub fn start(target: Target, headers: Vec<u8>, status: Arc<Status>) -> std::io::Result<Self> {
         let (tx, rx) = mpsc::sync_channel(96);
         let worker = status.clone();
+        status.limit.store(target.retries, Release);
         status.rate.store(target.kbps, Release);
         let worker = thread::Builder::new()
             .name("StudioPublish".into())
@@ -129,8 +132,9 @@ impl Publisher {
                         worker.state.store(3, Release);
                         return;
                     }
-                    worker.state.store(2, Release);
                     attempt += 1;
+                    worker.attempts.store(attempt, Release);
+                    worker.state.store(2, Release);
                     for _ in 0..target.delay * 10 {
                         if worker.stop.load(Acquire) {
                             return;
@@ -453,6 +457,7 @@ fn rejected_handshake_exhausts_retry_and_fails() {
     }
     assert!(retry);
     assert_eq!(connections, 2);
+    assert_eq!(publisher.status.attempts.load(Acquire), 1);
     assert_eq!(publisher.status.state(), "Failed");
 }
 

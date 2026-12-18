@@ -128,6 +128,7 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [x] A StudioView eszközsávja külön került a képtől. A Metal figyelembe veszi a címsor magasságát, szerkesztés után a korábbi vászon eltűnik.
 - [x] [Globális gyorsbillentyűk, menüsávikon és kilépési megerősítés](Apps/Desktop/Source/DesktopSettings.rs). A helyi próba ellenőrzi a regisztrációt és annak feloldását.
 - [x] Fit és Fill előnézet Metalon, Canvas módban és a szerkesztési rétegen. A kimenet felbontása változatlan.
+- [x] Advanced → Media priority. Az új videós munkaszálak az öt macOS-prioritás egyikét kérik. A natív teszt mind az öt szintet lekérdezte külön szálon.
 - [ ] További beállítások, fordítások, sötét téma, Retina és akadálymentesség. WKWebView regressziós tesztek.
 
 <a id="p4"></a>
@@ -138,6 +139,10 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [x] A régi Stream és Output lapról megadható a szerver, a külön kezelt kulcs, a két bitráta, az újracsatlakozási idő és a próbák száma. A kulcs csak memóriában marad.
 - [x] Korlátozott küldési sor, automatikus újracsatlakozás, friss fejlécek és kulcskép. Torlódáskor csökken a célbitráta, jó kapcsolatnál fokozatosan visszaáll.
 - [x] [Független kimenetek](Platforms/MacOS/OutputControl.rs). A Record és a Go Live bármilyen sorrendben indítható. A fájl kulcsképpel indul, lezáráskor a keverő a videó végéig kiírja a hangot. Az adás leállítása nem módosítja a fájl bitrátáját.
+- [x] Tartós RTMPS-hiba esetén a felület mutatja a próbálkozások számát. A keret kimerítése után az adás újraindítható a felvétel megszakítása nélkül.
+- [x] [Videóprofil](Platforms/MacOS/VideoProfile.rs) a Video lapon. Páros kimeneti méret 320 × 180 és 3840 × 2160 között, egész 1–120 FPS, választható jobb minőségű lekicsinyítés. Az adás és a felvétel közös képméretet és ütemezést használ. A hang órája 48 kHz marad.
+- [x] Output → Recording folder a Movies mappán belül. A Fit/Fill előnézet beállítása újraindítás után is megmarad.
+- [ ] Tört FPS, külön kimeneti felbontások és a 4K, illetve 120 FPS hardveres terheléspróbája.
 - [x] [RTMPS-kimaradás](Scripts/LocalTls.ts) a régi kezelőfelületen, automatikus visszakapcsolódás és a párhuzamos MP4 ellenőrzése.
 - [x] Kétperces helyi RTMPS-terhelés 1080p60 felbontásban, hanggal és párhuzamos MP4-gyel.
 - [x] [Külön videóprofilok](Frontend/Source/Renderer/Services/RecordingProfiles.ts). Az MP4 12 vagy 24 Mb/s célértéket használ. Az RTMP(S) saját bitrátával, kulcsképközzel és adaptív szabályozással működik. Közös Metal-kép, külön VideoToolbox-munkamenetek.
@@ -211,12 +216,12 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 <a id="ui-checks"></a>
 ## A régi felület ellenőrzése · 2026-12-18
 
-A `main` ág `cae4d79` állapotából mind a 40 Vue-fájl megvan. Közülük 17 módosult, a CaptureView és a LayerControls új. A fájllista önmagában nem igazolja a funkciókat.
+A `main` ág `cae4d79` állapotából mind a 40 Vue-fájl megvan. Közülük 18 módosult, a CaptureView és a LayerControls új. A fájllista önmagában nem igazolja a funkciókat.
 
 | Terület | Ellenőrzött működés | Nyitott feladat |
 | --- | --- | --- |
-| Stúdió | Négy panel, Record és Go Live mindkét sorrendben, leállítás megszakítása és jóváhagyása | RTMPS tartós hiba, újrapróbálkozási keret kimerítése |
-| Beállítások | Mind a hét oldal tartalma megjelenik, Mégse és OK, helyi mentés | Egyedi videóprofilok, folyamatprioritás, automatikus frissítések |
+| Stúdió | Négy panel, Record és Go Live mindkét sorrendben, leállítás megszakítása és jóváhagyása, RTMPS-keret kimerítése és kézi újraindítás | Külső szolgáltatói hálózat |
+| Beállítások | Mind a hét oldal tartalma megjelenik, Mégse és OK, helyi mentés, egyedi videóprofil és felvételi mappa, öt natív médiaprioritás | Automatikus frissítések |
 | macOS | Ctrl + Shift + Command + F8 regisztrálása és feloldása, menüsávikon és kilépési beállítás ellenőrzése | Fizikai billentyűpróba másik alkalmazásból, kézi kilépési próba |
 | Jelenetek és források | Létrehozás, átnevezés helyi menüből, tulajdonságablak, elrejtés, zárolás, törlés | Egérrel átrendezés, átmenet lejátszása a felületről |
 | Forráskatalógus | A jelenettár tesztje elfogadja a kijelzőt, ablakot, kamerát, médiát, képet, szöveget és színt | Game Capture, Xbox, böngésző, beágyazott jelenet és két külön hangforrás elutasítva. A választóban letiltva. |
@@ -224,7 +229,7 @@ A `main` ág `cae4d79` állapotából mind a 40 Vue-fájl megvan. Közülük 17 
 | Keverő | Mikrofonválasztó, némítás, hangszűrők és a monitor külön útvonalainak egységtesztje | A csatornánkénti monitorozás és a mikrofonváltás fizikai hangpróbája. |
 | Külső szolgáltatások | A natív adapter kódjának ellenőrzése | OAuth, Xbox, automatikus hardver- és hálózatmérés, frissítés |
 
-A [parancsok](README.md#automated-local-checks) közül a gyors kör 24 Bun- és 25 Rust-tesztet futtat. A teljes kör külön WebView-ban dolgozik, élő adás, fájlrögzítés és valódi bemenetek nélkül. A korábbi hardverméréseket alább külön tartjuk nyilván.
+A [parancsok](README.md#automated-local-checks) közül a gyors kör 27 Bun- és 25 Rust-tesztet futtat. A teljes kör külön WebView-ban dolgozik, élő adás, fájlrögzítés és valódi bemenetek nélkül. A korábbi hardverméréseket alább külön tartjuk nyilván.
 
 ### RTMPS-kimaradás a régi felületről
 
@@ -232,11 +237,21 @@ A `bun run check:rtmps` egyedi teszttanúsítványt és két helyi fogadót hasz
 
 | Intel Mac · 1080p60 | Dekódolt kép | Átlagos hangszint |
 | --- | ---: | ---: |
-| Első TLS-kapcsolat | 252 | −21 dB |
-| Újracsatlakozás után | 190 | −21,1 dB |
-| Párhuzamos MP4 | 766 | −21 dB |
+| Első TLS-kapcsolat | 251 | −21 dB |
+| Újracsatlakozás után | 195 | −21,1 dB |
+| Párhuzamos MP4 | 780 | −21 dB |
 
 Ez helyi, szándékosan megszakított kapcsolat. A publikus szolgáltatói hálózat és a hosszú kimaradás külön próbát igényel.
+
+### Tartós RTMPS-hiba és egyedi profil
+
+A `bun run check:outage` a Video lapon 960 × 540 képpontot és 25 FPS-t állított be. A helyi TLS-kiszolgáló megszakította az adást és mindkét újracsatlakozást elutasította. A felület jelezte a **2 / 2** próbát és a **FAILED** állapotot. A Go Live gomb újraindította az adást. A Test Clips mappában egy végig futó MP4 készült.
+
+| Helyi kimenet | Dekódolt kép | Átlagos hangszint |
+| --- | ---: | ---: |
+| Hiba előtt | 105 | −21 dB |
+| Kézi újraindítás után | 81 | −21 dB |
+| Párhuzamos MP4 | 380 | −21 dB |
 
 ### Kimeneti teszt a régi felületről
 
@@ -244,8 +259,8 @@ A `bun run check:outputs` külön ideiglenes mappát használ. A fájlválasztó
 
 | Indítás sorrendje | MP4 képkocka | RTMP képkocka | Átlagos jelszint MP4 / RTMP |
 | --- | ---: | ---: | --- |
-| Felvétel, majd adás | 204 | 216 | −21 / −21 dB |
-| Adás, majd felvétel | 196 | 207 | −21 / −21,1 dB |
+| Felvétel, majd adás | 199 | 220 | −21 / −21,1 dB |
+| Adás, majd felvétel | 198 | 203 | −21 / −21,1 dB |
 
 A négy 1920 × 1080-as H.264-videó és 48 kHz-es AAC-hangsáv dekódolható. A kimenetek eltérő időpontokban indultak és álltak le, a képszámokból nem számolható képkiesés. A teszt nem mér akusztikus késést.
 
@@ -256,8 +271,8 @@ A [Tauri prototípus](https://github.com/spilo-music/StreamStudio/commit/ef3c352
 | Ellenőrzés | Állapot | Megjegyzés |
 | --- | --- | --- |
 | Tauri 2 és Vue build | 🟢 Kész | macOS 15+ cél, Intel debug csomag. A folyamat elindult. |
-| Rust | 🟢 Kész | 49 sikeres teszt, 8 külön indítható hardverteszt. Az új színkonverziós sor leürítése és időbélyegsorrendje, a két Metal-próba, a PCM-ismétlés és az NV12-visszaolvasás külön is átment. A rustfmt és a Clippy rendben. |
-| Vue és TypeScript | 🟢 Kész | 232 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
+| Rust | 🟢 Kész | 53 sikeres teszt, 8 külön indítható hardverteszt. Az új színkonverziós sor leürítése és időbélyegsorrendje, a két Metal-próba, a PCM-ismétlés és az NV12-visszaolvasás külön is átment. A rustfmt és a Clippy rendben. |
+| Vue és TypeScript | 🟢 Kész | 235 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
 | StudioView | 🟢 Betöltve | A csomagolt alkalmazás ellenőrizte a négy fő panelt, a két keverőcsatornát és a Beállítások ablak hét menüpontját. |
 | Médiahang és kép | 🟢 Rövid próba kész | 604 dekódolt kép, 483 200 sztereó mintapár, 10 villanás és 10 hangjel. A legnagyobb eltérés 0,042 ms. |
 | GPU és rétegeffektek | 🟢 Rövid próba kész | 90°-os forgatás és 50%-os bal oldali vágás után a piros és kék sávok mért helye megfelelt az elvárásnak. 100%, 50% és 0% fedettséghez három renderelés kellett, 60 változatlan képhez egy sem. |
@@ -389,6 +404,7 @@ A korábbi, kizárólag saját tesztablakot rögzítő `--live-sync-test` külö
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-18 | Tartós RTMPS-hiba, kézi újraindítás, egyedi felbontás és FPS, lekicsinyítés, felvételi mappa és macOS-médiaprioritás. | Tört FPS, külön kimeneti méretek és szolgáltatói próba. |
 | 2026-12-18 | Automatikus RTMPS-újracsatlakozás, globális gyorsbillentyűk, menüsávikon, kilépési megerősítés és Fit/Fill előnézet. | Tartós hálózati hiba, háttérben használt billentyűk és további videóprofilok. |
 | 2026-12-18 | Kimeneti UI-próbák helyi RTMP-vel és teszthanggal, mikrofonválasztás, külön monitorhang. | RTMPS-megszakítás és újracsatlakozás ellenőrzése a felületen. |
 | 2026-12-18 | Helyi tesztfuttató, 13 forrástípus vizsgálata, automatikus Tauri-próba szöveges előnézettel. | A hat nem támogatott forrás jelölése és a kimeneti gombok helyi tesztje (elkészült). |

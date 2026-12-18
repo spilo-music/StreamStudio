@@ -66,12 +66,27 @@ export class MotionService {
     }, 500)
   }
 
+  // A background WebView can suspend animation frames while Vue waits for
+  // an out-in transition. Finish the tween so GSAP also clears inline styles.
+  private finishPage(tween: gsap.core.Tween, done: () => void): void {
+    const deadline = window.setTimeout(() => {
+      tween.progress(1)
+    }, 500)
+    tween.eventCallback('onComplete', () => {
+      window.clearTimeout(deadline)
+      done()
+    })
+    tween.eventCallback('onInterrupt', () => {
+      window.clearTimeout(deadline)
+    })
+  }
+
   public enterPage(element: Element, done: () => void): void {
     if (!this.isEnabled()) {
       done()
       return
     }
-    gsap.fromTo(
+    const tween = gsap.fromTo(
       element,
       { opacity: 0, y: 8 },
       {
@@ -79,10 +94,10 @@ export class MotionService {
         y: 0,
         duration: 0.24,
         ease: 'power2.out',
-        clearProps: 'opacity,transform',
-        onComplete: done
+        clearProps: 'opacity,transform'
       }
     )
+    this.finishPage(tween, done)
   }
 
   public leavePage(element: Element, done: () => void): void {
@@ -90,7 +105,7 @@ export class MotionService {
       done()
       return
     }
-    gsap.to(element, { opacity: 0, duration: 0.12, ease: 'power1.in', onComplete: done })
+    this.finishPage(gsap.to(element, { opacity: 0, duration: 0.12, ease: 'power1.in' }), done)
   }
 
   public enterToast(element: Element, done: () => void): void {

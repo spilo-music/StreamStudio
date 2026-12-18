@@ -17,7 +17,7 @@ const resolutions = [
   '854x480',
   '640x360'
 ]
-const filters = ['Bilinear', 'Bicubic', 'Lanczos', 'Area']
+const filters = ['Standard', 'High quality']
 const frameRates = [24, 25, 30, 48, 50, 60, 120]
 const previewScalings = [
   { label: t('Fill (cover the preview)'), value: 'Fill' },
@@ -28,13 +28,18 @@ const previewScalings = [
 <template>
   <SettingsSection :title="t('Canvas')">
     <p class="mb-2 text-xs text-content-muted">
-      macOS currently outputs 1920 × 1080 at 60 FPS. Preview scaling changes only the studio view.
+      The 1920 × 1080 scene fits inside the output. Changes apply at the next start.
     </p>
-    <SettingsRow :label="t('Base resolution')">
-      <Select v-model="model.baseResolution" :options="resolutions" fluid />
-    </SettingsRow>
-    <SettingsRow :label="t('Output resolution')">
-      <Select v-model="model.outputResolution" :options="resolutions" fluid />
+    <SettingsRow :label="t('Output resolution')" hint="Even dimensions from 320×180 to 3840×2160">
+      <input
+        v-model.trim="model.outputResolution"
+        aria-label="Output resolution"
+        list="Resolutions"
+        class="w-full rounded border border-border bg-transparent px-2 py-1"
+      />
+      <datalist id="Resolutions">
+        <option v-for="size in resolutions" :key="size" :value="size" />
+      </datalist>
     </SettingsRow>
     <SettingsRow :label="t('Downscale filter')">
       <Select v-model="model.downscaleFilter" :options="filters" fluid />
@@ -57,7 +62,19 @@ const previewScalings = [
   </SettingsSection>
   <SettingsSection :title="t('Frame rate')">
     <SettingsRow :label="t('FPS')">
-      <Select v-model="model.fps" :options="frameRates" fluid />
+      <input
+        v-model.number="model.fps"
+        type="number"
+        min="1"
+        max="120"
+        step="1"
+        aria-label="FPS"
+        list="FrameRates"
+        class="w-full rounded border border-border bg-transparent px-2 py-1"
+      />
+      <datalist id="FrameRates">
+        <option v-for="rate in frameRates" :key="rate" :value="rate" />
+      </datalist>
     </SettingsRow>
   </SettingsSection>
 </template>

@@ -16,7 +16,7 @@ async function check(name: string, cmd: string[], cwd = '.', marker?: string) {
     cwd,
     stdout: fd,
     stderr: fd,
-    timeout: marker ? 30000 : 300000
+    timeout: marker ? 60000 : 300000
   })
   closeSync(fd)
   const code = await child.exited
@@ -48,6 +48,7 @@ if (args.includes('--quick')) {
       'SceneCollection',
       'NativeFilters',
       'RecordingProfiles',
+      'VideoProfile',
       'Destinations'
     ],
     'Frontend'

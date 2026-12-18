@@ -194,7 +194,15 @@ impl Session {
             return Err("Invalid screen target".into());
         }
         let encoding = path.is_some() || inputs.broadcast.is_some();
-        let inputs = if encoding { inputs } else { Inputs::default() };
+        let profile = inputs.profile;
+        let inputs = if encoding {
+            inputs
+        } else {
+            Inputs {
+                profile,
+                ..Default::default()
+            }
+        };
         let (tx, errors) = mpsc::channel();
         let latest = Latest::default();
         let screen = SceneCapture::default();
@@ -211,12 +219,12 @@ impl Session {
         };
         let (recording, video) = if encoding {
             let (recorder, handler) =
-                Recording::create(stream.as_mut(), path, (1920, 1080), inputs, tx.clone())?;
+                Recording::create(stream.as_mut(), path, profile.size(), inputs, tx.clone())?;
             (Some(recorder), Some(handler))
         } else {
             (None, None)
         };
-        let renderer = Renderer::spawn(layers, screen.0, latest.clone(), video, tx)?;
+        let renderer = Renderer::spawn(layers, screen.0, latest.clone(), video, tx, profile)?;
         if let Some(stream) = &stream {
             stream.start_capture()?;
         }
@@ -366,7 +374,7 @@ impl Session {
             .with_fps(if w == 16 && h == 16 {
                 1
             } else if record && inputs.studio {
-                90
+                (inputs.profile.fps * 3 / 2).clamp(1, 120) as u32
             } else if record {
                 120
             } else {
@@ -415,7 +423,15 @@ impl Session {
             return Err("Display too small for title".into());
         }
         let encoding = path.is_some() || inputs.broadcast.is_some();
-        let inputs = if encoding { inputs } else { Inputs::default() };
+        let profile = inputs.profile;
+        let inputs = if encoding {
+            inputs
+        } else {
+            Inputs {
+                profile,
+                ..Default::default()
+            }
+        };
         let config = Self::configuration(w, h, source, &inputs, encoding)?;
         let (tx, errors) = mpsc::channel();
         let mut stream = SCStream::new_with_delegate(&filter, &config, Delegate(tx.clone()))?;

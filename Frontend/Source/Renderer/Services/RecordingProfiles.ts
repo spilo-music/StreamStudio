@@ -6,3 +6,13 @@ export const recordingProfiles = [
 export function recordingTarget(quality: string): number {
   return recordingProfiles.find((profile) => profile.value === quality)?.kbps ?? 12000
 }
+
+export function validFolder(name: string): boolean {
+  return (
+    typeof name === 'string' &&
+    name.trim() !== '' &&
+    !name.trim().startsWith('.') &&
+    !/[/:\\]/.test(name) &&
+    !/\p{Cc}/u.test(name)
+  )
+}

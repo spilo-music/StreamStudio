@@ -26,9 +26,13 @@ const audioBitrates = [96, 128, 160, 192, 256, 320]
     </SettingsRow>
   </SettingsSection>
   <SettingsSection :title="t('Recording')">
-    <SettingsRow label="Local file" hint="Movies/StreamStudio"
-      ><span>MP4 · H.264</span></SettingsRow
-    >
+    <SettingsRow label="Recording folder" hint="Inside Movies · MP4 H.264">
+      <input
+        v-model.trim="model.recordingPath"
+        aria-label="Recording folder"
+        class="w-full rounded border border-border bg-transparent px-2 py-1"
+      />
+    </SettingsRow>
     <SettingsRow
       :label="t('Recording quality')"
       :hint="t('Independent video target, applied when you start recording.')"
@@ -51,16 +55,17 @@ const audioBitrates = [96, 128, 160, 192, 256, 320]
         v-model="model.reconnectDelaySeconds"
         fluid
         :min="1"
-        :max="600"
+        :max="60"
         :disabled="!model.reconnect"
       />
     </SettingsRow>
     <SettingsRow :label="t('Maximum retries')">
       <InputNumber
         v-model="model.reconnectMaxRetries"
+        aria-label="Maximum retries"
         fluid
         :min="1"
-        :max="1000"
+        :max="100"
         :disabled="!model.reconnect"
       />
     </SettingsRow>

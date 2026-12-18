@@ -1,3 +1,5 @@
+import { validFolder } from '@Renderer/Services/RecordingProfiles'
+import { videoProfile } from '@Renderer/Services/VideoProfile'
 import { isLanguageCode } from '@Common/I18n'
 import { defineStore } from 'pinia'
 import { emptyInfo, migrateLegacyStream } from '@Renderer/Services/Destinations'
@@ -35,9 +37,17 @@ function loadPersisted(defaults: AppSettings): AppSettings {
       })
     )
     const output = { ...defaults.output, ...stored.output }
+    if (!validFolder(output.recordingPath)) output.recordingPath = defaults.output.recordingPath
     output.encoder = toVideoEncoder(output.encoder)
     const video = { ...defaults.video, ...stored.video }
-    video.previewScaling = 'Fit'
+    if (video.previewScaling !== 'Fill') video.previewScaling = 'Fit'
+    if (!videoProfile(video)) {
+      video.outputResolution = defaults.video.outputResolution
+      video.fps = defaults.video.fps
+    }
+    if (video.downscaleFilter !== 'High quality') video.downscaleFilter = 'Standard'
+    output.reconnectDelaySeconds = Math.min(60, Math.max(1, output.reconnectDelaySeconds))
+    output.reconnectMaxRetries = Math.min(100, Math.max(1, output.reconnectMaxRetries))
     if (output.recordingQuality === 'Same as stream') {
       output.recordingQuality = 'High Quality'
     }

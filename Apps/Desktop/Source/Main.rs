@@ -50,6 +50,8 @@ mod compositor;
 #[cfg(target_os = "macos")]
 #[path = "../../../Platforms/MacOS/LiveRecorder.rs"]
 mod live_recorder;
+#[path = "../../../Platforms/MacOS/VideoProfile.rs"]
+mod video_profile;
 
 #[cfg(target_os = "macos")]
 #[path = "../../../Platforms/MacOS/MetalPreview.rs"]
@@ -102,17 +104,37 @@ fn copy_diagnostics(state: State<'_, Active>) -> Result<usize> {
     Ok(report.len())
 }
 
-fn output_path(app: &tauri::AppHandle, prefix: &str) -> Result<std::path::PathBuf> {
+fn recording_folder(name: &str) -> Result<&str> {
+    let name = name.trim();
+    if name.is_empty()
+        || name.starts_with('.')
+        || name.contains(['/', '\\', ':'])
+        || name.chars().any(char::is_control)
+    {
+        return Err("Choose a folder name inside Movies.".into());
+    }
+    Ok(name)
+}
+#[test]
+fn restrict_recording_folder() {
+    assert_eq!(recording_folder(" My Clips ").unwrap(), "My Clips");
+    for name in ["", "..", "/tmp", "../Clips", "D:\\Test", "A/B"] {
+        assert!(recording_folder(name).is_err());
+    }
+}
+fn output_path(
+    app: &tauri::AppHandle,
+    prefix: &str,
+    folder: Option<&str>,
+) -> Result<std::path::PathBuf> {
     let dir = if ui_test_mode() {
         std::path::PathBuf::from(
             std::env::var_os("STREAMSTUDIO_UI_DIR").ok_or("Missing test directory")?,
         )
     } else {
-        app.path()
-            .video_dir()
-            .map_err(|e| e.to_string())?
-            .join("StreamStudio")
+        app.path().video_dir().map_err(|e| e.to_string())?
     };
+    let dir = dir.join(recording_folder(folder.unwrap_or("StreamStudio"))?);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -307,7 +329,7 @@ async fn calibration_clip(app: tauri::AppHandle) -> Result<std::path::PathBuf> {
         if guard.is_some() {
             return Err("Stop capture before running the test".to_string());
         }
-        let path = output_path(&app, "Calibration")?;
+        let path = output_path(&app, "Calibration", None)?;
         calibration::write(&path).map_err(|e| e.to_string())?;
         Ok(path)
     })
@@ -395,7 +417,10 @@ async fn move_layer(
 }
 #[derive(serde::Deserialize)]
 struct OutputSettings {
+    #[serde(default)]
+    profile: video_profile::VideoProfile,
     mic_device: Option<String>,
+    recording_folder: Option<String>,
     recording_kbps: Option<u32>,
     record: bool,
     port: Option<u16>,
@@ -449,6 +474,7 @@ async fn change_output(
     app: tauri::AppHandle,
     state: State<'_, Active>,
     action: OutputAction,
+    recording_folder: Option<String>,
 ) -> live_recorder::control::Reply {
     use live_recorder::control::Command;
     let (reply, rx) = std::sync::mpsc::channel();
@@ -470,7 +496,7 @@ async fn change_output(
                             .as_millis()
                     ))
                 } else {
-                    output_path(&app, "StreamStudio")?
+                    output_path(&app, "StreamStudio", recording_folder.as_deref())?
                 };
                 Command::Record(path, kbps)
             }
@@ -498,7 +524,7 @@ fn split_probe() -> bool {
     layer_probe() && std::env::var_os("STREAMSTUDIO_SPLIT_TEST").is_some()
 }
 #[tauri::command]
-fn broadcast_status(state: State<'_, Active>) -> Result<(&'static str, u32)> {
+fn broadcast_status(state: State<'_, Active>) -> Result<(&'static str, u32, u32, u32)> {
     let slot = state.lock().map_err(|_| "Capture unavailable")?;
     let status = &slot
         .as_ref()
@@ -508,6 +534,8 @@ fn broadcast_status(state: State<'_, Active>) -> Result<(&'static str, u32)> {
     Ok((
         status.state(),
         status.rate.load(std::sync::atomic::Ordering::Acquire),
+        status.attempts.load(std::sync::atomic::Ordering::Acquire),
+        status.limit.load(std::sync::atomic::Ordering::Acquire),
     ))
 }
 #[tauri::command]
@@ -521,6 +549,8 @@ async fn start(
     layers: Vec<scene_renderer::Layer>,
 ) -> Result<()> {
     let OutputSettings {
+        profile,
+        recording_folder,
         mic_device,
         recording_kbps,
         record,
@@ -567,7 +597,11 @@ async fn start(
     let path = if record && layer_probe() {
         Some(std::env::temp_dir().join(format!("StudioLayers-{}.mp4", std::process::id())))
     } else if record {
-        Some(output_path(&app, "StreamStudio")?)
+        Some(output_path(
+            &app,
+            "StreamStudio",
+            recording_folder.as_deref(),
+        )?)
     } else {
         None
     };
@@ -576,6 +610,7 @@ async fn start(
             target,
             path,
             live_recorder::Inputs {
+                profile: profile.validate()?,
                 recording_kbps,
                 port,
                 broadcast,
@@ -650,8 +685,9 @@ fn main() -> tauri::Result<()> {
             .unwrap_or_default();
         let record_first = std::env::var_os("STREAMSTUDIO_RECORD_FIRST").is_some();
         let tls = std::env::var_os("STREAMSTUDIO_UI_TLS").is_some();
+        let outage = std::env::var_os("STREAMSTUDIO_UI_OUTAGE").is_some();
         let script = format!(
-            "window.uiOutputs = {{port:{port}, recordFirst:{record_first}, tls:{tls}}};\n{}",
+            "window.uiOutputs = {{port:{port}, recordFirst:{record_first}, tls:{tls},outage:{outage}}};\n{}",
             include_str!("UiChecks.js")
         );
         let plugin = tauri::plugin::Builder::<tauri::Wry>::new("ui-test")

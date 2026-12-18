@@ -86,7 +86,9 @@ pub fn set_app_preferences(
     app: AppHandle,
     confirm_exit: bool,
     show_tray_icon: bool,
+    process_priority: String,
 ) -> Result<(), String> {
+    crate::live_recorder::set_media_priority(&process_priority)?;
     app.state::<Preferences>()
         .confirm
         .store(confirm_exit, Ordering::Relaxed);

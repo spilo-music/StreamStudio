@@ -129,7 +129,7 @@ export function createDefaultSettings(): AppSettings {
     video: {
       baseResolution: '1920x1080',
       outputResolution: '1920x1080',
-      downscaleFilter: 'Bicubic',
+      downscaleFilter: 'Standard',
       fps: 60,
       previewScaling: 'Fit'
     },

@@ -12,14 +12,21 @@ pub type Reply = std::result::Result<Option<PathBuf>, String>;
 pub type Request = (Command, mpsc::Sender<Reply>);
 
 pub(crate) struct WarmEncoder {
+    pub fps: i32,
     pub kbps: u32,
     pub session: CompressionSession,
     pub sample: CMSampleBuffer,
 }
 impl WarmEncoder {
-    pub fn new(size: (u32, u32), kbps: u32, key_seconds: u32, nv12: bool) -> Result<Self> {
+    pub fn new(
+        size: (u32, u32),
+        kbps: u32,
+        key_seconds: u32,
+        nv12: bool,
+        fps: i32,
+    ) -> Result<Self> {
         let color = nv12.then(|| SharedColor::new(size)).flatten();
-        let session = encoder(size, kbps, key_seconds, color.as_ref())?;
+        let session = encoder(size, kbps, key_seconds, fps, color.as_ref())?;
         let surface = IOSurface::create(
             size.0 as usize,
             size.1 as usize,
@@ -34,11 +41,12 @@ impl WarmEncoder {
             .unwrap_or(pixel);
         let sample = tauri::async_runtime::block_on(session.encode_frame_async(
             pixel,
-            CMTime::new(-1, FPS),
+            CMTime::new(-1, fps),
             CMTime::INVALID,
             None,
         ))?;
         Ok(Self {
+            fps,
             session,
             sample,
             kbps,
@@ -102,6 +110,7 @@ impl Drop for Switches {
 }
 
 pub(super) struct FileOutput {
+    fps: i32,
     pub(super) kbps: u32,
     pub(super) config: Option<apple_cf::cm::CMVideoParameterSets>,
     pub(super) encoder: CompressionSession,
@@ -124,6 +133,7 @@ impl FileOutput {
             return Err("Recording already exists".into());
         }
         let WarmEncoder {
+            fps,
             kbps,
             session: encoder,
             sample: warm,
@@ -148,8 +158,9 @@ impl FileOutput {
         } else {
             None
         };
-        writer.start_session(CMTime::new(start, FPS))?;
+        writer.start_session(CMTime::new(start, fps))?;
         Ok(Self {
+            fps,
             kbps,
             config: sample
                 .format_description()
@@ -164,7 +175,7 @@ impl FileOutput {
         })
     }
     fn finish(self, end: i64) -> Result<PathBuf> {
-        self.writer.end_session(CMTime::new(end, FPS))?;
+        self.writer.end_session(CMTime::new(end, self.fps))?;
         self.writer.finish()?;
         if self.path.metadata()?.len() == 0 {
             return Err("Recording is empty".into());
@@ -175,7 +186,7 @@ impl FileOutput {
 impl Output {
     pub(super) fn write_audio(&self, pcm: &[u8], pts: CMTime) -> Result<()> {
         if let Some(file) = &self.file
-            && self.sound_blocks >= file.start
+            && self.sound_blocks >= blocks(file.start, file.fps)
             && let Some(track) = file.audio
         {
             append(|| file.writer.append_audio_pcm(track, pcm, BLOCK, pts))?;
@@ -187,7 +198,7 @@ impl Output {
     pub(super) fn drain_file(&mut self) {
         if let Some(file) = &mut self.file
             && let Some((end, _)) = &file.closing
-            && self.sound_blocks >= *end
+            && self.sound_blocks >= blocks(*end, file.fps)
         {
             let mut file = self.file.take().unwrap();
             let (end, reply) = file.closing.take().unwrap();
@@ -280,13 +291,14 @@ impl Output {
                 return Ok(());
             }
         };
+        let fps = self.fps;
         let size = self.size;
         let nv12 = self.nv12;
         let worker = thread::Builder::new()
             .name("StudioPrepare".into())
             .spawn(move || {
                 objc2::rc::autoreleasepool(|_| {
-                    WarmEncoder::new(size, rate, key, nv12).map_err(|e| e.to_string())
+                    WarmEncoder::new(size, rate, key, nv12, fps).map_err(|e| e.to_string())
                 })
             })?;
         self.switches.opening = Some((worker, (command, reply)));

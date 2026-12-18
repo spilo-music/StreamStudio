@@ -30,8 +30,8 @@ export const desktop: DesktopBridge = {
     Promise.resolve({ state: 'Running', restartCount: 0, lastExitCode: null }),
   pickFile: () => invoke<string | null>('pick_movie'),
   setCaptureProtection: (enabled) => invoke('protect_window', { enabled }),
-  setAppPreferences: ({ confirmExit, showTrayIcon }) =>
-    invoke('set_app_preferences', { confirmExit, showTrayIcon }),
+  setAppPreferences: ({ confirmExit, showTrayIcon, processPriority }) =>
+    invoke('set_app_preferences', { confirmExit, showTrayIcon, processPriority }),
   onSupervisorStatus: subscribe,
   importPreviewSurface: unavailable,
   releasePreviewSurface: ignore,

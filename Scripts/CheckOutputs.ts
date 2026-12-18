@@ -36,16 +36,17 @@ function decode(path: string) {
   if (
     !(level > -50) ||
     result.exitCode !== 0 ||
-    !meta.match(/Video: h264.*1920x1080/) ||
+    !meta.match(outage ? /Video: h264.*960x540.*25 fps/ : /Video: h264.*1920x1080/) ||
     !meta.match(/Audio: aac.*48000 Hz/) ||
-    !(frames >= 160)
+    !(frames >= (outage ? 65 : 160))
   ) {
     throw Error(path + ' failed decoding: ' + meta.slice(-1400))
   }
   console.log(path.split('/').pop(), frames, 'frames', level, 'dB')
   return frames
 }
-const tls = process.argv.includes('--tls')
+const outage = process.argv.includes('--outage')
+const tls = outage || process.argv.includes('--tls')
 for (const first of tls ? ['Record'] : ['Record', 'Stream']) {
   const dir = mkdtempSync(join(root, first))
   const fixture = Bun.spawnSync(
@@ -105,7 +106,8 @@ for (const first of tls ? ['Record'] : ['Record', 'Stream']) {
     if (tls)
       proxy = await interruptingProxy(
         dir,
-        receivers.map((r) => r.port)
+        receivers.map((r) => r.port),
+        outage
       )
     const port = proxy?.port ?? receivers[0].port
     await Bun.sleep(500)
@@ -114,6 +116,7 @@ for (const first of tls ? ['Record'] : ['Record', 'Stream']) {
       env: {
         ...process.env,
         STREAMSTUDIO_UI_DIR: dir,
+        STREAMSTUDIO_UI_OUTAGE: outage ? '1' : undefined,
         STREAMSTUDIO_UI_TLS: tls ? '1' : undefined,
         STREAMSTUDIO_UI_PORT: String(port),
         STREAMSTUDIO_RECORD_FIRST: first === 'Record' ? '1' : undefined
@@ -124,17 +127,21 @@ for (const first of tls ? ['Record'] : ['Record', 'Stream']) {
     })
     const output = await new Response(app.stdout).text()
     if ((await app.exited) !== 0 || !output.includes('StreamStudio UI checks passed'))
-      throw Error(first + ' first failed')
-    if (proxy && proxy.connections() !== 2) throw Error('Expected two TLS sessions')
+      throw Error(
+        first + ' first failed ' + (app.signalCode ?? app.exitCode) + ' ' + output.slice(-300)
+      )
+    if (proxy && proxy.connections() !== (outage ? 4 : 2))
+      throw Error('Unexpected TLS session count')
     for (const { receiver } of receivers)
       if ((await receiver.exited) !== 0) throw Error('Receiver failed')
-    const files = readdirSync(dir).filter((name) => name.endsWith('.mp4'))
+    const recordings = join(dir, outage ? 'Test Clips' : 'StreamStudio')
+    const files = readdirSync(recordings).filter((name) => name.endsWith('.mp4'))
     if (files.length !== 1) throw Error('Expected one MP4')
-    const recorded = decode(join(dir, files[0]))
+    const recorded = decode(join(recordings, files[0]))
     const received = receivers.map(({ flv }) => decode(flv))
     // The local recording spans both connections plus the two-second retry delay.
     // Allow one second of variation in encoder startup and UI scheduling.
-    if (tls && recorded < received[0] + received[1] + 60)
+    if (tls && recorded < received[0] + received[1] + (outage ? 25 : 60))
       throw Error('Recording did not span the outage')
   } finally {
     proxy?.close()
@@ -142,4 +149,10 @@ for (const first of tls ? ['Record'] : ['Record', 'Stream']) {
   }
 }
 rmSync(root, { recursive: true })
-console.log(tls ? 'RTMPS reconnect passed' : 'Both UI output orders passed')
+console.log(
+  outage
+    ? 'Retry exhaustion and manual restart passed'
+    : tls
+      ? 'RTMPS reconnect passed'
+      : 'Both UI output orders passed'
+)

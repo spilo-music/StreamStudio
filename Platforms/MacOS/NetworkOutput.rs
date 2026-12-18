@@ -70,6 +70,7 @@ impl Broadcast {
     ) -> super::live_recorder::Result<Self> {
         let target = opts.target()?;
         let WarmEncoder {
+            fps,
             session: encoder,
             sample: warm,
             ..
@@ -155,7 +156,7 @@ impl Broadcast {
                                 tauri::async_runtime::block_on(
                                     encoder.encode_frame_async(
                                         buffer,
-                                        CMTime::new(index, 60),
+                                        CMTime::new(index,fps),
                                         CMTime::INVALID,
                                         FrameProperties::new()
                                             .with_force_key_frame(force)
@@ -180,7 +181,7 @@ impl Broadcast {
                         status.fail();
                         break;
                     };
-                    if sender.send(index * 800, true, idr(data), data) {
+                    if sender.send(crate::video_profile::samples(index,fps), true, idr(data), data) {
                         count += 1;
                     } else {
                         rejected += 1;

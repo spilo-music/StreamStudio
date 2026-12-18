@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { videoProfile } from '@Renderer/Services/VideoProfile'
 import { recordingTarget } from '@Renderer/Services/RecordingProfiles'
 import { MonitorPlay, Play, Square, RefreshCw, SlidersHorizontal } from 'lucide-vue-next'
 import type { StreamStartMultiRequest, StreamState } from '@Protocol/ProtocolTypes'
@@ -127,16 +128,22 @@ function probeOverlay() {
   }
 }
 const settings = useSettingsStore()
+const selectedProfile = computed(() => videoProfile(settings.current.video))
+const sessionProfile = ref(selectedProfile.value)
 const fillPreview = computed(() => settings.current.video.previewScaling === 'Fill')
 const optionsOpen = ref(false)
 const { destinationId } = capture
 let lastState: StreamState = 'Idle'
+const retryStatus = ref('')
 const busy = capture.busy
 const ui = useUiStore()
 const audio = useAudioStore()
 let meterTimer = 0
 let readings = 0
 let hidden = false
+function recordingActive() {
+  return capture.recording.value
+}
 function outputBusy() {
   return busy.value
 }
@@ -148,15 +155,24 @@ async function meters(token: number) {
     }
     if (destinationId.value && !busy.value) {
       const id = destinationId.value
-      const [state, rate] = await invoke<[StreamState, number]>('broadcast_status')
+      const [state, rate, attempt, limit] =
+        await invoke<[StreamState, number, number, number]>('broadcast_status')
       if (token !== generation || id !== destinationId.value || outputBusy()) {
         if (token === generation) meterTimer = window.setTimeout(() => void meters(token), 50)
         return
       }
       capture.rate.value = state === 'Live' ? rate : 0
+      retryStatus.value =
+        state === 'Reconnecting' ? 'Retry ' + String(attempt) + ' / ' + String(limit) : ''
       if (state !== lastState) {
         lastState = state
-        const reason = state === 'Failed' ? 'Streaming failed. Check the server and key.' : ''
+        const reason =
+          state === 'Failed'
+            ? (limit > 0 && attempt === limit
+                ? 'Stream stopped after ' + String(attempt) + ' retries.'
+                : 'Stream failed. Check the server and key.') +
+              (recordingActive() ? ' Recording continues.' : '')
+            : ''
         if (reason) error.value = reason
         broadcastState(id, state, reason)
         if (reason) {
@@ -378,12 +394,18 @@ async function start(
         lastState = 'Starting'
         broadcastState(destinationId.value, lastState)
       } else if (record && !capture.recording.value) {
-        await invoke('change_output', { action: { Record: recording_kbps } })
+        await invoke('change_output', {
+          action: { Record: recording_kbps },
+          recordingFolder: output.recordingPath
+        })
         capture.recording.value = true
       }
       return
     }
     editing.value = false
+    const profile = selectedProfile.value
+    if (!profile) throw Error('Invalid video settings')
+    sessionProfile.value = profile
     metal.value = true
     submitted = 0
     fallbackReason = ''
@@ -420,6 +442,8 @@ async function start(
             : { kind: 'Display', id: selected.value },
         layers: sceneLayers(collection.current.value),
         output: {
+          profile,
+          recording_folder: output.recordingPath,
           mic_device: channels[1]?.deviceId === 'default' ? null : channels[1]?.deviceId,
           recording_kbps,
           record,
@@ -465,6 +489,7 @@ async function stopOutput(stream = false, failed = false) {
   try {
     if (stream) {
       await invoke('change_output', { action: 'Disconnect' })
+      retryStatus.value = ''
       if (!failed) broadcastState(destinationId.value, 'Idle')
       destinationId.value = ''
       capture.rate.value = 0
@@ -479,6 +504,7 @@ async function stopOutput(stream = false, failed = false) {
 }
 async function stop() {
   closeMonitor()
+  retryStatus.value = ''
   streaming.value = false
   generation++
   clearTimeout(timer)
@@ -716,9 +742,13 @@ onBeforeUnmount(() => {
     </template>
     <template v-else>
       <span class="text-content-muted"
-        >{{ editing ? 'Edit' : metal ? 'Metal' : 'Canvas' }} · 1080p60</span
+        >{{ editing ? 'Edit' : metal ? 'Metal' : 'Canvas' }} · {{ sessionProfile?.width }}×{{
+          sessionProfile?.height
+        }}
+        · {{ sessionProfile?.fps }} FPS</span
       >
       <span class="tabular-nums">{{ formatElapsed(elapsed) }}</span>
+      <span v-if="retryStatus">{{ retryStatus }}</span>
       <span v-if="streaming" class="text-green-400">Local stream</span>
       <button
         v-if="active === 'encoding'"
@@ -770,6 +800,7 @@ onBeforeUnmount(() => {
         <button
           class="flex aspect-video max-h-full max-w-full flex-col items-center justify-center gap-2 rounded-sm border border-white/10 bg-white/[0.025] text-xs text-content-muted hover:bg-white/[0.045]"
           style="width: min(100cqw, 177.777cqh)"
+          :aria-busy="busy"
           :disabled="busy || !hasLayers"
           @click="ready ? start(false) : refresh()"
         >
@@ -783,10 +814,17 @@ onBeforeUnmount(() => {
                   ? 'Choose a window above'
                   : 'Find displays'
           }}</span>
-          <span class="text-2xs">1920 × 1080 · 60 FPS</span>
+          <span class="text-2xs"
+            >{{ selectedProfile?.width }} × {{ selectedProfile?.height }} ·
+            {{ selectedProfile?.fps }} FPS</span
+          >
         </button>
       </div>
-      <PreviewOverlay v-if="active && editing" :fit="!fillPreview" />
+      <PreviewOverlay
+        v-if="active && editing && sessionProfile"
+        :profile="sessionProfile"
+        :fit="!fillPreview"
+      />
     </div>
     <div
       v-if="optionsOpen && !active"
@@ -823,8 +861,7 @@ onBeforeUnmount(() => {
     <div v-if="active && editing && !layerTest" class="max-h-[42%] shrink-0 overflow-y-auto">
       <LayerControls />
     </div>
-    <p v-if="error || saved" class="truncate px-2 py-1 text-xs" :title="error || saved">
-      {{ error || saved }}
-    </p>
+    <p v-if="error" class="truncate px-2 py-1 text-xs" :title="error">{{ error }}</p>
+    <p v-if="saved" class="truncate px-2 py-1 text-xs" :title="saved">{{ saved }}</p>
   </div>
 </template>

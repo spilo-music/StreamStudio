@@ -1,5 +1,6 @@
 //! A single Metal-backed Core Image pass produces both preview and encoder input.
 use crate::timings::Stage;
+use crate::video_profile::VideoProfile;
 use crate::{
     live_recorder::VideoHandler,
     video_sources::{Camera, Movie},
@@ -36,23 +37,23 @@ pub struct History(Arc<std::sync::Mutex<ScreenQueue>>);
 const RECOVERY: u64 = 3;
 #[derive(Default)]
 struct ScreenQueue {
-    epoch: Option<Instant>,
+    epoch: Option<(Instant, i32)>,
     frames: Arrivals<CVPixelBuffer>,
 }
 
 fn enqueue<T>(
     queue: &mut Arrivals<T>,
-    epoch: Option<Instant>,
+    epoch: Option<(Instant, i32)>,
     now: Instant,
     frame: T,
 ) -> Option<(Instant, T)> {
     // At 120 Hz, keep just the latest arrival per output interval.
-    let slot = |t: Instant, origin: Instant| {
-        t.saturating_duration_since(origin).as_nanos() * 60 / 1_000_000_000
+    let slot = |t: Instant, origin: Instant, fps: i32| {
+        t.saturating_duration_since(origin).as_nanos() * fps as u128 / 1_000_000_000
     };
-    let stale = if let (Some(t), Some((last, _))) = (epoch, queue.back())
+    let stale = if let (Some((t, fps)), Some((last, _))) = (epoch, queue.back())
         && *last >= t
-        && slot(*last, t) == slot(now, t)
+        && slot(*last, t, fps) == slot(now, t, fps)
     {
         queue.pop_back()
     } else if queue.len() > RECOVERY as usize {
@@ -69,7 +70,7 @@ fn oversampling_preserves_four_distinct_screen_intervals() {
     let t = Instant::now();
     let mut q = Arrivals::new();
     for ms in [1, 5, 18, 24, 39, 42, 55, 59, 68, 70] {
-        enqueue(&mut q, Some(t), t + Duration::from_millis(ms), ms);
+        enqueue(&mut q, Some((t, 60)), t + Duration::from_millis(ms), ms);
     }
     assert_eq!(
         q.into_iter().map(|(_, i)| i).collect::<Vec<_>>(),
@@ -491,7 +492,7 @@ impl Graph {
                     None
                 } else {
                     self.cached.as_ref().map(|frame| Blend {
-                        old: image(frame),
+                        old: self.resize(image(frame), true),
                         style: transition,
                         start: t,
                         duration: duration as f64 / 1000.,
@@ -515,6 +516,7 @@ impl Graph {
 }
 
 struct Graph {
+    profile: VideoProfile,
     timeline: Timeline,
     blend: Option<Blend>,
     cached: Option<CVPixelBuffer>,
@@ -525,7 +527,44 @@ struct Graph {
     context: Retained<CIContext>,
 }
 impl Graph {
+    #[cfg(test)]
     fn new(layers: Vec<Layer>) -> Result<Self> {
+        Self::with_profile(layers, Default::default())
+    }
+    // Transitions reuse a rendered output. Undo its fit before blending in scene coordinates.
+    fn resize(&self, image: Retained<CIImage>, inverse: bool) -> Retained<CIImage> {
+        let (w, h) = self.profile.size();
+        if (w, h) == (1920, 1080) {
+            return image;
+        }
+        let (w, h) = (f64::from(w), f64::from(h));
+        let s = (w / 1920.).min(h / 1080.);
+        let (x, y) = ((w - 1920. * s) / 2., (h - 1080. * s) / 2.);
+        let (a, tx, ty, width, height) = if inverse {
+            (1. / s, -x / s, -y / s, 1920., 1080.)
+        } else {
+            (s, x, y, w, h)
+        };
+        let bounds = CGRect::new(CGPoint::new(0., 0.), CGSize::new(width, height));
+        // SAFETY: validated positive sizes give a finite, invertible transform.
+        unsafe {
+            let scaled = image.imageByApplyingTransform_highQualityDownsample(
+                CGAffineTransform {
+                    a,
+                    b: 0.,
+                    c: 0.,
+                    d: a,
+                    tx,
+                    ty,
+                },
+                a < 1. && self.profile.quality,
+            );
+            scaled
+                .imageByCompositingOverImage(&CIImage::blackImage().imageByCroppingToRect(bounds))
+                .imageByCroppingToRect(bounds)
+        }
+    }
+    fn with_profile(layers: Vec<Layer>, profile: VideoProfile) -> Result<Self> {
         if layers.is_empty() || layers.len() > 16 {
             return Err("Expected 1–16 visible sources".into());
         }
@@ -542,8 +581,8 @@ impl Graph {
             CIContext::contextWithMTLDevice_options(&device, Some(&options))
         };
         let pool = CVPixelBufferPool::create(
-            1920,
-            1080,
+            profile.width as _,
+            profile.height as _,
             u32::from_be_bytes(*b"BGRA"),
             crate::live_recorder::STUDIO_QUEUE + 5,
         )
@@ -565,6 +604,7 @@ impl Graph {
                 .count()
         );
         Ok(Self {
+            profile,
             timeline: Default::default(),
             blend: None,
             cached: None,
@@ -670,7 +710,7 @@ impl Graph {
             if let Some(blend) = &self.blend {
                 canvas = blend.apply(canvas, elapsed)
             }
-            let canvas = canvas.imageByCroppingToRect(bounds);
+            let canvas = self.resize(canvas.imageByCroppingToRect(bounds), false);
             let pixel = &*target.as_ptr().cast();
             if crate::timings::enabled() {
                 use objc2_core_image::CIRenderDestination;
@@ -709,7 +749,9 @@ impl Renderer {
         preview: Slot,
         video: Option<VideoHandler>,
         errors: mpsc::Sender<String>,
+        profile: VideoProfile,
     ) -> Result<Self> {
+        let fps = f64::from(profile.fps);
         let running = Arc::new(AtomicBool::new(true));
         let active = running.clone();
         let (updates, rx) = mpsc::channel::<(String, Rect, Option<Effects>)>();
@@ -720,7 +762,7 @@ impl Renderer {
             .spawn(move || {
                 crate::live_recorder::media_priority();
                 let screen = Slot::default();
-                let mut graph = match autoreleasepool(|_| Graph::new(layers)) {
+                let mut graph = match autoreleasepool(|_| Graph::with_profile(layers, profile)) {
                     Ok(graph) => graph,
                     Err(e) => {
                         let _ = ready.send(Err(e));
@@ -787,7 +829,7 @@ impl Renderer {
                         .iter()
                         .any(|n| matches!(n.source, Source::Camera(_)));
                 if screen_clock && let Ok(mut q) = history.0.lock() {
-                    q.epoch = Some(start);
+                    q.epoch = Some((start, profile.fps));
                 }
                 let epoch = clock.time().convert_scale(48000);
                 let mut n = 0u64;
@@ -806,10 +848,10 @@ impl Renderer {
                     if screen_clock {
                         // Only catch up with distinct images available by
                         // their deadlines. Missing slots remain visible in PTS.
-                        let wall = (start.elapsed().as_secs_f64() * 60.) as u64;
+                        let wall = (start.elapsed().as_secs_f64() * fps) as u64;
                         n = n.max(wall.saturating_sub(RECOVERY));
                         while !history
-                            .deliver(&screen, start + Duration::from_secs_f64(n as f64 / 60.))
+                            .deliver(&screen, start + Duration::from_secs_f64(n as f64 / fps))
                             && n < wall
                         {
                             n += 1;
@@ -820,7 +862,10 @@ impl Renderer {
                     let (pts, elapsed) = if live && !screen_clock {
                         (clock.time(), start.elapsed().as_secs_f64())
                     } else {
-                        (epoch.add(CMTime::new(n as i64, 60)), n as f64 / 60.)
+                        (
+                            epoch.add(CMTime::new(n as i64, profile.fps)),
+                            n as f64 / fps,
+                        )
                     };
                     for (action, reply) in commands.try_iter() {
                         let result =
@@ -835,7 +880,8 @@ impl Renderer {
                     let frame = autoreleasepool(|_| graph.draw(&screen, elapsed));
                     if let Some(v) = &video
                         && live
-                        && (n < 60 || render_start.elapsed() >= Duration::from_millis(12))
+                        && (n < profile.fps as u64
+                            || render_start.elapsed() >= Duration::from_millis(12))
                     {
                         v.limit_preview();
                     }
@@ -856,7 +902,7 @@ impl Renderer {
                             preview.publish(frame);
                         }
                     }
-                    let wall = (start.elapsed().as_secs_f64() * 60.) as u64;
+                    let wall = (start.elapsed().as_secs_f64() * fps) as u64;
                     n = (n + 1).max(if screen_clock {
                         wall.saturating_sub(RECOVERY)
                     } else if live {
@@ -864,7 +910,7 @@ impl Renderer {
                     } else {
                         wall.saturating_sub(crate::live_recorder::MOVIE_WINDOW as u64)
                     });
-                    let due = start + Duration::from_secs_f64(n as f64 / 60.);
+                    let due = start + Duration::from_secs_f64(n as f64 / fps);
                     crate::timings::wait_until(due);
                     Stage::LateWake.from(due);
                 }

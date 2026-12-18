@@ -17,7 +17,7 @@ import { snapMove, snapResize } from '@Renderer/Services/SnapGuides'
 import type { Guide } from '@Renderer/Services/SnapGuides'
 import { useSourceStore } from '@Renderer/Stores/SourceStore'
 
-const props = defineProps<{ fit: boolean }>()
+const props = defineProps<{ fit: boolean; profile?: { width: number; height: number } }>()
 
 interface DragState {
   name: string
@@ -43,15 +43,19 @@ let sending = false
 let poll: ReturnType<typeof setInterval> | null = null
 let measureFrame = 0
 
-const viewport = computed(() =>
-  computeViewport(
-    size.value.width,
-    size.value.height,
-    canvasWidth.value,
-    canvasHeight.value,
-    props.fit
-  )
-)
+const viewport = computed(() => {
+  const { width, height } = props.profile ?? {
+    width: canvasWidth.value,
+    height: canvasHeight.value
+  }
+  const outer = computeViewport(size.value.width, size.value.height, width, height, props.fit)
+  const inner = computeViewport(width, height, canvasWidth.value, canvasHeight.value, true)
+  return {
+    scale: outer.scale * inner.scale,
+    offsetX: outer.offsetX + inner.offsetX * outer.scale,
+    offsetY: outer.offsetY + inner.offsetY * outer.scale
+  }
+})
 
 const selectedItem = computed(() => layout.value.find((item) => item.name === selectedName.value))
 

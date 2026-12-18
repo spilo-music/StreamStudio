@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { validFolder } from '@Renderer/Services/RecordingProfiles'
+import { videoProfile } from '@Renderer/Services/VideoProfile'
 import { Disc3, Gamepad2, Keyboard, Monitor, Radio, Settings2, Wrench } from 'lucide-vue-next'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
@@ -46,6 +48,19 @@ function applyAuto(recommendation: Recommendation): void {
 }
 
 function apply(): boolean {
+  if (!validFolder(draft.value.output.recordingPath)) {
+    ui.notify('Choose a single folder name inside Movies.', 'error')
+    page.value = 'Output'
+    return false
+  }
+  if (!videoProfile(draft.value.video)) {
+    ui.notify(
+      'Use even dimensions from 320×180 to 3840×2160 and an integer FPS from 1 to 120.',
+      'error'
+    )
+    page.value = 'Video'
+    return false
+  }
   const broken = draft.value.stream.destinations.find(
     (destination) => destination.enabled && validateUrl(destination) !== null
   )
@@ -113,7 +128,7 @@ function accept(): void {
     </div>
     <template #footer>
       <span class="mr-auto text-2xs text-content-muted"
-        >macOS · H.264 at 60 FPS · Independent stream and recording controls.</span
+        >macOS · H.264 · Independent stream and recording controls.</span
       >
       <Button text severity="secondary" :label="t('Cancel')" @click="ui.closeDialog()" />
       <Button label="OK" @click="accept" />

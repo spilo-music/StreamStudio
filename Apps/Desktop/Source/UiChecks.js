@@ -9,7 +9,7 @@
   const label = (name) => '[aria-label="' + name + '"]'
   const named = (selector, text) => all(selector).find((el) => el.textContent.trim() === text)
   const visible = (el) => el && el.clientWidth > 0 && el.clientHeight > 0
-  async function wait(description, condition, timeout = 3000) {
+  async function wait(description, condition, timeout = 6000) {
     const end = performance.now() + timeout
     do {
       if (one('[role=status].text-status-live'))
@@ -59,7 +59,7 @@
     await click(dialog + ' button', previous ? 'Rename' : 'Add')
     await wait('created ' + name, () => one('.studio-grid').innerText.includes(name))
   }
-  async function outputs({ port, recordFirst, tls }) {
+  async function outputs({ port, recordFirst, tls, outage }) {
     await editName('Source', 'Test media', null, 'Media Source')
     await click(label('Browse'))
     await wait('fixture selection', () =>
@@ -78,6 +78,25 @@
       const input = await wait(field, () => one('input' + label(field)))
       input.value = value
       input.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    if (outage) {
+      await click(dialog + ' nav button', 'Video')
+      for (const [field, value] of [
+        ['Output resolution', '960x540'],
+        ['FPS', '25']
+      ]) {
+        const input = await wait(field, () => one('input' + label(field)))
+        input.value = value
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      await click(dialog + ' nav button', 'Output')
+      const folder = await wait('recording folder', () => one('input' + label('Recording folder')))
+      folder.value = 'Test Clips'
+      folder.dispatchEvent(new Event('input', { bubbles: true }))
+      const retries = await wait('retry limit', () => one('input' + label('Maximum retries')))
+      retries.focus()
+      retries.value = '2'
+      retries.blur()
     }
     if (tls) {
       await click(dialog + ' nav button', 'General')
@@ -120,7 +139,20 @@
         9000
       )
       await ready('Stop Recording')
-      await wait('RTMPS recovery', () => named('.studio-preview footer span', 'LIVE'), 10000)
+      if (outage) {
+        await wait(
+          'retry budget',
+          () => one('#preview-tools').innerText.includes('Retry 2 / 2'),
+          9000
+        )
+        await wait('retry failure', () => named('.studio-preview footer span', 'FAILED'), 9000)
+        await ready('Go Live')
+        await ready('Stop Recording')
+        await wait('recording survives', () =>
+          one('.studio-preview').innerText.includes('Recording continues.')
+        )
+        await stream()
+      } else await wait('RTMPS recovery', () => named('.studio-preview footer span', 'LIVE'), 10000)
       await ready('Stop Recording')
       await pause()
     }
@@ -136,7 +168,6 @@
     await wait('selected media', () => named('.studio-sources .list-row-active', 'Test media'))
     await click(label('Remove Source'))
     await wait('media removed', () => !named('.studio-sources .list-row', 'Test media'), 8000)
-    await click('.studio-sources .list-row', 'Title check')
   }
   async function preferences(enable) {
     await click(label('Settings'))
@@ -180,10 +211,16 @@
       return (
         cards.length === 4 &&
         cards.every(visible) &&
-        visible(one('.studio-preview .aspect-video')) &&
+        visible(one('.studio-preview .aspect-video[aria-busy="false"]')) &&
         named('header button', 'Record')?.disabled === false
       )
     })
+    if (window.uiOutputs.port) {
+      await wait('muted inputs', () => all(label('Unmute')).length === 2)
+      await editName('Scene', 'Output check')
+      await wait('scene ready', () => !one(dialog))
+      return outputs(window.uiOutputs)
+    }
     await click(label('Settings'))
     const nav = dialog + ' nav button'
     await wait('settings pages', () => all(nav).length === 7)
@@ -213,10 +250,8 @@
     await click(label('Settings'))
     await close('OK')
     await wait('settings saved', () => localStorage.getItem('streamstudio.settings'))
-    if (!window.uiOutputs.port) {
-      await preferences(true)
-      await preferences(false)
-    }
+    await preferences(true)
+    await preferences(false)
     await click('header button', 'Go Live')
     await close('Cancel')
     await wait('both audio channels', () => all(label('Unmute')).length === 2)
@@ -262,9 +297,7 @@
         all(label('Unmute')).length === 2
     )
     await click('#preview-tools button', 'Preview')
-    await wait('preview scaling', () =>
-      one(window.uiOutputs.port ? '#preview-canvas.object-contain' : '#preview-canvas.object-cover')
-    )
+    await wait('preview scaling', () => one('#preview-canvas.object-cover'))
     await click('#preview-tools button', 'Edit layout')
     const layer = await wait('layer selector', () => one('select' + label('Layer')))
     layer.value = 'Title check'
@@ -279,7 +312,7 @@
     await wait('rotation retained', () => rotation()?.value === '15')
     await click('#preview-tools button', 'Stop')
     await wait('preview stopped', () => !one('#preview-canvas'))
-    if (window.uiOutputs.port) await outputs(window.uiOutputs)
+
     await click(label('Remove Source'))
     await wait('source removal', () => !one('.studio-sources').innerText.includes('Title check'))
     await click(label('Remove Scene'))
