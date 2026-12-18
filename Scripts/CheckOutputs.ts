@@ -7,7 +7,8 @@ const ffmpeg = process.env.FFMPEG || Bun.which('ffmpeg')
 if (!ffmpeg) throw Error('Install FFmpeg or set FFMPEG to its executable path.')
 const root = mkdtempSync(join(tmpdir(), 'StudioOutputs-'))
 console.log('Output checks:', root)
-function decode(path: string) {
+let gapsDetected = false
+function decode(path: string, size: string, fps: number) {
   const result = Bun.spawnSync(
     [
       ffmpeg!,
@@ -19,6 +20,7 @@ function decode(path: string) {
       '0:v:0',
       '-map',
       '0:a:0',
+      ...(profiles ? ['-vf', 'showinfo=checksum=0', '-fps_mode', 'passthrough'] : []),
       '-af',
       'volumedetect',
       '-progress',
@@ -36,18 +38,64 @@ function decode(path: string) {
   if (
     !(level > -50) ||
     result.exitCode !== 0 ||
-    !meta.match(outage ? /Video: h264.*960x540.*25 fps/ : /Video: h264.*1920x1080/) ||
+    !meta.split('\n').some((line) => line.includes('Video: h264') && line.includes(size)) ||
     !meta.match(/Audio: aac.*48000 Hz/) ||
-    !(frames >= (outage ? 65 : 160))
+    !(frames >= (profiles ? fps * 3 : outage ? 65 : 160))
   ) {
-    throw Error(path + ' failed decoding: ' + meta.slice(-1400))
+    throw Error(path + ' failed decoding: ' + meta.slice(0, 1000) + meta.slice(-450))
+  }
+  if (profiles) {
+    // FLV may only advertise a guessed tbr. Verify every decoded timestamp
+    // against the rational clock, allowing microsecond display rounding and the FLV millisecond time base.
+    const times = Array.from(meta.matchAll(/pts_time:([0-9.]+)/g), (m) => Number(m[1]))
+    const rate = Number.isInteger(fps) ? fps : (Math.round(fps) * 1000) / 1001
+    let previous = -1
+    if (times.length !== frames) throw Error('Missing frame times: ' + times.length + '/' + frames)
+    for (const time of times) {
+      const seconds = time - times[0]
+      const index = Math.round(seconds * rate)
+      if (
+        index <= previous ||
+        Math.abs(index / rate - seconds) > (path.endsWith('.mp4') ? 0.0001 : 0.0012)
+      )
+        throw Error('Invalid ' + size + ' cadence at ' + time)
+      previous = index
+    }
+    const slots = previous + 1
+    const missing = slots - frames
+    gapsDetected ||= missing > 0
+    console.log(
+      size,
+      fps,
+      'missing slots',
+      missing,
+      'of',
+      slots,
+      '(' + ((missing / slots) * 100).toFixed(2) + '%)'
+    )
   }
   console.log(path.split('/').pop(), frames, 'frames', level, 'dB')
   return frames
 }
+const uhd = process.argv.includes('--uhd60')
+const profiles = uhd || process.argv.includes('--profiles')
 const outage = process.argv.includes('--outage')
 const tls = outage || process.argv.includes('--tls')
-for (const first of tls ? ['Record'] : ['Record', 'Stream']) {
+const scenarios = uhd
+  ? [{ first: 'Stream', streamSize: '1920x1080', fileSize: '3840x2160', fps: 60 }]
+  : profiles
+    ? [
+        { first: 'Record', streamSize: '1280x720', fileSize: '2560x1440', fps: 59.94 },
+        { first: 'Stream', streamSize: '1920x1080', fileSize: '3840x2160', fps: 29.97 },
+        { first: 'Stream', streamSize: '2560x1440', fileSize: '1280x720', fps: 23.976 }
+      ]
+    : (tls ? ['Record'] : ['Record', 'Stream']).map((first) => ({
+        first,
+        streamSize: outage ? '960x540' : '1920x1080',
+        fileSize: outage ? '960x540' : '1920x1080',
+        fps: outage ? 25 : 60
+      }))
+for (const { first, streamSize, fileSize, fps } of scenarios) {
   const dir = mkdtempSync(join(root, first))
   const fixture = Bun.spawnSync(
     [
@@ -116,6 +164,9 @@ for (const first of tls ? ['Record'] : ['Record', 'Stream']) {
       env: {
         ...process.env,
         STREAMSTUDIO_UI_DIR: dir,
+        STREAMSTUDIO_UI_PROFILE: profiles
+          ? [...streamSize.split('x'), ...fileSize.split('x'), Math.round(fps * 1000)].join(',')
+          : undefined,
         STREAMSTUDIO_UI_OUTAGE: outage ? '1' : undefined,
         STREAMSTUDIO_UI_TLS: tls ? '1' : undefined,
         STREAMSTUDIO_UI_PORT: String(port),
@@ -123,7 +174,7 @@ for (const first of tls ? ['Record'] : ['Record', 'Stream']) {
       },
       stdout: 'pipe',
       stderr: 'inherit',
-      timeout: tls ? 48000 : 33000
+      timeout: tls || profiles ? 48000 : 33000
     })
     const output = await new Response(app.stdout).text()
     if ((await app.exited) !== 0 || !output.includes('StreamStudio UI checks passed'))
@@ -137,8 +188,20 @@ for (const first of tls ? ['Record'] : ['Record', 'Stream']) {
     const recordings = join(dir, outage ? 'Test Clips' : 'StreamStudio')
     const files = readdirSync(recordings).filter((name) => name.endsWith('.mp4'))
     if (files.length !== 1) throw Error('Expected one MP4')
-    const recorded = decode(join(recordings, files[0]))
-    const received = receivers.map(({ flv }) => decode(flv))
+    if (profiles)
+      console.log(
+        first,
+        'first',
+        fileSize,
+        streamSize,
+        fps,
+        output
+          .split('\n')
+          .filter((line) => /Recorder:|Network video|VideoToolbox/.test(line))
+          .join('\n')
+      )
+    const recorded = decode(join(recordings, files[0]), fileSize, fps)
+    const received = receivers.map(({ flv }) => decode(flv, streamSize, fps))
     // The local recording spans both connections plus the two-second retry delay.
     // Allow one second of variation in encoder startup and UI scheduling.
     if (tls && recorded < received[0] + received[1] + (outage ? 25 : 60))
@@ -154,5 +217,9 @@ console.log(
     ? 'Retry exhaustion and manual restart passed'
     : tls
       ? 'RTMPS reconnect passed'
-      : 'Both UI output orders passed'
+      : profiles
+        ? gapsDetected
+          ? 'Outputs decoded with gaps in frame timestamps'
+          : 'Outputs decoded without gaps in frame timestamps'
+        : 'Both UI output orders passed'
 )

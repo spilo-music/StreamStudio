@@ -140,9 +140,12 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [x] Korlátozott küldési sor, automatikus újracsatlakozás, friss fejlécek és kulcskép. Torlódáskor csökken a célbitráta, jó kapcsolatnál fokozatosan visszaáll.
 - [x] [Független kimenetek](Platforms/MacOS/OutputControl.rs). A Record és a Go Live bármilyen sorrendben indítható. A fájl kulcsképpel indul, lezáráskor a keverő a videó végéig kiírja a hangot. Az adás leállítása nem módosítja a fájl bitrátáját.
 - [x] Tartós RTMPS-hiba esetén a felület mutatja a próbálkozások számát. A keret kimerítése után az adás újraindítható a felvétel megszakítása nélkül.
-- [x] [Videóprofil](Platforms/MacOS/VideoProfile.rs) a Video lapon. Páros kimeneti méret 320 × 180 és 3840 × 2160 között, egész 1–120 FPS, választható jobb minőségű lekicsinyítés. Az adás és a felvétel közös képméretet és ütemezést használ. A hang órája 48 kHz marad.
+- [x] [Videóprofil](Platforms/MacOS/VideoProfile.rs) a Video lapon. Páros kimeneti méret 320 × 180 és 3840 × 2160 között, egész 1–120 FPS és 23,976 / 29,97 / 59,94 FPS, választható jobb minőségű lekicsinyítés. Az adás és a felvétel képmérete külön választható, az ütemezés közös. A hang órája 48 kHz marad.
 - [x] Output → Recording folder a Movies mappán belül. A Fit/Fill előnézet beállítása újraindítás után is megmarad.
-- [ ] Tört FPS, külön kimeneti felbontások és a 4K, illetve 120 FPS hardveres terheléspróbája.
+- [x] A Video lapon az üres felvételi mező követi az adás felbontását. Eltérő méretnél a Metal közös 16:9-es képet készít, a VideoToolbox kimenetenként méretez.
+- [x] A tört képfrekvenciák időalapja 24000/1001, 30000/1001 és 60000/1001. A képkockaszámból számított időbélyegek a 48 kHz-es hangórához igazodnak.
+- [x] Rövid 1440p és 4K tesztek két hardveres kódolóval, mindkét indítási sorrendben.
+- [ ] 4K60 képkieséseinek csökkentése, majd 120 FPS hardveres terheléspróba.
 - [x] [RTMPS-kimaradás](Scripts/LocalTls.ts) a régi kezelőfelületen, automatikus visszakapcsolódás és a párhuzamos MP4 ellenőrzése.
 - [x] Kétperces helyi RTMPS-terhelés 1080p60 felbontásban, hanggal és párhuzamos MP4-gyel.
 - [x] [Külön videóprofilok](Frontend/Source/Renderer/Services/RecordingProfiles.ts). Az MP4 12 vagy 24 Mb/s célértéket használ. Az RTMP(S) saját bitrátával, kulcsképközzel és adaptív szabályozással működik. Közös Metal-kép, külön VideoToolbox-munkamenetek.
@@ -164,7 +167,7 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [x] A VideoToolbox megkapja az NV12-bemenet leírását. Ellenőrzött méret, 420v formátum és IOSurface esetén a kezdeti kódoló pufferkészlete használható. Eltérő profilnál a hálózati sor hossza is szabályozza az előnézetet.
 - [ ] Élő képernyőn a 0,1% alatti cél ismételhető elérése. Külön mérendő a képernyőréteg frissessége, az induláskori renderelés és az időnkénti hosszú kódolás.
 - [ ] Kétórás RTMPS-próba részletes időzítéssel. A korábbi 112–114. perc kiváltó oka a régi naplóból nem állapítható meg. A négykódolós próba a torlódás mechanizmusát igazolta.
-- [ ] SRT, eltérő felbontások, mért hálózati sebesség és nyolcórás terhelés.
+- [ ] SRT, mért hálózati sebesség és nyolcórás terhelés.
 - [ ] MKV, MP4, MOV, többsávos hang, fájldarabolás, biztonságos lezárás és helyreállítás.
 - [ ] Több cél és felbontás, célonkénti hibakezelés. Külső próbaadás csak egyeztetve.
 
@@ -208,7 +211,7 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 | Kép és hang eltérése | 20 ms alatt | Szintetikus tesztjel 0,063 ms. Élő képpel és generált hanggal legfeljebb 8,81 ms. A két valódi hangbemenet között legfeljebb 5,67 ms. A három jelút közös, hosszú próbája nyitott. |
 | Motor miatti képkockavesztés | 0,1% alatt | 🟡 A 12 Mb/s-os MP4 és a 4 Mb/s-os RTMP három rövid képernyőpróbája 7,365%, 4,676% és 5,937%. A cél továbbra is nyitott. A korábbi kétórás mérés 6503/432 268 (1,50%). |
 | 8 órás terhelés | Stabil memória, CPU/GPU/RAM napló | Mérésre vár |
-| További profilok | 1440p60, később 4K60 | Mérésre vár |
+| További profilok | 1440p60 és 4K60 | 🟡 Rövid 1440p59,94 és 4K29,97 próba képidőhézag nélkül. 4K60-nál a felvétel 405 képkockahelyéből 82 üres maradt. |
 
 - [ ] CI futtassa a `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo build --release` parancsokat és a frontend ellenőrzéseit.
 - [ ] Dokumentált publikus API-k, indokolt és izolált `unsafe`, hibautak tesztje, indokolatlan `unwrap` és `expect` nélkül.
@@ -229,7 +232,7 @@ A `main` ág `cae4d79` állapotából mind a 40 Vue-fájl megvan. Közülük 18 
 | Keverő | Mikrofonválasztó, némítás, hangszűrők és a monitor külön útvonalainak egységtesztje | A csatornánkénti monitorozás és a mikrofonváltás fizikai hangpróbája. |
 | Külső szolgáltatások | A natív adapter kódjának ellenőrzése | OAuth, Xbox, automatikus hardver- és hálózatmérés, frissítés |
 
-A [parancsok](README.md#automated-local-checks) közül a gyors kör 27 Bun- és 25 Rust-tesztet futtat. A teljes kör külön WebView-ban dolgozik, élő adás, fájlrögzítés és valódi bemenetek nélkül. A korábbi hardverméréseket alább külön tartjuk nyilván.
+A [parancsok](README.md#automated-local-checks) közül a gyors kör 28 Bun- és 25 Rust-tesztet futtat. A teljes kör külön WebView-ban dolgozik, élő adás, fájlrögzítés és valódi bemenetek nélkül. A korábbi hardverméréseket alább külön tartjuk nyilván.
 
 ### RTMPS-kimaradás a régi felületről
 
@@ -242,6 +245,29 @@ A `bun run check:rtmps` egyedi teszttanúsítványt és két helyi fogadót hasz
 | Párhuzamos MP4 | 780 | −21 dB |
 
 Ez helyi, szándékosan megszakított kapcsolat. A publikus szolgáltatói hálózat és a hosszú kimaradás külön próbát igényel.
+
+### Külön kimenetek és tört képfrekvenciák
+
+A `bun run check:profiles` az Intel Macen a régi felületet, két VideoToolbox-kódolót és helyi RTMP-fogadót használt. Az FFmpeg mind a hat H.264-videót és mindegyik 48 kHz-es AAC-hangsávot dekódolta. A két kimenet eltérő időpontban indult és állt le.
+
+| FPS | MP4 mérete | MP4 képkocka | RTMP mérete | RTMP képkocka | Hiányzó képidő MP4 / RTMP |
+| ---: | --- | ---: | --- | ---: | --- |
+| 59,94 | 2560 × 1440 | 408 | 1280 × 720 | 422 | 0 / 0 |
+| 29,97 | 3840 × 2160 | 203 | 1920 × 1080 | 208 | 0 / 0 |
+| 23,976 | 1280 × 720 | 161 | 2560 × 1440 | 166 | 0 / 0 |
+
+A végső három futásban a rögzítő nem jelzett ismétlést vagy kiesést. A próba minden dekódolt kép időbélyegét ellenőrzi. A bemenet egy ismételt, generált 480 × 270-es mozgókép 880 Hz-es teszthanggal. A mérés a kimeneti terhelést vizsgálja. A natív 4K-kijelző rögzítése és a tartós terhelés külön mérendő.
+
+### 4K60 terhelés · optimalizálás szükséges
+
+A `bun run check:uhd60` a helyi 1080p60-adás mellett 4K60-as MP4-et rögzített. Mindkét fájl dekódolható. A hiányzó képeket az első és utolsó időbélyeg közötti képkockahelyekből számoltuk.
+
+| Kimenet | Dekódolt kép | Hiányzó képkockahely | Hiány aránya |
+| --- | ---: | ---: | ---: |
+| 3840 × 2160 MP4 | 323 | 82 / 405 | 20,25% |
+| 1920 × 1080 RTMP | 324 | 53 / 377 | 14,06% |
+
+A motor 14 ismétlést, 82 kitartott képkockahelyet, 2 eldobott videóbemenetet és 0 kiesett hangblokkot jelzett. Ezek külön számlálók, nem adhatók össze. A hálózati kódoló 0 kihagyást jelzett. Következő lépés a közös renderelés, az NV12-konverzió és a kódolók várakozási idejének külön mérése.
 
 ### Tartós RTMPS-hiba és egyedi profil
 
@@ -271,8 +297,8 @@ A [Tauri prototípus](https://github.com/spilo-music/StreamStudio/commit/ef3c352
 | Ellenőrzés | Állapot | Megjegyzés |
 | --- | --- | --- |
 | Tauri 2 és Vue build | 🟢 Kész | macOS 15+ cél, Intel debug csomag. A folyamat elindult. |
-| Rust | 🟢 Kész | 53 sikeres teszt, 8 külön indítható hardverteszt. Az új színkonverziós sor leürítése és időbélyegsorrendje, a két Metal-próba, a PCM-ismétlés és az NV12-visszaolvasás külön is átment. A rustfmt és a Clippy rendben. |
-| Vue és TypeScript | 🟢 Kész | 235 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
+| Rust | 🟢 Kész | 54 sikeres teszt, 8 külön indítható hardverteszt. Az új színkonverziós sor leürítése és időbélyegsorrendje, a két Metal-próba, a PCM-ismétlés és az NV12-visszaolvasás külön is átment. A rustfmt és a Clippy rendben. |
+| Vue és TypeScript | 🟢 Kész | 236 sikeres Bun-teszt, 4 Windows-specifikus teszt kihagyva. A renderer típusellenőrzése és lint sikeres. |
 | StudioView | 🟢 Betöltve | A csomagolt alkalmazás ellenőrizte a négy fő panelt, a két keverőcsatornát és a Beállítások ablak hét menüpontját. |
 | Médiahang és kép | 🟢 Rövid próba kész | 604 dekódolt kép, 483 200 sztereó mintapár, 10 villanás és 10 hangjel. A legnagyobb eltérés 0,042 ms. |
 | GPU és rétegeffektek | 🟢 Rövid próba kész | 90°-os forgatás és 50%-os bal oldali vágás után a piros és kék sávok mért helye megfelelt az elvárásnak. 100%, 50% és 0% fedettséghez három renderelés kellett, 60 változatlan képhez egy sem. |
@@ -404,6 +430,7 @@ A korábbi, kizárólag saját tesztablakot rögzítő `--live-sync-test` külö
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-18 | Külön adás- és felvételi felbontás, három tört FPS-profil, pontos MP4-időalap és RTMP-kapcsolatlezárás. Rövid 1440p és 4K próbák. | 4K60 alatt képkiesés, natív kijelzőterhelés és 120 FPS mérése. |
 | 2026-12-18 | Tartós RTMPS-hiba, kézi újraindítás, egyedi felbontás és FPS, lekicsinyítés, felvételi mappa és macOS-médiaprioritás. | Tört FPS, külön kimeneti méretek és szolgáltatói próba. |
 | 2026-12-18 | Automatikus RTMPS-újracsatlakozás, globális gyorsbillentyűk, menüsávikon, kilépési megerősítés és Fit/Fill előnézet. | Tartós hálózati hiba, háttérben használt billentyűk és további videóprofilok. |
 | 2026-12-18 | Kimeneti UI-próbák helyi RTMP-vel és teszthanggal, mikrofonválasztás, külön monitorhang. | RTMPS-megszakítás és újracsatlakozás ellenőrzése a felületen. |

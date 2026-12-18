@@ -29,7 +29,7 @@ use videotoolbox::prelude::{Codec, CompressionSession, FrameProperties, Hardware
 pub(crate) type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 #[cfg(test)]
 const FPS: i32 = 60;
-use crate::video_profile::{VideoProfile, blocks, frames, samples};
+use crate::video_profile::{Rate, VideoProfile, blocks, frames, samples};
 // Wait 250 ms for late system packets without shifting their presentation times.
 const DELAY: i64 = 15;
 // Keep each video queue within one 250 ms audio lookahead. Raw ScreenCaptureKit
@@ -427,7 +427,7 @@ struct Recorder {
 }
 
 // Both independent H.264 sessions can read one immutable NV12 image.
-struct SharedColor {
+pub(crate) struct SharedColor {
     transfer: videotoolbox::PixelTransferSession,
     pool: apple_cf::cv::CVPixelBufferPool,
 }
@@ -503,7 +503,7 @@ impl SharedColor {
             })?;
         Ok(rx)
     }
-    fn convert(&self, input: &CVPixelBuffer) -> Option<CVPixelBuffer> {
+    pub(crate) fn convert(&self, input: &CVPixelBuffer) -> Option<CVPixelBuffer> {
         let output = self.pool.create_pixel_buffer().ok()?;
         self.transfer.transfer(input, &output).ok()?;
         Some(output)
@@ -511,9 +511,9 @@ impl SharedColor {
 }
 
 struct Output {
-    fps: i32,
+    fps: Rate,
     nv12: bool,
-    size: (u32, u32),
+    profile: VideoProfile,
     broadcast: Option<crate::network_output::Broadcast>,
     playback: Playback,
     pending: std::collections::VecDeque<(i64, Change)>,
@@ -581,12 +581,13 @@ impl Output {
     }
 
     fn emit(&mut self, buffer: &CVPixelBuffer) -> Result<()> {
-        let pts = CMTime::new(self.next, self.fps);
+        let pts = self.fps.time(self.next);
         // The stream worker stays ready for file stop. Only share immutable
         // encoded samples when both fixed profiles and AVC headers agree.
         let mut shared_stream = None;
         if let Some(b) = &mut self.broadcast {
             if self.nv12
+                && self.profile.stream_size() == self.profile.file_size()
                 && self.file.as_ref().is_some_and(|f| {
                     f.closing.is_none() && b.matches_file(f.kbps, f.config.as_ref())
                 })
@@ -599,6 +600,13 @@ impl Output {
         if let Some(file) = &self.file
             && file.closing.is_none()
         {
+            let scaled;
+            let buffer = if let Some(scaler) = &file.scaler {
+                scaled = scaler.convert(buffer).ok_or("Recording scale failed")?;
+                &scaled
+            } else {
+                buffer
+            };
             if self.stream.is_none() {
                 let buffer = if let Some(c) = &mut self.composite {
                     let source = buffer.io_surface().ok_or("Missing video surface")?;
@@ -658,10 +666,10 @@ impl Output {
 
     fn hold_until(&mut self, buffer: &CVPixelBuffer, end: i64, delay: i64) -> Result<()> {
         let gap = end - self.next;
-        if gap > i64::from(self.fps) * 2 {
+        if gap > self.fps.value().ceil() as i64 * 2 {
             eprintln!("Video clock gap: {gap} frames at {}", self.next);
             // Bound recovery work on bad timestamps or a long system suspension.
-            if gap > i64::from(self.fps) * 30 {
+            if gap > self.fps.value().ceil() as i64 * 30 {
                 return Err("Video clock discontinuity".into());
             }
         }
@@ -810,7 +818,7 @@ fn encoder(
     (w, h): (u32, u32),
     kbps: u32,
     key_seconds: u32,
-    fps: i32,
+    fps: Rate,
     source: Option<&SharedColor>,
 ) -> Result<CompressionSession> {
     if !(500..=50000).contains(&kbps) || key_seconds > 10 {
@@ -823,8 +831,8 @@ fn encoder(
             .with_real_time(true)
             .with_allow_frame_reordering(false)
             .with_average_bit_rate(kbps as i32 * 1000)
-            .with_expected_frame_rate(fps.into())
-            .with_max_keyframe_interval(fps * key as i32);
+            .with_expected_frame_rate(fps.value())
+            .with_max_keyframe_interval((fps.value() * f64::from(key)).round() as i32);
         if explicit
             && let Some(attributes) = source.and_then(|color| color.pool.pixel_buffer_attributes())
         {
@@ -856,7 +864,13 @@ impl Recorder {
         (w, h): (u32, u32),
         ready: mpsc::Sender<()>,
     ) -> Result<Option<PathBuf>> {
-        let fps = self.inputs.profile.fps;
+        let mut profile = self.inputs.profile;
+        if !self.inputs.studio {
+            profile.width = w;
+            profile.height = h;
+            profile.recording = None;
+        }
+        let fps = profile.fps;
         let playback = objc2::rc::autoreleasepool(|_| Playback::open(&self.inputs.movies))?;
         let stream = self
             .inputs
@@ -875,9 +889,15 @@ impl Recorder {
         // the session to the network thread so a later recording can share it.
         let mut native = false;
         let broadcast = if let Some(opts) = self.inputs.broadcast.take() {
-            let warm =
-                control::WarmEncoder::new((w, h), opts.bitrate, opts.key_seconds, nv12, fps)?;
+            let warm = control::WarmEncoder::new(
+                profile.stream_size(),
+                opts.bitrate,
+                opts.key_seconds,
+                nv12,
+                profile,
+            )?;
             if path.is_none()
+                && profile.stream_size() == (w, h)
                 && let Some(color) = self.color.as_mut()
             {
                 native = color.prefer_pool(&warm.session, (w, h));
@@ -901,11 +921,11 @@ impl Recorder {
                 control::FileOutput::open(
                     path,
                     control::WarmEncoder::new(
-                        (w, h),
+                        profile.file_size(),
                         self.inputs.recording_kbps.unwrap_or(12000),
                         2,
                         nv12,
-                        fps,
+                        profile,
                     )?,
                     0,
                     audio,
@@ -914,7 +934,9 @@ impl Recorder {
             })
             .transpose()?;
         if let Some(mut color) = self.color.take() {
-            if let Some(f) = &file {
+            if let Some(f) = &file
+                && f.scaler.is_none()
+            {
                 native = color.prefer_pool(&f.encoder, (w, h));
             }
             if crate::timings::enabled() {
@@ -926,7 +948,7 @@ impl Recorder {
         let mut out = Output {
             fps,
             nv12,
-            size: (w, h),
+            profile,
             broadcast,
             playback,
             stream,
@@ -1002,10 +1024,10 @@ impl Recorder {
                         report = Instant::now();
                     }
                     let delta = time - epoch;
-                    let index = if fps == 60 {
+                    let index = if fps == Rate::DEFAULT {
                         frame_index(delta, out.next)
                     } else {
-                        frames(delta + RATE as i64 / (2 * i64::from(fps)), fps)
+                        fps.nearest(delta)
                     };
                     received += 1;
                     if index < out.next {

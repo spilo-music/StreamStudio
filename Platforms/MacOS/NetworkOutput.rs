@@ -71,6 +71,7 @@ impl Broadcast {
         let target = opts.target()?;
         let WarmEncoder {
             fps,
+            scaler,
             session: encoder,
             sample: warm,
             ..
@@ -142,6 +143,15 @@ impl Broadcast {
                         }
                         Video::Raw(buffer, queued) => {
                             crate::timings::Stage::StreamQueue.from(queued);
+                            let buffer = if let Some(scaler) = &scaler {
+                                let Some(scaled) = scaler.convert(&buffer) else {
+                                    status.fail();
+                                    break;
+                                };
+                                scaled
+                            } else {
+                                buffer
+                            };
                             let next = status.rate.load(Ordering::Acquire);
                             if rate != next {
                                 if set_rate(&encoder, next) {
@@ -156,7 +166,7 @@ impl Broadcast {
                                 tauri::async_runtime::block_on(
                                     encoder.encode_frame_async(
                                         buffer,
-                                        CMTime::new(index,fps),
+                                        fps.time(index),
                                         CMTime::INVALID,
                                         FrameProperties::new()
                                             .with_force_key_frame(force)
@@ -181,7 +191,7 @@ impl Broadcast {
                         status.fail();
                         break;
                     };
-                    if sender.send(crate::video_profile::samples(index,fps), true, idr(data), data) {
+                    if sender.send(crate::video_profile::samples(index, fps), true, idr(data), data) {
                         count += 1;
                     } else {
                         rejected += 1;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { videoProfile } from '@Renderer/Services/VideoProfile'
+import { videoProfile, profileLabel } from '@Renderer/Services/VideoProfile'
 import { recordingTarget } from '@Renderer/Services/RecordingProfiles'
 import { MonitorPlay, Play, Square, RefreshCw, SlidersHorizontal } from 'lucide-vue-next'
 import type { StreamStartMultiRequest, StreamState } from '@Protocol/ProtocolTypes'
@@ -742,10 +742,8 @@ onBeforeUnmount(() => {
     </template>
     <template v-else>
       <span class="text-content-muted"
-        >{{ editing ? 'Edit' : metal ? 'Metal' : 'Canvas' }} · {{ sessionProfile?.width }}×{{
-          sessionProfile?.height
-        }}
-        · {{ sessionProfile?.fps }} FPS</span
+        >{{ editing ? 'Edit' : metal ? 'Metal' : 'Canvas' }} ·
+        {{ profileLabel(sessionProfile) }} FPS</span
       >
       <span class="tabular-nums">{{ formatElapsed(elapsed) }}</span>
       <span v-if="retryStatus">{{ retryStatus }}</span>
@@ -814,15 +812,12 @@ onBeforeUnmount(() => {
                   ? 'Choose a window above'
                   : 'Find displays'
           }}</span>
-          <span class="text-2xs"
-            >{{ selectedProfile?.width }} × {{ selectedProfile?.height }} ·
-            {{ selectedProfile?.fps }} FPS</span
-          >
+          <span class="text-2xs">{{ profileLabel(selectedProfile) }} FPS</span>
         </button>
       </div>
       <PreviewOverlay
         v-if="active && editing && sessionProfile"
-        :profile="sessionProfile"
+        :profile="sessionProfile.recording ? { width: 1920, height: 1080 } : sessionProfile"
         :fit="!fillPreview"
       />
     </div>

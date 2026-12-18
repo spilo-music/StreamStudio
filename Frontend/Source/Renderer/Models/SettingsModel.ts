@@ -74,6 +74,7 @@ export interface OutputSettings {
 export interface VideoSettings {
   baseResolution: string
   outputResolution: string
+  recordingResolution: string
   downscaleFilter: string
   fps: number
   previewScaling: PreviewScaling
@@ -129,6 +130,7 @@ export function createDefaultSettings(): AppSettings {
     video: {
       baseResolution: '1920x1080',
       outputResolution: '1920x1080',
+      recordingResolution: '',
       downscaleFilter: 'Standard',
       fps: 60,
       previewScaling: 'Fit'

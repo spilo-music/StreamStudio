@@ -207,7 +207,7 @@ impl Session {
         let latest = Latest::default();
         let screen = SceneCapture::default();
         let mut stream = if screen_needed || inputs.system.is_some() || inputs.mic.is_some() {
-            let (filter, w, h, source) = Self::filter(target)?;
+            let (filter, w, h, source) = Self::filter(target, profile.size().0.max(1920))?;
             let config = Self::configuration(w, h, source, &inputs, encoding)?;
             let mut stream = SCStream::new_with_delegate(&filter, &config, Delegate(tx.clone()))?;
             if screen_needed {
@@ -237,7 +237,7 @@ impl Session {
             renderer: Some(renderer),
         })
     }
-    fn filter(target: Target) -> Result<(SCContentFilter, u32, u32, Source)> {
+    fn filter(target: Target, limit: u32) -> Result<(SCContentFilter, u32, u32, Source)> {
         let content = SCShareableContent::get()?;
         let id = match target {
             Target::TestDisplay(id) => {
@@ -286,7 +286,7 @@ impl Session {
                     })
                     .ok_or("Window unavailable. Select it again.")?;
                 let size = window.frame().size;
-                let (w, h) = dimensions(size.width as u32, size.height as u32, 1920);
+                let (w, h) = dimensions(size.width as u32, size.height as u32, limit);
                 let filter = SCContentFilter::create().with_window(&window).build()?;
                 return Ok((filter, w, h, Source::Window));
             }
@@ -305,7 +305,7 @@ impl Session {
             .with_display(&display)
             .with_excluding_applications(&excluded, &[])
             .build()?;
-        let (w, h) = dimensions(display.width(), display.height(), 1920);
+        let (w, h) = dimensions(display.width(), display.height(), limit);
         if matches!(target, Target::Studio) {
             Ok((filter, 16, 16, Source::Display))
         } else {
@@ -320,7 +320,7 @@ impl Session {
         title: Option<Vec<u8>>,
     ) -> Result<Self> {
         if display_test {
-            let (filter, _, _, source) = Self::filter(Target::TestDisplay(id))?;
+            let (filter, _, _, source) = Self::filter(Target::TestDisplay(id), 1920)?;
             return Self::open(
                 filter,
                 1920,
@@ -374,7 +374,7 @@ impl Session {
             .with_fps(if w == 16 && h == 16 {
                 1
             } else if record && inputs.studio {
-                (inputs.profile.fps * 3 / 2).clamp(1, 120) as u32
+                (inputs.profile.fps.value() * 1.5).ceil().clamp(1., 120.) as u32
             } else if record {
                 120
             } else {
@@ -521,6 +521,7 @@ mod tests {
 
     #[test]
     fn fits_landscape_and_portrait_without_upscaling() {
+        assert_eq!(dimensions(3840, 2160, 3840), (3840, 2160));
         assert_eq!(dimensions(3840, 2160, 1920), (1920, 1080));
         assert_eq!(dimensions(2160, 3840, 1920), (1080, 1920));
         assert_eq!(dimensions(801, 601, 1920), (800, 600));

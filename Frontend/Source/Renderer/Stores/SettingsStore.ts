@@ -42,6 +42,7 @@ function loadPersisted(defaults: AppSettings): AppSettings {
     const video = { ...defaults.video, ...stored.video }
     if (video.previewScaling !== 'Fill') video.previewScaling = 'Fit'
     if (!videoProfile(video)) {
+      video.recordingResolution = ''
       video.outputResolution = defaults.video.outputResolution
       video.fps = defaults.video.fps
     }

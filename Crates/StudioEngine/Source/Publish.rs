@@ -397,6 +397,12 @@ fn publish(
     if let Ok(items) = client.stop_publishing() {
         let _ = respond(&mut client, &mut *conn, items, target);
     }
+    // Signal EOF after the final RTMP command even if another socket handle
+    // remains open during an output switch. TLS owns its own close notification.
+    if !tls {
+        conn.flush()?;
+        socket.shutdown(std::net::Shutdown::Write)?;
+    }
     Ok(())
 }
 fn reduce(status: &Status, limit: u32) {

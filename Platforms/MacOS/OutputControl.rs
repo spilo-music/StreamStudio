@@ -12,7 +12,8 @@ pub type Reply = std::result::Result<Option<PathBuf>, String>;
 pub type Request = (Command, mpsc::Sender<Reply>);
 
 pub(crate) struct WarmEncoder {
-    pub fps: i32,
+    pub fps: Rate,
+    pub scaler: Option<SharedColor>,
     pub kbps: u32,
     pub session: CompressionSession,
     pub sample: CMSampleBuffer,
@@ -23,9 +24,21 @@ impl WarmEncoder {
         kbps: u32,
         key_seconds: u32,
         nv12: bool,
-        fps: i32,
+        profile: VideoProfile,
     ) -> Result<Self> {
-        let color = nv12.then(|| SharedColor::new(size)).flatten();
+        let fps = profile.fps;
+        let resize = size != profile.size();
+        let color = (nv12 || resize).then(|| SharedColor::new(size)).flatten();
+        if resize {
+            let transfer = &color
+                .as_ref()
+                .ok_or("Cannot allocate output scaler")?
+                .transfer;
+            transfer.set_scaling_mode(videotoolbox::ScalingMode::Letterbox)?;
+            if profile.quality {
+                transfer.set_downsampling_mode(videotoolbox::DownsamplingMode::Average)?;
+            }
+        }
         let session = encoder(size, kbps, key_seconds, fps, color.as_ref())?;
         let surface = IOSurface::create(
             size.0 as usize,
@@ -37,16 +50,18 @@ impl WarmEncoder {
         let pixel = CVPixelBuffer::create_with_io_surface(&surface)
             .map_err(|_| "Cannot wrap encoder warmup")?;
         let pixel = color
+            .as_ref()
             .and_then(|color| color.convert(&pixel))
             .unwrap_or(pixel);
         let sample = tauri::async_runtime::block_on(session.encode_frame_async(
             pixel,
-            CMTime::new(-1, fps),
+            fps.time(-1),
             CMTime::INVALID,
             None,
         ))?;
         Ok(Self {
             fps,
+            scaler: if resize { color } else { None },
             session,
             sample,
             kbps,
@@ -110,7 +125,8 @@ impl Drop for Switches {
 }
 
 pub(super) struct FileOutput {
-    fps: i32,
+    fps: Rate,
+    pub(super) scaler: Option<SharedColor>,
     pub(super) kbps: u32,
     pub(super) config: Option<apple_cf::cm::CMVideoParameterSets>,
     pub(super) encoder: CompressionSession,
@@ -134,6 +150,7 @@ impl FileOutput {
         }
         let WarmEncoder {
             fps,
+            scaler,
             kbps,
             session: encoder,
             sample: warm,
@@ -153,14 +170,18 @@ impl FileOutput {
         }
         let writer = Writer::create(&path, FileType::Mp4)?;
         let video = writer.add_video_input_from_sample(sample)?;
+        // Preserve the exact frame duration instead of rounding to 600 Hz.
+        writer.set_movie_time_scale(fps.track_scale())?;
+        writer.set_input_media_time_scale(video, fps.track_scale())?;
         let audio = if sound {
             Some(writer.add_audio_input_pcm(RATE as f64, 2, 16)?)
         } else {
             None
         };
-        writer.start_session(CMTime::new(start, fps))?;
+        writer.start_session(fps.time(start))?;
         Ok(Self {
             fps,
+            scaler,
             kbps,
             config: sample
                 .format_description()
@@ -175,7 +196,7 @@ impl FileOutput {
         })
     }
     fn finish(self, end: i64) -> Result<PathBuf> {
-        self.writer.end_session(CMTime::new(end, self.fps))?;
+        self.writer.end_session(self.fps.time(end))?;
         self.writer.finish()?;
         if self.path.metadata()?.len() == 0 {
             return Err("Recording is empty".into());
@@ -291,14 +312,18 @@ impl Output {
                 return Ok(());
             }
         };
-        let fps = self.fps;
-        let size = self.size;
+        let profile = self.profile;
+        let size = if matches!(command, Command::Record(..)) {
+            profile.file_size()
+        } else {
+            profile.stream_size()
+        };
         let nv12 = self.nv12;
         let worker = thread::Builder::new()
             .name("StudioPrepare".into())
             .spawn(move || {
                 objc2::rc::autoreleasepool(|_| {
-                    WarmEncoder::new(size, rate, key, nv12, fps).map_err(|e| e.to_string())
+                    WarmEncoder::new(size, rate, key, nv12, profile).map_err(|e| e.to_string())
                 })
             })?;
         self.switches.opening = Some((worker, (command, reply)));

@@ -18,7 +18,7 @@ const resolutions = [
   '640x360'
 ]
 const filters = ['Standard', 'High quality']
-const frameRates = [24, 25, 30, 48, 50, 60, 120]
+const frameRates = [23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60, 120]
 const previewScalings = [
   { label: t('Fill (cover the preview)'), value: 'Fill' },
   { label: t('Fit (show the whole canvas)'), value: 'Fit' }
@@ -28,18 +28,27 @@ const previewScalings = [
 <template>
   <SettingsSection :title="t('Canvas')">
     <p class="mb-2 text-xs text-content-muted">
-      The 1920 × 1080 scene fits inside the output. Changes apply at the next start.
+      Both outputs fit the same scene and use one frame rate. Changes apply at the next session.
     </p>
-    <SettingsRow :label="t('Output resolution')" hint="Even dimensions from 320×180 to 3840×2160">
+    <SettingsRow :label="t('Stream resolution')" hint="Even dimensions from 320×180 to 3840×2160">
       <input
         v-model.trim="model.outputResolution"
-        aria-label="Output resolution"
+        aria-label="Stream resolution"
         list="Resolutions"
         class="w-full rounded border border-border bg-transparent px-2 py-1"
       />
       <datalist id="Resolutions">
         <option v-for="size in resolutions" :key="size" :value="size" />
       </datalist>
+    </SettingsRow>
+    <SettingsRow label="Recording resolution" hint="Leave blank to follow the stream size">
+      <input
+        v-model.trim="model.recordingResolution"
+        aria-label="Recording resolution"
+        :placeholder="model.outputResolution"
+        list="Resolutions"
+        class="w-full rounded border border-border bg-transparent px-2 py-1"
+      />
     </SettingsRow>
     <SettingsRow :label="t('Downscale filter')">
       <Select v-model="model.downscaleFilter" :options="filters" fluid />
@@ -61,13 +70,13 @@ const previewScalings = [
     </SettingsRow>
   </SettingsSection>
   <SettingsSection :title="t('Frame rate')">
-    <SettingsRow :label="t('FPS')">
+    <SettingsRow :label="t('FPS')" hint="Whole FPS or 23.976, 29.97, 59.94">
       <input
         v-model.number="model.fps"
         type="number"
         min="1"
         max="120"
-        step="1"
+        step="any"
         aria-label="FPS"
         list="FrameRates"
         class="w-full rounded border border-border bg-transparent px-2 py-1"

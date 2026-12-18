@@ -8,6 +8,8 @@
     "ui": "cd Frontend && bun run build",
     "build": "bun run ui && cargo build --locked --release",
     "check:local": "bun Scripts/LocalChecks.ts",
+    "check:profiles": "bun run check:outputs --profiles",
+    "check:uhd60": "bun run check:outputs --uhd60",
     "check:outage": "bun run check:outputs --outage",
     "check:rtmps": "bun run check:outputs --tls",
     "check:outputs": "bun run ui && cargo build --locked --bin StreamStudio && bun Scripts/CheckOutputs.ts",

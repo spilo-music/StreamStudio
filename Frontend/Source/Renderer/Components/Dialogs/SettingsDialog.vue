@@ -55,7 +55,7 @@ function apply(): boolean {
   }
   if (!videoProfile(draft.value.video)) {
     ui.notify(
-      'Use even dimensions from 320×180 to 3840×2160 and an integer FPS from 1 to 120.',
+      'Use even sizes from 320×180 to 3840×2160. Choose 1–120 whole FPS or 23.976, 29.97 or 59.94.',
       'error'
     )
     page.value = 'Video'

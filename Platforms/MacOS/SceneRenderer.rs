@@ -1,12 +1,12 @@
 //! A single Metal-backed Core Image pass produces both preview and encoder input.
 use crate::timings::Stage;
-use crate::video_profile::VideoProfile;
+use crate::video_profile::{Rate, VideoProfile};
 use crate::{
     live_recorder::VideoHandler,
     video_sources::{Camera, Movie},
 };
 use apple_cf::{
-    cm::{CMClock, CMTime},
+    cm::CMClock,
     cv::{CVPixelBuffer, CVPixelBufferPool},
 };
 use objc2::{
@@ -37,19 +37,19 @@ pub struct History(Arc<std::sync::Mutex<ScreenQueue>>);
 const RECOVERY: u64 = 3;
 #[derive(Default)]
 struct ScreenQueue {
-    epoch: Option<(Instant, i32)>,
+    epoch: Option<(Instant, Rate)>,
     frames: Arrivals<CVPixelBuffer>,
 }
 
 fn enqueue<T>(
     queue: &mut Arrivals<T>,
-    epoch: Option<(Instant, i32)>,
+    epoch: Option<(Instant, Rate)>,
     now: Instant,
     frame: T,
 ) -> Option<(Instant, T)> {
     // At 120 Hz, keep just the latest arrival per output interval.
-    let slot = |t: Instant, origin: Instant, fps: i32| {
-        t.saturating_duration_since(origin).as_nanos() * fps as u128 / 1_000_000_000
+    let slot = |t: Instant, origin: Instant, fps: Rate| {
+        fps.slot(t.saturating_duration_since(origin).as_nanos())
     };
     let stale = if let (Some((t, fps)), Some((last, _))) = (epoch, queue.back())
         && *last >= t
@@ -70,7 +70,12 @@ fn oversampling_preserves_four_distinct_screen_intervals() {
     let t = Instant::now();
     let mut q = Arrivals::new();
     for ms in [1, 5, 18, 24, 39, 42, 55, 59, 68, 70] {
-        enqueue(&mut q, Some((t, 60)), t + Duration::from_millis(ms), ms);
+        enqueue(
+            &mut q,
+            Some((t, Rate::DEFAULT)),
+            t + Duration::from_millis(ms),
+            ms,
+        );
     }
     assert_eq!(
         q.into_iter().map(|(_, i)| i).collect::<Vec<_>>(),
@@ -581,8 +586,8 @@ impl Graph {
             CIContext::contextWithMTLDevice_options(&device, Some(&options))
         };
         let pool = CVPixelBufferPool::create(
-            profile.width as _,
-            profile.height as _,
+            profile.size().0 as _,
+            profile.size().1 as _,
             u32::from_be_bytes(*b"BGRA"),
             crate::live_recorder::STUDIO_QUEUE + 5,
         )
@@ -751,7 +756,7 @@ impl Renderer {
         errors: mpsc::Sender<String>,
         profile: VideoProfile,
     ) -> Result<Self> {
-        let fps = f64::from(profile.fps);
+        let fps = profile.fps.value();
         let running = Arc::new(AtomicBool::new(true));
         let active = running.clone();
         let (updates, rx) = mpsc::channel::<(String, Rect, Option<Effects>)>();
@@ -862,10 +867,7 @@ impl Renderer {
                     let (pts, elapsed) = if live && !screen_clock {
                         (clock.time(), start.elapsed().as_secs_f64())
                     } else {
-                        (
-                            epoch.add(CMTime::new(n as i64, profile.fps)),
-                            n as f64 / fps,
-                        )
+                        (epoch.add(profile.fps.time(n as i64)), n as f64 / fps)
                     };
                     for (action, reply) in commands.try_iter() {
                         let result =
@@ -880,7 +882,7 @@ impl Renderer {
                     let frame = autoreleasepool(|_| graph.draw(&screen, elapsed));
                     if let Some(v) = &video
                         && live
-                        && (n < profile.fps as u64
+                        && (n < fps.ceil() as u64
                             || render_start.elapsed() >= Duration::from_millis(12))
                     {
                         v.limit_preview();

@@ -686,8 +686,14 @@ fn main() -> tauri::Result<()> {
         let record_first = std::env::var_os("STREAMSTUDIO_RECORD_FIRST").is_some();
         let tls = std::env::var_os("STREAMSTUDIO_UI_TLS").is_some();
         let outage = std::env::var_os("STREAMSTUDIO_UI_OUTAGE").is_some();
+        // Only numbers are embedded in the isolated test WebView.
+        let profile: Vec<u32> = std::env::var("STREAMSTUDIO_UI_PROFILE")
+            .unwrap_or_default()
+            .split(',')
+            .filter_map(|s| s.parse().ok())
+            .collect();
         let script = format!(
-            "window.uiOutputs = {{port:{port}, recordFirst:{record_first}, tls:{tls},outage:{outage}}};\n{}",
+            "window.uiOutputs = {{port:{port}, recordFirst:{record_first}, tls:{tls},outage:{outage},profile:{profile:?}}};\n{}",
             include_str!("UiChecks.js")
         );
         let plugin = tauri::plugin::Builder::<tauri::Wry>::new("ui-test")

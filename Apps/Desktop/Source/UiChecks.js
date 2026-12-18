@@ -59,7 +59,8 @@
     await click(dialog + ' button', previous ? 'Rename' : 'Add')
     await wait('created ' + name, () => one('.studio-grid').innerText.includes(name))
   }
-  async function outputs({ port, recordFirst, tls, outage }) {
+  async function outputs({ port, recordFirst, tls, outage, profile }) {
+    const profiles = profile.length === 5
     await editName('Source', 'Test media', null, 'Media Source')
     await click(label('Browse'))
     await wait('fixture selection', () =>
@@ -79,16 +80,20 @@
       input.value = value
       input.dispatchEvent(new Event('input', { bubbles: true }))
     }
-    if (outage) {
+    if (outage || profiles) {
       await click(dialog + ' nav button', 'Video')
+      const [sw, sh, rw, rh, milliFps] = profile
       for (const [field, value] of [
-        ['Output resolution', '960x540'],
-        ['FPS', '25']
+        ['Stream resolution', outage ? '960x540' : sw + 'x' + sh],
+        ['Recording resolution', outage ? '' : rw + 'x' + rh],
+        ['FPS', outage ? '25' : String(milliFps / 1000)]
       ]) {
         const input = await wait(field, () => one('input' + label(field)))
         input.value = value
         input.dispatchEvent(new Event('input', { bubbles: true }))
       }
+    }
+    if (outage) {
       await click(dialog + ' nav button', 'Output')
       const folder = await wait('recording folder', () => one('input' + label('Recording folder')))
       folder.value = 'Test Clips'
@@ -98,7 +103,7 @@
       retries.value = '2'
       retries.blur()
     }
-    if (tls) {
+    if (tls || profiles) {
       await click(dialog + ' nav button', 'General')
       const animations = await wait('animation switch', () => one('input' + label('Animations')))
       if (animations.checked) animations.click()
@@ -157,6 +162,7 @@
       await pause()
     }
     await pause()
+    if (profiles) await new Promise((resolve) => setTimeout(resolve, 3500))
     // The RTMPS recording must cover both receiver segments, including shutdown.
     const stopRecordingFirst = recordFirst && !tls
     await (stopRecordingFirst ? stopRecord() : stopStream())
