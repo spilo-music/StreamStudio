@@ -10,13 +10,13 @@ import { toVideoEncoder } from '@Renderer/Services/OutputPayloads'
 import { createDefaultSettings } from '@Renderer/Models/SettingsModel'
 import type { AppSettings, DestinationConfig } from '@Renderer/Models/SettingsModel'
 
-const StorageKey = 'streamstudio.settings'
+export const StorageKey = 'streamstudio.settings'
 
 function cloneSettings(source: AppSettings): AppSettings {
   return JSON.parse(JSON.stringify(source)) as AppSettings
 }
 
-function decode(raw: string): AppSettings {
+export function decode(raw: string): AppSettings {
   const defaults = createDefaultSettings()
   const stored = JSON.parse(raw) as Partial<Record<keyof AppSettings, object>> & {
     version?: number
@@ -122,7 +122,7 @@ export function loadSettings(storage: StoragePort): AppSettings {
   return readProfile(storage, StorageKey, decode, createDefaultSettings())
 }
 
-function encode(settings: AppSettings): string {
+export function encode(settings: AppSettings): string {
   const sanitized = cloneSettings(settings)
   for (const destination of sanitized.stream.destinations) destination.key = ''
   return JSON.stringify({ ...sanitized, version: 1 })

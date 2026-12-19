@@ -48,6 +48,7 @@ if (args.includes('--quick')) {
       'NativeStudio',
       'SceneCollection',
       'ProfileStorage',
+      'StudioProfile',
       'NativeFilters',
       'RecordingProfiles',
       'VideoProfile',

@@ -36,3 +36,9 @@ pub mod scene_renderer;
 mod timings;
 #[path = "VideoSources.rs"]
 pub mod video_sources;
+
+#[path = "SessionControl.rs"]
+pub mod session_control;
+
+#[path = "ProfileFiles.rs"]
+pub mod profile_files;

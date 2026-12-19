@@ -47,7 +47,7 @@ const picked = ref<Choice>()
 const isWindow = computed(() => collection.video.value === WindowKind)
 const hasVideo = computed(() => collection.video.value !== undefined)
 const selected = capture.display
-const hasLayers = computed(() => collection.current.value.layers.some((l) => l.visible))
+const hasLayers = computed(() => collection.composite().layers.some((l) => l.visible))
 const ready = computed(() =>
   !hasVideo.value ? hasLayers.value : isWindow.value ? !!picked.value : !!selected.value
 )
@@ -314,7 +314,7 @@ const monitor = new AudioMonitor()
 const port = ref<number | null>(null)
 const streaming = ref(false)
 const hasMovies = computed(() =>
-  collection.current.value.layers.some((l) => l.kind === MovieKind && l.visible)
+  collection.composite().layers.some((l) => l.kind === MovieKind && l.visible)
 )
 async function playback(kind: 'Pause' | 'Play' | 'Restart') {
   try {
@@ -440,7 +440,7 @@ async function start(
           : isWindow.value
             ? { kind: 'Window', id: picked.value?.id, pid: picked.value?.pid }
             : { kind: 'Display', id: selected.value },
-        layers: sceneLayers(collection.current.value),
+        layers: sceneLayers(collection.composite()),
         output: {
           profile,
           recording_folder: output.recordingPath,

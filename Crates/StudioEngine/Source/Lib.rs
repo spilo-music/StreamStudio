@@ -73,3 +73,6 @@ pub mod publish;
 
 #[path = "Filters.rs"]
 pub mod filters;
+
+#[path = "Session.rs"]
+pub mod session;

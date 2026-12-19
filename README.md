@@ -12,7 +12,7 @@ The default branch is the macOS prototype. The original Vue StudioView from main
 
 ## Rust workspace
 
-- `Crates/StudioEngine` owns portable video profiles, timing, audio processing and streaming.
+- `Crates/StudioEngine` owns the session lifecycle, portable video profiles, timing, audio processing and streaming. `Session.rs` serializes start and stop and reserves idle access for calibration.
 - `Platforms/MacOS` implements Apple capture, Metal rendering and encoding. Run `cargo test --locked -p studio-macos` on macOS without building the UI.
 - `Apps/Desktop` connects the Vue renderer to the engine and macOS adapter through Tauri 2.
 
@@ -70,7 +70,21 @@ Assign shortcuts in **Settings → Hotkeys** and enable **Hotkeys in the backgro
 
 When sizes differ, the preview shows the common 16:9 scene. Studio renders once at the larger required scene scale so either output can start first. VideoToolbox scales each destination as needed, adding black bars to preserve aspect ratio. Matching sizes retain the shared conversion path. Hardware limits depend on both active encoders.
 
+## Transfer a studio profile
+
+Stop preview, recording and streaming. In **Settings → General → Studio profile**, choose **Export profile** and select a new JSON filename. Save pending changes with OK before exporting. The 4 MiB limit applies to both directions.
+
+The file contains saved settings, scenes, layer transforms, embedded images, transitions and per-channel filter profiles. Media paths and device identifiers are local references. Check them on the destination Mac. Stream keys are cleared, service URLs revert to their presets and custom destinations are disabled. Re-enter their addresses and keys before broadcasting.
+
+Use **Import profile** with trusted StreamStudio v1 files only. Review the scene count, resolution and frame rate before **Import and reload**. This replaces the current profile, including shortcuts. Cancel keeps your current state. The importer validates all sections before writing and rolls back completed writes on storage errors. Keep the original export as a separate backup.
+
 ## Scenes and sources
+
+Right-click a scene while stopped to duplicate it, undo or redo edits. History retains up to 30 collection snapshots during this app session.
+
+- **Group top layers into a scene** moves the graphics and media above the first camera or screen into a linked scene. Edit its layers by selecting the new scene.
+- **Overlay on active scene** links another graphics or media scene above the current one. The layers icon marks linked scenes. Use **Detach overlay** before deleting a referenced scene.
+- A composite supports up to 16 visible layers and eight scene levels. Cycles are rejected. Keep screen, window and camera inputs in the root scene.
 
 Use the original Scenes and Sources panels to add, rename, reorder and remove items while stopped. StreamStudio saves the active scene, source settings, visibility, lock state, list order and selected display in `streamstudio.scenes.v1` in local storage. On load the app tries the primary document, then the validated `.previous` copy, then defaults. Invalid scene data is retained under `.invalid.latest` when space permits. A failed write blocks live switching, and a rejected switch restores the previous selection. Clearing the app's WebView data removes the scenes.
 

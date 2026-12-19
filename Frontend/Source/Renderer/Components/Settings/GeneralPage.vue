@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProfileTransfer from './ProfileTransfer.vue'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import Select from 'primevue/select'
@@ -82,6 +83,7 @@ function installNow(): void {
       />
     </SettingsRow>
   </SettingsSection>
+  <ProfileTransfer />
   <SettingsSection :title="t('Automatic settings')">
     <SettingsRow
       :label="t('Best settings for this computer')"

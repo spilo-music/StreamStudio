@@ -230,6 +230,18 @@
     await click(label('Settings'))
     const nav = dialog + ' nav button'
     await wait('settings pages', () => all(nav).length === 7)
+    await click(nav, 'General')
+    const savedBefore = localStorage.getItem('streamstudio.settings')
+    await click(dialog + ' button', 'Export profile')
+    await click(dialog + ' button', 'Import profile')
+    await wait('profile preview', () => named(dialog + ' button', 'Import and reload'))
+    const confirmation = named(dialog + ' button', 'Import and reload').closest(dialog)
+    Array.from(confirmation.querySelectorAll('button'))
+      .find((b) => b.textContent.trim() === 'Cancel')
+      .click()
+    await wait('cancelled profile import', () => all(dialog).length === 1)
+    if (localStorage.getItem('streamstudio.settings') !== savedBefore)
+      throw Error('Profile changed on cancel')
     const pages = {
       General: 'Language',
       Stream: 'Destinations',
@@ -289,6 +301,24 @@
       'active scene',
       () => named('.studio-scenes .list-row-active', 'Studio check') && !one(dialog)
     )
+    async function sceneMenu(name, action) {
+      const row = await wait(name, () => named('.studio-scenes .list-row', name))
+      row.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 240,
+          clientY: 240
+        })
+      )
+      await click('[role="menuitem"] a', action)
+    }
+    await sceneMenu('Studio check', 'Duplicate scene')
+    await wait('duplicate active', () =>
+      named('.studio-scenes .list-row-active', 'Studio check copy')
+    )
+    await sceneMenu('Studio check copy', 'Undo edit')
+    await wait('undo active', () => named('.studio-scenes .list-row-active', 'Studio check'))
     await editName('Source', 'Test caption')
     await close('OK')
     for (const action of ['Hide', 'Show', 'Lock', 'Unlock']) await click(label(action))

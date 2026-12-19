@@ -50,11 +50,12 @@ export function layerRect(l: Layer): Rect {
   return { x: 0, y: 0, width: 1920, height: 1080 }
 }
 interface Scene extends SceneInfo {
+  overlays?: string[]
   layers: Layer[]
   display: number | null
   title: string
 }
-type Collection = { version: number; scenes: Scene[] }
+export type Collection = { version: number; scenes: Scene[] }
 export type { StoragePort } from './ProfileStorage'
 function check(condition: unknown, message = 'Invalid scene collection'): asserts condition {
   if (!condition) throw new Error(message)
@@ -66,7 +67,7 @@ function unique(items: { name: string }[]) {
     'Names must be nonempty and unique'
   )
 }
-function validate(data: Collection) {
+export function validate(data: Collection) {
   check(
     data.version === 1 &&
       Array.isArray(data.scenes) &&
@@ -169,6 +170,40 @@ function validate(data: Collection) {
       'Hide the current video source before enabling another.'
     )
   }
+  const byName = new Map(data.scenes.map((s) => [s.name, s]))
+  const sizes = new Map<string, { depth: number; count: number }>()
+  function measure(scene: Scene, path: Set<string>): { depth: number; count: number } {
+    check(!path.has(scene.name), 'A scene cannot contain itself')
+    check(path.size < 8, 'Limit nested scenes to eight levels')
+    const cached = sizes.get(scene.name)
+    if (cached) return cached
+    path.add(scene.name)
+    const refs = scene.overlays ?? []
+    check(Array.isArray(refs) && new Set(refs).size === refs.length, 'Invalid overlay list')
+    let count =
+      scene.layers.filter((l) => l.visible).length +
+      (scene.title && !scene.layers.some((l) => l.kind === TextKind) ? 1 : 0)
+    let depth = 1
+    for (const name of refs) {
+      const child = byName.get(name)
+      check(child, 'Detach this overlay before deleting its scene')
+      check(
+        !child.layers.some((l) => isVideo(l) || l.kind === CameraKind),
+        'Overlay scenes can contain graphics and media only'
+      )
+      const size = measure(child, path)
+      count += Math.max(1, size.count)
+      depth = Math.max(depth, size.depth + 1)
+    }
+    path.delete(scene.name)
+    check(
+      depth <= 8 && count <= 16,
+      'Limit each output to 16 visible layers and eight scene levels'
+    )
+    sizes.set(scene.name, { depth, count })
+    return { depth, count }
+  }
+  for (const scene of data.scenes) measure(scene, new Set())
   return data
 }
 function isVideo(l: Layer) {
@@ -209,6 +244,12 @@ function defaults(): Collection {
       }
     ]
   }
+}
+function freeName(data: Collection, base: string) {
+  let name = base
+  let i = 2
+  while (data.scenes.some((s) => s.name === name)) name = base + ' ' + String(i++)
+  return name
 }
 export class SceneCollection {
   private readonly data = shallowRef<Collection>(defaults())
@@ -253,6 +294,77 @@ export class SceneCollection {
         true
       )
   }
+  private readonly past = shallowRef<Collection[]>([])
+  private readonly future = shallowRef<Collection[]>([])
+  public readonly canUndo = computed(() => this.past.value.length > 0)
+  public readonly canRedo = computed(() => this.future.value.length > 0)
+  public snapshot() {
+    return structuredClone(this.data.value)
+  }
+  public composite(scene = this.current.value) {
+    const layers: Layer[] = []
+    const names = new Set(scene.layers.map((l) => l.name))
+    const append = (child: Scene, nested: boolean) => {
+      for (const name of child.overlays ?? []) append(this.scene(name), true)
+      const local = child.layers.slice()
+      if (child.title && !local.some((l) => l.kind === TextKind))
+        local.unshift({ ...makeLayer(TextKind, ''), value: child.title, locked: true })
+      for (const layer of local) {
+        if (!nested) {
+          layers.push(layer)
+          continue
+        }
+        if (!layer.visible) continue
+        let name = child.name + ' / ' + layer.name
+        while (names.has(name)) name += '*'
+        names.add(name)
+        layers.push({ ...layer, name, locked: true })
+      }
+    }
+    append(scene, false)
+    return { layers, title: '' }
+  }
+  public duplicate(name: string) {
+    this.change((d) => {
+      const source = d.scenes.find((s) => s.name === name)
+      check(source)
+      const copy = structuredClone(source)
+      copy.name = freeName(d, name + ' copy')
+      for (const s of d.scenes) s.isActive = false
+      copy.isActive = true
+      d.scenes.splice(d.scenes.indexOf(source) + 1, 0, copy)
+    })
+  }
+  public toggleOverlay(name: string) {
+    this.edit((s) => {
+      const refs = s.overlays ?? []
+      s.overlays = refs.includes(name) ? refs.filter((n) => n !== name) : [name, ...refs]
+    })
+  }
+  public groupGraphics() {
+    this.change((d) => {
+      const scene = active(d)
+      const firstDevice = scene.layers.findIndex((l) => isVideo(l) || l.kind === CameraKind)
+      const count = firstDevice < 0 ? scene.layers.length : firstDevice
+      check(count > 0, 'Move graphics or media above the camera and screen first')
+      const name = freeName(d, scene.name + ' overlays')
+      const layers = scene.layers.splice(0, count)
+      d.scenes.push({ name, title: '', display: null, isActive: false, layers })
+      scene.overlays = [...(scene.overlays ?? []), name]
+    })
+  }
+  public undo(redo = false) {
+    const [from, to] = redo ? [this.future, this.past] : [this.past, this.future]
+    const item = from.value.at(-1)
+    check(item, 'No edits to restore')
+    const previous = this.data.value
+    const draft = this.prepare((d) => {
+      d.scenes = structuredClone(item.scenes)
+    })
+    from.value = from.value.slice(0, -1)
+    to.value = [...to.value, previous]
+    this.data.value = draft
+  }
   private switching = false
   private prepare(fn: (data: Collection) => void) {
     check(!this.switching, 'Scene switch in progress')
@@ -264,7 +376,10 @@ export class SceneCollection {
     return draft
   }
   private change(fn: (data: Collection) => void) {
-    this.data.value = this.prepare(fn)
+    const draft = this.prepare(fn)
+    this.past.value = [...this.past.value.slice(-29), this.data.value]
+    this.future.value = []
+    this.data.value = draft
   }
 
   public async switchLive(name: string, send: () => Promise<void>) {
@@ -334,6 +449,8 @@ export class SceneCollection {
     this.change((d) => {
       const scene = d.scenes.find((s) => s.name === name)
       check(scene)
+      for (const s of d.scenes)
+        if (s.overlays) s.overlays = s.overlays.map((n) => (n === name ? newName : n))
       scene.name = newName
     })
   }
@@ -473,7 +590,7 @@ export class SceneCollection {
   }
 }
 
-function validTransition(kind: string, ms: number) {
+export function validTransition(kind: string, ms: number) {
   return (
     ['cut', 'fade', 'slide', 'swipe'].includes(kind) &&
     Number.isInteger(ms) &&

@@ -1,5 +1,18 @@
 <script setup lang="ts">
-import { Clapperboard, Minus, Pencil, Plus, Trash2 } from 'lucide-vue-next'
+import { collection, updateScenes, capture } from '@Renderer/Services/NativeStudio'
+import { useSourceStore } from '@Renderer/Stores/SourceStore'
+import {
+  Copy,
+  Layers,
+  FolderPlus,
+  Undo2,
+  Redo2,
+  Clapperboard,
+  Minus,
+  Pencil,
+  Plus,
+  Trash2
+} from 'lucide-vue-next'
 import Button from 'primevue/button'
 import InputNumber from 'primevue/inputnumber'
 import Select from 'primevue/select'
@@ -82,6 +95,16 @@ function drop(): void {
   void sceneStore.reorder(names)
 }
 
+const sources = useSourceStore()
+const busy = computed(() => capture.busy.value || capture.active.value)
+function edit(action: () => void) {
+  try {
+    updateScenes(action)
+    void sources.refresh()
+  } catch (error) {
+    ui.reportError(error)
+  }
+}
 const entries = computed<ContextMenuEntry[]>(() => [
   {
     label: t('Add Scene'),
@@ -97,6 +120,59 @@ const entries = computed<ContextMenuEntry[]>(() => [
       if (menuScene.value !== null) {
         ui.openRenameScene(menuScene.value)
       }
+    }
+  },
+  {
+    label: 'Duplicate scene',
+    icon: Copy,
+    disabled: busy.value,
+    command: () => {
+      if (menuScene.value !== null)
+        edit(() => {
+          collection.duplicate(menuScene.value ?? '')
+        })
+    }
+  },
+  {
+    label: collection.current.value.overlays?.includes(menuScene.value ?? '')
+      ? 'Detach overlay'
+      : 'Overlay on active scene',
+    icon: Layers,
+    disabled: busy.value || menuScene.value === activeSceneName.value,
+    command: () => {
+      edit(() => {
+        collection.toggleOverlay(menuScene.value ?? '')
+      })
+    }
+  },
+  {
+    label: 'Group top layers into a scene',
+    icon: FolderPlus,
+    disabled: busy.value || menuScene.value !== activeSceneName.value,
+    command: () => {
+      edit(() => {
+        collection.groupGraphics()
+      })
+    }
+  },
+  {
+    label: 'Undo edit',
+    icon: Undo2,
+    disabled: busy.value || !collection.canUndo.value,
+    command: () => {
+      edit(() => {
+        collection.undo()
+      })
+    }
+  },
+  {
+    label: 'Redo edit',
+    icon: Redo2,
+    disabled: busy.value || !collection.canRedo.value,
+    command: () => {
+      edit(() => {
+        collection.undo(true)
+      })
     }
   },
   { separator: true },
@@ -186,6 +262,11 @@ function removeActive(): void {
           @contextmenu.prevent="openMenu($event, scene.name)"
         >
           <span class="truncate">{{ scene.name }}</span>
+          <Layers
+            v-if="collection.current.value.overlays?.includes(scene.name)"
+            :size="13"
+            aria-label="Overlay on active scene"
+          />
         </button>
       </li>
     </TransitionGroup>

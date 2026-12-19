@@ -1,4 +1,4 @@
-use studio_engine::{filters::Settings as FilterSettings, publish::Options, video_profile};
+use studio_engine::filters::Settings as FilterSettings;
 use studio_macos::{
     calibration, capture, live_recorder, metal_preview, scene_renderer, video_sources,
 };
@@ -11,6 +11,29 @@ async fn microphones() -> Vec<(String, String)> {
 #[tauri::command]
 async fn cameras() -> Result<Vec<video_sources::CameraInfo>> {
     video_sources::cameras()
+}
+// Keep the isolated WebView test away from the user's file dialogs.
+#[cfg(debug_assertions)]
+static TEST_PROFILE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+#[tauri::command]
+fn export_profile(data: String) -> Result<bool> {
+    #[cfg(debug_assertions)]
+    if ui_test_mode() {
+        *TEST_PROFILE.lock().map_err(|_| "Profile unavailable")? = Some(data);
+        return Ok(true);
+    }
+    studio_macos::profile_files::export(&data)
+}
+#[tauri::command]
+fn import_profile() -> Result<Option<String>> {
+    #[cfg(debug_assertions)]
+    if ui_test_mode() {
+        return Ok(TEST_PROFILE
+            .lock()
+            .map_err(|_| "Profile unavailable")?
+            .clone());
+    }
+    studio_macos::profile_files::import()
 }
 #[tauri::command]
 fn pick_movie() -> Result<Option<String>> {
@@ -28,20 +51,17 @@ fn pick_movie() -> Result<Option<String>> {
 #[cfg(not(target_os = "macos"))]
 compile_error!("The first capture adapter requires macOS 15 or newer.");
 
-use std::{
-    sync::Mutex,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{Manager, State};
 
-type Active = Mutex<Option<capture::Session>>;
+use studio_macos::session_control::{self, Active, OutputAction, OutputSettings, finish};
 type Result<T> = std::result::Result<T, String>;
 
 #[tauri::command]
 fn copy_diagnostics(state: State<'_, Active>) -> Result<usize> {
     use std::io::Write;
     use std::process::{Command, Stdio};
-    let active = state.lock().map_err(|_| "Capture unavailable")?.is_some();
+    let active = state.is_active()?;
     let report = format!(
         "StreamStudio {}\nOS: {}\nArchitecture: {}\nCapture active: {active}\n",
         env!("CARGO_PKG_VERSION"),
@@ -109,20 +129,12 @@ fn gpu_frame(
     state: State<'_, Active>,
     bounds: metal_preview::Bounds,
 ) -> Result<bool> {
-    let slot = match state.try_lock() {
-        Ok(slot) => slot,
-        Err(std::sync::TryLockError::WouldBlock) => return Ok(false),
-        Err(_) => return Err("Capture unavailable".into()),
-    };
     let _main = objc2::MainThreadMarker::new().ok_or("Preview requires main thread")?;
     let ptr = window.ns_view().map_err(|_| "No native view")?;
     // SAFETY: the live WebView owns this NSView for the synchronous main-thread call.
     let view =
         unsafe { ptr.cast::<objc2_app_kit::NSView>().as_ref() }.ok_or("Missing native view")?;
-    slot.as_ref()
-        .ok_or("Capture inactive")?
-        .gpu_frame(view, bounds)
-        .map_err(|e| e.to_string())
+    session_control::gpu_frame(&state, view, bounds)
 }
 
 #[tauri::command]
@@ -132,20 +144,11 @@ fn clear_preview() -> u32 {
 
 #[tauri::command]
 fn audio_levels(state: State<'_, Active>) -> Result<[[f32; 2]; 2]> {
-    let guard = state.lock().map_err(|_| "Capture unavailable")?;
-    Ok(guard
-        .as_ref()
-        .and_then(|s| s.recording.as_ref())
-        .map_or([[-100.; 2]; 2], live_recorder::Recording::meters))
+    session_control::audio_levels(&state)
 }
 #[tauri::command]
 fn adjust_audio(state: State<'_, Active>, index: usize, gain: f32, delay: u32) -> Result<()> {
-    let guard = state.lock().map_err(|_| "Capture unavailable")?;
-    guard
-        .as_ref()
-        .and_then(|s| s.recording.as_ref())
-        .ok_or("Recording inactive")?
-        .adjust(index, gain, delay)
+    session_control::adjust_audio(&state, index, gain, delay)
 }
 
 #[tauri::command]
@@ -255,10 +258,6 @@ async fn start_probe(
     state: State<'_, Active>,
     title: Option<Vec<u8>>,
 ) -> Result<()> {
-    let mut slot = state.lock().map_err(|_| "Capture unavailable")?;
-    if slot.is_some() {
-        return Err("Capture already running".into());
-    }
     let id = app
         .state::<TestWindow>()
         .0
@@ -271,7 +270,7 @@ async fn start_probe(
             .map_err(|e| e.to_string())?
             .as_millis()
     ));
-    *slot = Some(
+    state.start(|| {
         capture::Session::test_window(
             id,
             path,
@@ -279,9 +278,8 @@ async fn start_probe(
                 .any(|a| matches!(a.as_str(), "--live-display-test" | "--live-sync-test")),
             title,
         )
-        .map_err(|e| e.to_string())?,
-    );
-    Ok(())
+        .map_err(|e| e.to_string())
+    })
 }
 
 struct TestWindow(Option<u32>);
@@ -290,13 +288,11 @@ struct TestWindow(Option<u32>);
 async fn calibration_clip(app: tauri::AppHandle) -> Result<std::path::PathBuf> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<Active>();
-        let guard = state.try_lock().map_err(|_| "Capture busy")?;
-        if guard.is_some() {
-            return Err("Stop capture before running the test".to_string());
-        }
-        let path = output_path(&app, "Calibration", None)?;
-        calibration::write(&path).map_err(|e| e.to_string())?;
-        Ok(path)
+        state.while_idle(|| {
+            let path = output_path(&app, "Calibration", None)?;
+            calibration::write(&path).map_err(|e| e.to_string())?;
+            Ok(path)
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -314,13 +310,7 @@ async fn displays() -> Result<Vec<capture::Display>> {
 
 #[tauri::command]
 async fn scene_action(state: State<'_, Active>, action: scene_renderer::Action) -> Result<()> {
-    let response = state
-        .lock()
-        .map_err(|_| "Capture unavailable")?
-        .as_ref()
-        .and_then(|s| s.renderer.as_ref())
-        .ok_or("Scene inactive")?
-        .action(action)?;
+    let response = session_control::scene_action(&state, action)?;
     tauri::async_runtime::spawn_blocking(move || {
         response
             .recv()
@@ -335,35 +325,11 @@ fn monitor_pcm(
     enabled: bool,
     inputs: Option<u8>,
 ) -> Result<tauri::ipc::Response> {
-    let slot = state.lock().map_err(|_| "Capture unavailable")?;
-    let recording = slot
-        .as_ref()
-        .and_then(|s| s.recording.as_ref())
-        .ok_or("Recording inactive")?;
-    // Route 4 is the full program; bits 0 and 1 select individual inputs.
-    let route = if enabled { inputs.unwrap_or(4) } else { 0 };
-    if route > 4 {
-        return Err("Invalid headphone route".into());
-    }
-    recording
-        .listening
-        .store(route, std::sync::atomic::Ordering::Release);
-    let mut bytes = Vec::new();
-    for (source, block) in recording.monitor.try_iter().take(6) {
-        if enabled && source == route {
-            bytes.extend_from_slice(&block)
-        }
-    }
-    Ok(tauri::ipc::Response::new(bytes))
+    session_control::monitor_pcm(&state, enabled, inputs).map(tauri::ipc::Response::new)
 }
 #[tauri::command]
 fn stream_failed(state: State<'_, Active>) -> Result<bool> {
-    Ok(state
-        .lock()
-        .map_err(|_| "Capture unavailable")?
-        .as_ref()
-        .and_then(|s| s.recording.as_ref())
-        .is_some_and(|r| r.stream_failed.load(std::sync::atomic::Ordering::Acquire)))
+    session_control::stream_failed(&state)
 }
 #[tauri::command]
 async fn move_layer(
@@ -372,45 +338,12 @@ async fn move_layer(
     rect: scene_renderer::Rect,
     effects: Option<scene_renderer::Effects>,
 ) -> Result<()> {
-    state
-        .lock()
-        .map_err(|_| "Capture unavailable")?
-        .as_ref()
-        .and_then(|s| s.renderer.as_ref())
-        .ok_or("Scene inactive")?
-        .move_layer(name, rect, effects)
+    session_control::move_layer(&state, name, rect, effects)
 }
-#[derive(serde::Deserialize)]
-struct OutputSettings {
-    #[serde(default)]
-    profile: video_profile::VideoProfile,
-    mic_device: Option<String>,
-    recording_folder: Option<String>,
-    recording_kbps: Option<u32>,
-    record: bool,
-    port: Option<u16>,
-    broadcast: Option<Options>,
-    filters: Option<[FilterSettings; 2]>,
-}
+
 #[tauri::command]
 fn set_filters(state: State<'_, Active>, filters: [FilterSettings; 2]) -> Result<()> {
-    let slot = state.lock().map_err(|_| "Capture unavailable")?;
-    let recording = slot
-        .as_ref()
-        .and_then(|s| s.recording.as_ref())
-        .ok_or("Recording inactive")?;
-    *recording
-        .filters
-        .lock()
-        .map_err(|_| "Filters unavailable")? = filters.map(FilterSettings::normalized);
-    Ok(())
-}
-#[derive(serde::Deserialize)]
-enum OutputAction {
-    Record(u32),
-    Finish,
-    Publish(Options),
-    Disconnect,
+    session_control::set_filters(&state, filters)
 }
 
 #[tauri::command]
@@ -420,43 +353,21 @@ async fn change_output(
     action: OutputAction,
     recording_folder: Option<String>,
 ) -> live_recorder::control::Reply {
-    use live_recorder::control::Command;
-    let (reply, rx) = std::sync::mpsc::channel();
-    {
-        let mut slot = state.lock().map_err(|_| "Capture unavailable")?;
-        let recording = slot
-            .as_mut()
-            .and_then(|s| s.recording.as_mut())
-            .ok_or("Output inactive")?;
-        let command = match action {
-            OutputAction::Record(kbps) => {
-                let path = if layer_probe() {
-                    std::env::temp_dir().join(format!(
-                        "StudioSegment-{}-{}.mp4",
-                        std::process::id(),
-                        SystemTime::now()
-                            .duration_since(UNIX_EPOCH)
-                            .map_err(|e| e.to_string())?
-                            .as_millis()
-                    ))
-                } else {
-                    output_path(&app, "StreamStudio", recording_folder.as_deref())?
-                };
-                Command::Record(path, kbps)
-            }
-            OutputAction::Finish => Command::Finish,
-            OutputAction::Publish(opts) => {
-                opts.target()?;
-                recording.network = Default::default();
-                Command::Publish(opts, recording.network.clone())
-            }
-            OutputAction::Disconnect => Command::Disconnect,
+    let rx = session_control::change_output(&state, action, || {
+        let path = if layer_probe() {
+            std::env::temp_dir().join(format!(
+                "StudioSegment-{}-{}.mp4",
+                std::process::id(),
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_err(|e| e.to_string())?
+                    .as_millis()
+            ))
+        } else {
+            output_path(&app, "StreamStudio", recording_folder.as_deref())?
         };
-        recording
-            .commands
-            .send((command, reply))
-            .map_err(|_| "Encoder stopped")?;
-    }
+        Ok(path)
+    })?;
     tauri::async_runtime::spawn_blocking(move || {
         rx.recv().map_err(|_| "Encoder stopped".to_string())?
     })
@@ -469,18 +380,7 @@ fn split_probe() -> bool {
 }
 #[tauri::command]
 fn broadcast_status(state: State<'_, Active>) -> Result<(&'static str, u32, u32, u32)> {
-    let slot = state.lock().map_err(|_| "Capture unavailable")?;
-    let status = &slot
-        .as_ref()
-        .and_then(|s| s.recording.as_ref())
-        .ok_or("Recording inactive")?
-        .network;
-    Ok((
-        status.state(),
-        status.rate.load(std::sync::atomic::Ordering::Acquire),
-        status.attempts.load(std::sync::atomic::Ordering::Acquire),
-        status.limit.load(std::sync::atomic::Ordering::Acquire),
-    ))
+    session_control::broadcast_status(&state)
 }
 #[tauri::command]
 async fn start(
@@ -492,38 +392,19 @@ async fn start(
     delays: [u32; 2],
     layers: Vec<scene_renderer::Layer>,
 ) -> Result<()> {
-    let OutputSettings {
-        profile,
-        recording_folder,
-        mic_device,
-        recording_kbps,
-        record,
-        port,
-        broadcast,
-        filters,
-    } = output;
-    if stream_only_probe() && broadcast.is_none() {
+    let mut output = output;
+    if stream_only_probe() && output.broadcast.is_none() {
         return Err("Stream-only probe requires a local RTMP listener".into());
     }
-    let record = record && !stream_only_probe();
-    let mut broadcast = broadcast;
+    output.record = output.record && !stream_only_probe();
+
     if layer_probe()
         && std::env::var_os("STREAMSTUDIO_MATCH_PROFILES").is_some()
-        && let Some(b) = &mut broadcast
+        && let Some(b) = &mut output.broadcast
     {
-        b.bitrate = recording_kbps.unwrap_or(12000);
+        b.bitrate = output.recording_kbps.unwrap_or(12000);
         b.dynamic = false;
         b.key_seconds = 2;
-    }
-    if let Some(b) = &broadcast {
-        b.target()?;
-    }
-    if port.is_some_and(|p| p < 1024 || !record) {
-        return Err("Use a local recording port from 1024 to 65535".into());
-    }
-    let mut slot = state.lock().map_err(|_| "Capture unavailable")?;
-    if slot.is_some() {
-        return Err("Stop the current capture first".into());
     }
     let mut layers = layers;
     let target = if screen_layer_probe() {
@@ -538,64 +419,34 @@ async fn start(
     } else {
         target
     };
-    let path = if record && layer_probe() {
-        Some(std::env::temp_dir().join(format!("StudioLayers-{}.mp4", std::process::id())))
-    } else if record {
-        Some(output_path(
-            &app,
-            "StreamStudio",
-            recording_folder.as_deref(),
-        )?)
-    } else {
-        None
-    };
-    *slot = Some(
-        capture::Session::start(
+    session_control::start(
+        &state,
+        session_control::Start {
             target,
-            path,
-            live_recorder::Inputs {
-                trace_errors: layer_probe(),
-                profile: profile.validate()?,
-                recording_kbps,
-                port,
-                broadcast,
-                filters: filters
-                    .map(|f| f.map(FilterSettings::normalized))
-                    .unwrap_or_default(),
-                system: gains[0],
-                mic: gains[1],
-                mic_device,
-                delays,
-                ..Default::default()
-            },
+            output,
+            gains,
+            delays,
             layers,
-        )
-        .map_err(|e| e.to_string())?,
-    );
-    Ok(())
+            trace_errors: layer_probe(),
+        },
+        |folder| {
+            if layer_probe() {
+                Ok(std::env::temp_dir().join(format!("StudioLayers-{}.mp4", std::process::id())))
+            } else {
+                output_path(&app, "StreamStudio", folder)
+            }
+        },
+    )
 }
 
 #[tauri::command]
 async fn frame(state: State<'_, Active>) -> Result<tauri::ipc::Response> {
-    let slot = state.lock().map_err(|_| "Capture unavailable")?;
-    let session = slot.as_ref().ok_or("Capture inactive")?;
-    session
-        .frame()
-        .map(tauri::ipc::Response::new)
-        .map_err(|e| e.to_string())
+    session_control::frame(&state).map(tauri::ipc::Response::new)
 }
 
 #[tauri::command]
 async fn stop(state: State<'_, Active>) -> Result<Option<std::path::PathBuf>> {
     finish(&state)
-}
-
-fn finish(state: &Active) -> Result<Option<std::path::PathBuf>> {
-    let mut guard = state.lock().map_err(|_| "Capture unavailable")?;
-    match guard.take() {
-        Some(session) => session.stop().map_err(|e| e.to_string()),
-        None => Ok(None),
-    }
 }
 
 fn ui_test_mode() -> bool {
@@ -740,6 +591,8 @@ fn main() -> tauri::Result<()> {
             microphones,
             cameras,
             pick_movie,
+            export_profile,
+            import_profile,
             capture_windows,
             displays,
             start,
@@ -765,7 +618,7 @@ fn main() -> tauri::Result<()> {
                 return;
             }
             let state = app.state::<Active>();
-            if !matches!(state.try_lock(),Ok(slot) if slot.is_none()) {
+            if !state.idle() {
                 api.prevent_exit();
                 let handle = app.clone();
                 tauri::async_runtime::spawn_blocking(move || {

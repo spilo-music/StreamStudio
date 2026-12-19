@@ -4,8 +4,8 @@ import { defaults, nativeFilters } from './NativeFilters'
 import { readProfile, writeProfile } from './ProfileStorage'
 import type { StoragePort } from './ProfileStorage'
 
-const key = 'streamstudio.filters.v1'
-function validate(input: AudioFilterInfo[][]) {
+export const key = 'streamstudio.filters.v1'
+export function validate(input: AudioFilterInfo[][]) {
   if (!Array.isArray(input) || input.length !== 2) throw new Error('Invalid channel count')
   for (const list of input) {
     if (!Array.isArray(list) || list.length !== FilterDescriptions.length)

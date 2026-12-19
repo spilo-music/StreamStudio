@@ -120,7 +120,9 @@ export const channels: AudioChannelInfo[] = (['Output', 'Input'] as const).map((
   deviceId: 'default',
   syncOffsetMs: 0
 }))
-const filters = new FilterProfiles(typeof window === 'undefined' ? undefined : window.localStorage)
+export const filters = new FilterProfiles(
+  typeof window === 'undefined' ? undefined : window.localStorage
+)
 export function filterSettings() {
   return filters.settings()
 }
@@ -134,7 +136,7 @@ const listeners = new EventTarget()
 export function publish<K extends EventName>(name: K, detail: EventMap[K]) {
   listeners.dispatchEvent(new CustomEvent(name, { detail }))
 }
-function updateScenes(op: () => void) {
+export function updateScenes(op: () => void) {
   editable()
   op()
   publish('Scene.ListChanged', { scenes: collection.list() })
@@ -288,7 +290,7 @@ const commands: Commands = {
         invoke('scene_action', {
           action: {
             kind: 'Switch',
-            layers: sceneLayers(scene),
+            layers: sceneLayers(collection.composite(scene)),
             transition: transition.kind,
             duration: transition.durationMs
           }
