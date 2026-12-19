@@ -302,6 +302,8 @@ A négy 1920 × 1080-as H.264-videó és 48 kHz-es AAC-hangsáv dekódolható. A
 
 ## Helyi és GitHub-ellenőrzés · 2026-12-19
 
+A [munkamenet, jelenetek és profilok](https://github.com/spilo-music/StreamStudio/commit/dacfcee) a `rust-rewrite` ágon elérhetők. A [Linux CI](https://github.com/spilo-music/StreamStudio/actions/runs/50501898325) az architektúra-ellenőrzést és a hordozható motor tesztjeit sikeresen lefuttatta.
+
 A [Tauri és Rust szétválasztása](https://github.com/spilo-music/StreamStudio/commit/fda01d7) és a [mentési, motor- és függőségjavítások](https://github.com/spilo-music/StreamStudio/commit/1c04cda) felkerültek a `rust-rewrite` ágra. A [Linux CI](https://github.com/spilo-music/StreamStudio/actions/runs/50500852644) sikeresen lefuttatta az architektúra-ellenőrzést és a hordozható Rust motor tesztjeit. A teljes alkalmazás Linux-portja még nyitott.
 
 | Ellenőrzés | Állapot | Mért eredmény |
