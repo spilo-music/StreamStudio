@@ -2,7 +2,7 @@
 
 ## Greenlight
 
-The Xbox streaming protocol handling in `Frontend/Source/Main/Xbox` and `Frontend/Source/XboxPlayer` was written with reference to Greenlight (https://github.com/unknownskl/greenlight), which is distributed under the MIT license.
+The Xbox streaming protocol handling in `Frontend/Tests/Migration/Xbox` and `Frontend/Source/XboxPlayer` was written with reference to Greenlight (https://github.com/unknownskl/greenlight), which is distributed under the MIT license.
 
 MIT License
 

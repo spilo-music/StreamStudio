@@ -7,6 +7,7 @@
     "dev": "bun run ui && cargo run --locked",
     "ui": "cd Frontend && bun run build",
     "build": "bun run ui && cargo build --locked --release",
+    "check:architecture": "bun Scripts/CheckArchitecture.ts",
     "check:local": "bun Scripts/LocalChecks.ts",
     "check:profiles": "bun run check:outputs --profiles",
     "check:uhd60": "bun run check:outputs --uhd60",

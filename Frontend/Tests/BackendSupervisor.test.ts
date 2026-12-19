@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test'
-import { BackendSupervisor } from '../Source/Main/BackendSupervisor'
-import type { SupervisorOptions } from '../Source/Main/BackendSupervisor'
-import type { IBackendClient } from '../Source/Main/IBackendClient'
+import { BackendSupervisor } from './Migration/BackendSupervisor'
+import type { SupervisorOptions } from './Migration/BackendSupervisor'
+import type { IBackendClient } from './Migration/IBackendClient'
 import type {
   IProcessLauncher,
   LaunchSpecification,
   ManagedProcess
-} from '../Source/Main/IProcessLauncher'
+} from './Migration/IProcessLauncher'
 
 class FakeProcess implements ManagedProcess {
   public killed = false

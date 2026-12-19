@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'bun:test'
-import { AccountService } from '../Source/Main/Accounts/AccountService'
-import { YouTubeClient } from '../Source/Main/Accounts/ProviderClients'
-import { DefaultEndpoints } from '../Source/Main/Accounts/AccountTypes'
+import { AccountService } from './Migration/Accounts/AccountService'
+import { YouTubeClient } from './Migration/Accounts/ProviderClients'
+import { DefaultEndpoints } from './Migration/Accounts/AccountTypes'
 import type {
   SecretVault,
   StoredAccounts,
   StreamInfoInput
-} from '../Source/Main/Accounts/AccountTypes'
-import { loadOAuthConfig, parseOAuthConfig } from '../Source/Main/Accounts/OAuthConfig'
+} from './Migration/Accounts/AccountTypes'
+import { loadOAuthConfig, parseOAuthConfig } from './Migration/Accounts/OAuthConfig'
 
 interface RecordedCall {
   url: string

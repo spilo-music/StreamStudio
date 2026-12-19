@@ -7,8 +7,13 @@ import type {
   EventName,
   ResponseEnvelope
 } from '@Protocol/ProtocolTypes'
-import { IpcRequestError } from './IIpcClient'
-import type { ConnectionState, IIpcClient, RequestOptions, Unsubscribe } from './IIpcClient'
+import { IpcRequestError } from '@Renderer/Services/IIpcClient'
+import type {
+  ConnectionState,
+  IIpcClient,
+  RequestOptions,
+  Unsubscribe
+} from '@Renderer/Services/IIpcClient'
 import type { ISocket, SocketFactory } from './ISocket'
 
 export interface IpcClientOptions {

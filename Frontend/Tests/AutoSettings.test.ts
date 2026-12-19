@@ -6,9 +6,9 @@ import {
   recommend
 } from '../Source/Renderer/Services/AutoSettings'
 import type { HardwareInfo, NetworkResult } from '../Source/Common/SystemContract'
-import { vendorFromId } from '../Source/Main/System/GpuVendor'
-import { measureNetwork, NetworkProbeError, parseSample } from '../Source/Main/System/NetworkProbe'
-import type { ProbeSocket } from '../Source/Main/System/NetworkProbe'
+import { vendorFromId } from './Migration/System/GpuVendor'
+import { measureNetwork, NetworkProbeError, parseSample } from './Migration/System/NetworkProbe'
+import type { ProbeSocket } from './Migration/System/NetworkProbe'
 
 const strong: HardwareInfo = {
   cpuModel: 'Test CPU',

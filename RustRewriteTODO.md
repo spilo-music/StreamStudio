@@ -28,9 +28,10 @@ A pipák az ellenőrzött részfeladatokat jelölik. Minden fejlesztési lépés
 - [x] A felületi technológiák és az elnevezési szabály rögzítése.
 - [ ] Funkcióleltár a régi parancsok, események, Electron-hidak, tesztek és ismert hibák alapján.
 - [ ] Profilok, jelenetek és beállítások verziózott importja másolaton, visszaállítási teszttel.
-- [ ] Függőségek, licencfeltételek és tranzitív csomagok ellenőrzése. CI tiltsa az OBS és Electron bekerülését.
+- [x] A `bun run check:architecture` ellenőrzi az ismert Electron- és OBS-csomagokat, a régi hidakat és a Rust-csomagok függési irányát. A helyi ellenőrzés és a GitHub Actions munkafolyamat is meghívja.
+- [ ] Teljes tranzitív függőség- és licencleltár, első Linux CI-futás ellenőrzése.
 - [x] A kiváltott C++ backend, a Windows-telepítő és a régi buildszkriptek [eltávolítása](https://github.com/spilo-music/StreamStudio/commit/d373cb1). A protokollgenerátor csak TypeScriptet ír, az ikonok az Apps/Desktop/Assets könyvtárban maradtak.
-- [ ] A tesztekhez még szükséges korábbi TypeScript-szolgáltatások migrálása és az Electron-mappák teljes kivezetése.
+- [x] Az Electron Main és Preload mappák eltávolítása. A még szükséges 33 fájl a [migrációs tesztek](Frontend/Tests/Migration) alá került.
 
 **Névhasználat** · Saját mappák és fájlok PascalCase néven készülnek, például `Apps/Desktop/Source/Main.rs`, `Platforms/MacOS/ScreenCapture.rs`. Az eszközök kötött nevei és a generált állományok kivételek. Rust azonosítóknál a nyelvi konvenciók érvényesek.
 
@@ -82,7 +83,8 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 <a id="p2"></a>
 ## 2. Közös Rust motor
 
-- [ ] `Crates/` alatt platformfüggetlen motor, `Platforms/` alatt natív adapterek. A Tauri csak vezérlést és állapotot közvetítsen.
+- [x] Külön Cargo-csomag a közös motornak, a macOS-adapternek és a Tauri alkalmazásnak. A videóprofil és az időbélyegszámítás Apple-típusok nélkül tesztelhető.
+- [ ] A még alkalmazásszintű médiafolyamatok felülvizsgálata, hogy a Tauri réteg csak vezérlést és állapotot közvetítsen.
 - [x] [Közös médiaóra](Crates/StudioEngine/Source/Lib.rs) egész alapú időbélyegekkel, tört FPS és túlcsordulás tesztjeivel.
 - [x] [Egyelemű előnézeti puffer](Crates/StudioEngine/Source/LatestFrame.rs). A megjelenítő a legfrissebb elérhető képet kapja. A rögzítő szál nem vár rá.
 - [ ] A médiaóra bekötése élő forrásokhoz, újrahasznosított pufferek és túlterhelési stratégia a kimenetekhez.
@@ -104,7 +106,8 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [x] Mikrofonválasztás, bemenetenkénti fejhallgató-gomb, a nem támogatott források letiltása, helyi diagnosztikai összefoglaló.
 - [ ] A régi felület minden műveletének igazolása. A [lefedettségi táblázat](#ui-checks) külön jelzi a hiányzó bekötéseket.
 
-- [ ] Electron Main és Preload szolgáltatásainak kiváltása típusos, szűk jogosultságú Tauri parancsokkal és eseményekkel.
+- [x] Az Electron indítását és ablakkezelését Tauri 2 váltotta fel. A Vue a típusos szolgáltatásokat használja, a globális `window.desktop` híd megszűnt.
+- [ ] A régi szolgáltatások funkcióegyezésének ellenőrzése, különösen az OAuth, az Xbox és a frissítések esetében.
 - [x] A main ágról átvett [StudioView](Frontend/Source/Renderer/Views/StudioView.vue), felső sáv, négy panel, régi párbeszédablakok és hét beállítási oldal betöltése.
 - [x] [Tauri-adapter](Frontend/Source/Renderer/Services/NativeStudio.ts), kijelzőválasztás, Record gomb, élő hangerő, némítás és csatornakésleltetés. Felvétel előtt a kívánt bemeneteket engedélyezni kell.
 - [x] [Metal kompozitor](Platforms/MacOS/MetalCompositor.rs) első változata. Egy kijelző fölé 384 × 48 pixeles, átlátszatlan felirat kerül az előnézeten és a mentett fájlban.
@@ -140,7 +143,7 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [x] Korlátozott küldési sor, automatikus újracsatlakozás, friss fejlécek és kulcskép. Torlódáskor csökken a célbitráta, jó kapcsolatnál fokozatosan visszaáll.
 - [x] [Független kimenetek](Platforms/MacOS/OutputControl.rs). A Record és a Go Live bármilyen sorrendben indítható. A fájl kulcsképpel indul, lezáráskor a keverő a videó végéig kiírja a hangot. Az adás leállítása nem módosítja a fájl bitrátáját.
 - [x] Tartós RTMPS-hiba esetén a felület mutatja a próbálkozások számát. A keret kimerítése után az adás újraindítható a felvétel megszakítása nélkül.
-- [x] [Videóprofil](Platforms/MacOS/VideoProfile.rs) a Video lapon. Páros kimeneti méret 320 × 180 és 3840 × 2160 között, egész 1–120 FPS és 23,976 / 29,97 / 59,94 FPS, választható jobb minőségű lekicsinyítés. Az adás és a felvétel képmérete külön választható, az ütemezés közös. A hang órája 48 kHz marad.
+- [x] [Videóprofil](Crates/StudioEngine/Source/VideoProfile.rs) a Video lapon. Páros kimeneti méret 320 × 180 és 3840 × 2160 között, egész 1–120 FPS és 23,976 / 29,97 / 59,94 FPS, választható jobb minőségű lekicsinyítés. Az adás és a felvétel képmérete külön választható, az ütemezés közös. A hang órája 48 kHz marad.
 - [x] Output → Recording folder a Movies mappán belül. A Fit/Fill előnézet beállítása újraindítás után is megmarad.
 - [x] A Video lapon az üres felvételi mező követi az adás felbontását. Eltérő méretnél a Metal közös 16:9-es képet készít, a VideoToolbox kimenetenként méretez.
 - [x] A tört képfrekvenciák időalapja 24000/1001, 30000/1001 és 60000/1001. A képkockaszámból számított időbélyegek a 48 kHz-es hangórához igazodnak.
@@ -219,7 +222,7 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 <a id="ui-checks"></a>
 ## A régi felület ellenőrzése · 2026-12-18
 
-A `main` ág `cae4d79` állapotából mind a 40 Vue-fájl megvan. Közülük 18 módosult, a CaptureView és a LayerControls új. A fájllista önmagában nem igazolja a funkciókat.
+A korábbi StudioView felület megmaradt. Az előnézetet a CaptureView kezeli, a rétegek szerkesztését a LayerControls segíti. A használaton kívüli PreviewCanvas kikerült.
 
 | Terület | Ellenőrzött működés | Nyitott feladat |
 | --- | --- | --- |
@@ -232,7 +235,7 @@ A `main` ág `cae4d79` állapotából mind a 40 Vue-fájl megvan. Közülük 18 
 | Keverő | Mikrofonválasztó, némítás, hangszűrők és a monitor külön útvonalainak egységtesztje | A csatornánkénti monitorozás és a mikrofonváltás fizikai hangpróbája. |
 | Külső szolgáltatások | A natív adapter kódjának ellenőrzése | OAuth, Xbox, automatikus hardver- és hálózatmérés, frissítés |
 
-A [parancsok](README.md#automated-local-checks) közül a gyors kör 28 Bun- és 25 Rust-tesztet futtat. A teljes kör külön WebView-ban dolgozik, élő adás, fájlrögzítés és valódi bemenetek nélkül. A korábbi hardverméréseket alább külön tartjuk nyilván.
+A [parancsok](README.md#automated-local-checks) közül a gyors kör 28 Bun- és 28 Rust-tesztet futtat. A teljes kör külön WebView-ban dolgozik, élő adás, fájlrögzítés és valódi bemenetek nélkül. A korábbi hardverméréseket alább külön tartjuk nyilván.
 
 ### RTMPS-kimaradás a régi felületről
 
@@ -289,6 +292,17 @@ A `bun run check:outputs` külön ideiglenes mappát használ. A fájlválasztó
 | Adás, majd felvétel | 198 | 203 | −21 / −21,1 dB |
 
 A négy 1920 × 1080-as H.264-videó és 48 kHz-es AAC-hangsáv dekódolható. A kimenetek eltérő időpontokban indultak és álltak le, a képszámokból nem számolható képkiesés. A teszt nem mér akusztikus késést.
+
+## Helyi ellenőrzés · 2026-12-19
+
+A változások helyiek. A GitHub Actions futása még nincs ellenőrizve.
+
+| Ellenőrzés | Állapot | Mért eredmény |
+| --- | --- | --- |
+| Electron kiváltása és Rust-csomagok | 🟢 Kész | A macOS-adapter függőségi fájában nincs Tauri. A negatív próba elutasította az Electron, a libobs és a régi ablakobjektum visszavezetését. |
+| Build és tesztek | 🟢 Kész | 236 frontend- és 54 Rust-teszt sikeres, 4 és 8 kihagyva. Desktop, WebView és lint rendben. |
+| Külön macOS-csomag | 🟢 Kész | A 8 kihagyottból 2 Metal-próba külön sikeres. Rétegteszt 301/301 képkocka, a kép és a hang dekódolható. Ez rövid szintetikus mérés. |
+| Helyi RTMPS-kimaradás | 🟢 Kész | Mindkét fogadott szakasz és a 385 képkockás MP4 ellenőrizve. A próbálkozási korlát és a kézi újraindítás működött. |
 
 ## Helyi ellenőrzés · 2026-12-18
 
@@ -430,6 +444,7 @@ A korábbi, kizárólag saját tesztablakot rögzítő `--live-sync-test` külö
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-19 | Helyben elkészült az Electron eltávolítása, a három Rust-csomag és a függőségellenőrzés. | Linux CI ellenőrzése és a fennmaradó régi szolgáltatások leltára. |
 | 2026-12-18 | Külön adás- és felvételi felbontás, három tört FPS-profil, pontos MP4-időalap és RTMP-kapcsolatlezárás. Rövid 1440p és 4K próbák. | 4K60 alatt képkiesés, natív kijelzőterhelés és 120 FPS mérése. |
 | 2026-12-18 | Tartós RTMPS-hiba, kézi újraindítás, egyedi felbontás és FPS, lekicsinyítés, felvételi mappa és macOS-médiaprioritás. | Tört FPS, külön kimeneti méretek és szolgáltatói próba. |
 | 2026-12-18 | Automatikus RTMPS-újracsatlakozás, globális gyorsbillentyűk, menüsávikon, kilépési megerősítés és Fit/Fill előnézet. | Tartós hálózati hiba, háttérben használt billentyűk és további videóprofilok. |

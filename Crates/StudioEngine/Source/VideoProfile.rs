@@ -1,6 +1,5 @@
 //! Video frames and 800-sample audio blocks share a 48 kHz timeline.
-use apple_cf::cm::CMTime;
-use studio_engine::audio::{BLOCK, RATE};
+use crate::audio::{BLOCK, RATE};
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
 #[serde(try_from = "f64")]
@@ -38,8 +37,8 @@ impl Rate {
             self.num
         }
     }
-    pub fn time(self, index: i64) -> CMTime {
-        CMTime::new(index * self.den, self.num)
+    pub fn timestamp(self, index: i64) -> (i64, i32) {
+        (index * self.den, self.num)
     }
     pub fn slot(self, nanos: u128) -> u128 {
         nanos * self.num as u128 / (1_000_000_000 * self.den as u128)

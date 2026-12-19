@@ -1,5 +1,4 @@
 import { defineStore } from 'pinia'
-import type { SupervisorStatus } from '@Common/BridgeContract'
 import type { StatsSnapshot, SystemGetInfoResponse } from '@Protocol/ProtocolTypes'
 import type { ConnectionState, Unsubscribe } from '@Renderer/Services/IIpcClient'
 import { appendSample, sampleFrom } from '@Renderer/Services/StreamHealth'
@@ -7,7 +6,6 @@ import type { HealthSample } from '@Renderer/Services/StreamHealth'
 
 interface ConnectionStoreState {
   connection: ConnectionState
-  supervisor: SupervisorStatus | null
   stats: StatsSnapshot | null
   health: HealthSample[]
   backendInfo: SystemGetInfoResponse | null
@@ -17,7 +15,6 @@ interface ConnectionStoreState {
 export const useConnectionStore = defineStore('connection', {
   state: (): ConnectionStoreState => ({
     connection: 'Disconnected',
-    supervisor: null,
     stats: null,
     health: [],
     backendInfo: null,
@@ -27,11 +24,11 @@ export const useConnectionStore = defineStore('connection', {
     isOnline: (state): boolean => state.connection === 'Connected'
   },
   actions: {
-    async initialize(): Promise<void> {
+    initialize(): void {
       if (this.subscriptions.length > 0) {
         return
       }
-      const { ipcClient, desktop } = this.services
+      const { ipcClient } = this.services
       this.subscriptions.push(
         ipcClient.onStateChange((state) => {
           this.connection = state
@@ -47,15 +44,8 @@ export const useConnectionStore = defineStore('connection', {
             snapshot.streamState === 'Live' || snapshot.streamState === 'Reconnecting'
               ? appendSample(this.health, sampleFrom(snapshot, Date.now()))
               : []
-        }),
-        desktop.onSupervisorStatus((status) => {
-          this.supervisor = status
-          if (status.state === 'Running') {
-            ipcClient.retryNow()
-          }
         })
       )
-      this.supervisor = await desktop.getSupervisorStatus()
       ipcClient.connect()
     },
     async loadBackendInfo(): Promise<void> {

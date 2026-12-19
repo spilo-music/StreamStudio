@@ -247,15 +247,12 @@ impl Preview {
 }
 
 pub fn render(
-    window: &tauri::WebviewWindow,
+    parent: &NSView,
     bounds: Bounds,
     pixels: Option<&[u8]>,
     frame: impl FnOnce() -> Option<CVPixelBuffer>,
 ) -> Result<bool, &'static str> {
     let mtm = MainThreadMarker::new().ok_or("Metal requires AppKit main thread")?;
-    let ptr = window.ns_view().map_err(|_| "No native view")?;
-    // SAFETY: Tauri owns this live AppKit view on the main thread for the call.
-    let parent = unsafe { &*ptr.cast::<NSView>() };
     if !parent.window().is_some_and(|host| {
         host.occlusionState()
             .contains(objc2_app_kit::NSWindowOcclusionState::Visible)

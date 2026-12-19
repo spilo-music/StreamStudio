@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { YouTubeClient } from '../Source/Main/Accounts/ProviderClients'
-import { DefaultEndpoints } from '../Source/Main/Accounts/AccountTypes'
+import { YouTubeClient } from './Migration/Accounts/ProviderClients'
+import { DefaultEndpoints } from './Migration/Accounts/AccountTypes'
 import type { StreamInfoInput } from '../Source/Common/AccountContract'
 
 function info(): StreamInfoInput {

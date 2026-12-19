@@ -1,30 +1,7 @@
 import type { DesktopBridge } from '@Common/BridgeContract'
-import { BrowserSocket } from './BrowserSocket'
-import { FrameClient } from './FrameClient'
-import { WebCodecsVideoDecoder } from './WebCodecsVideoDecoder'
-import type { IFrameClient } from './IFrameClient'
-import { IpcClient } from './IpcClient'
 import type { IIpcClient } from './IIpcClient'
 
-export class ServiceContainer {
-  public constructor(
-    public readonly ipcClient: IIpcClient,
-    public readonly frameClient: IFrameClient,
-    public readonly desktop: DesktopBridge
-  ) {}
-
-  public static create(desktop: DesktopBridge): ServiceContainer {
-    const ipcClient = new IpcClient(
-      async () => (await desktop.getBackendEndpoint()).url,
-      (url) => new BrowserSocket(url),
-      { requestTimeoutMs: 15000, reconnectInitialDelayMs: 250, reconnectMaxDelayMs: 1500 }
-    )
-    const frameClient = new FrameClient(
-      async () => (await desktop.getBackendEndpoint()).frameUrl,
-      (url) => new BrowserSocket(url),
-      (onFrame) => new WebCodecsVideoDecoder(onFrame),
-      { reconnectInitialDelayMs: 250, reconnectMaxDelayMs: 1500 }
-    )
-    return new ServiceContainer(ipcClient, frameClient, desktop)
-  }
+export interface ServiceContainer {
+  readonly ipcClient: IIpcClient
+  readonly desktop: DesktopBridge
 }

@@ -1,7 +1,15 @@
-import type { SupervisorState, SupervisorStatus, Unsubscribe } from '@Common/BridgeContract'
+import type { Unsubscribe } from '@Common/BridgeContract'
 import type { IBackendClient } from './IBackendClient'
 import type { IBackoffPolicy } from './IBackoffPolicy'
 import type { IProcessLauncher, ManagedProcess } from './IProcessLauncher'
+
+export type SupervisorState = 'Stopped' | 'Starting' | 'Running' | 'Restarting' | 'Failed'
+
+export interface SupervisorStatus {
+  state: SupervisorState
+  restartCount: number
+  lastExitCode: number | null
+}
 
 export interface SupervisorOptions {
   executable: string

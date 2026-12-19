@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { buildReport, lastLines, redact } from '../Source/Main/Diagnostics/Report'
+import { buildReport, lastLines, redact } from './Migration/Diagnostics/Report'
 
 const home = 'C:\\Users\\Gellert'
 
@@ -29,7 +29,7 @@ describe('diagnostic report', () => {
     const report = buildReport({
       generatedAt: '2026-11-10T10:00:00.000Z',
       appVersion: '0.3.8',
-      versions: { Electron: '45.0.0' },
+      versions: { Tauri: '2.0.0' },
       system: { Memory: '16 GB' },
       install: `Installed copy in ${home}\\AppData\\Local\\Programs\\StreamStudio`,
       updates: 'idle, current 0.3.8, available none',

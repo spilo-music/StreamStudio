@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { chooseCaptureWidth } from '../Source/Renderer/Services/PreviewSizing'
+import { chooseCaptureWidth } from './Migration/Transport/PreviewSizing'
 
 describe('chooseCaptureWidth', () => {
   test('rounds the displayed pixel width up to a step', () => {

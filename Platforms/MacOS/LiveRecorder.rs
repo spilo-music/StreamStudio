@@ -1,3 +1,4 @@
+use crate::FrameTime;
 use crate::timings::Stage;
 use studio_engine::{
     filters::{Chain, Settings},
@@ -41,6 +42,7 @@ const TICKS: i64 = BLOCK as i64;
 
 #[derive(Clone, Default)]
 pub struct Inputs {
+    pub trace_errors: bool,
     pub profile: VideoProfile,
     pub recording_kbps: Option<u32>,
     pub broadcast: Option<crate::network_output::Options>,
@@ -317,6 +319,7 @@ impl Recording {
             audio_drops,
         };
         let (ready, wait) = mpsc::channel();
+        let trace_errors = inputs.trace_errors;
         let worker = thread::Builder::new()
             .name("StudioRecorder".into())
             .spawn(move || {
@@ -324,7 +327,7 @@ impl Recording {
                 let _activity = OutputActivity::begin();
                 recorder.run(path, size, ready).map_err(|e| {
                     let text = e.to_string();
-                    if crate::layer_probe() {
+                    if trace_errors {
                         eprintln!("Recorder failed: {text}");
                     }
                     let _ = errors.send(text.clone());
@@ -624,7 +627,7 @@ impl Output {
                 );
                 // Pass the native sample straight to AVAssetWriter without copying the AVCC payload.
                 let sample = Stage::FileEncode.measure(|| {
-                    tauri::async_runtime::block_on(file.encoder.encode_frame_async(
+                    futures_executor::block_on(file.encoder.encode_frame_async(
                         input,
                         pts,
                         CMTime::INVALID,
@@ -766,7 +769,7 @@ const MEDIA_QOS: [(&str, u32, i32); 5] = [
     ("Idle", 0x09, 0),
 ];
 static PRIORITY: AtomicU8 = AtomicU8::new(2);
-pub(crate) fn set_media_priority(name: &str) -> std::result::Result<(), String> {
+pub fn set_media_priority(name: &str) -> std::result::Result<(), String> {
     let index = MEDIA_QOS
         .iter()
         .position(|entry| entry.0 == name)

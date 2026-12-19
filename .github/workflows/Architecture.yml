@@ -1,0 +1,18 @@
+name: Architecture
+on:
+  pull_request:
+  push:
+    branches: [rust-rewrite]
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun run check:architecture
+      - run: cargo test --locked -p studio-engine

@@ -25,17 +25,10 @@ const ignore = () => Promise.resolve()
 const subscribe = () => noop
 const hotkeyListeners = new Set<(action: string) => void>()
 export const desktop: DesktopBridge = {
-  getBackendEndpoint: unavailable,
-  getSupervisorStatus: () =>
-    Promise.resolve({ state: 'Running', restartCount: 0, lastExitCode: null }),
   pickFile: () => invoke<string | null>('pick_movie'),
   setCaptureProtection: (enabled) => invoke('protect_window', { enabled }),
   setAppPreferences: ({ confirmExit, showTrayIcon, processPriority }) =>
     invoke('set_app_preferences', { confirmExit, showTrayIcon, processPriority }),
-  onSupervisorStatus: subscribe,
-  importPreviewSurface: unavailable,
-  releasePreviewSurface: ignore,
-  drawPreviewSurface: () => false,
   getAccounts: () => Promise.resolve([]),
   linkAccount: unavailable,
   cancelAccountLink: unavailable,
@@ -411,7 +404,6 @@ export function nativeServices(): ServiceContainer {
   }
   return {
     desktop,
-    ipcClient: client,
-    frameClient: { connect: noop, disconnect: noop, onFrame: subscribe }
+    ipcClient: client
   }
 }

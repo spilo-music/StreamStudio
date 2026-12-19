@@ -10,6 +10,14 @@
 
 The default branch is the macOS prototype. The original Vue StudioView from main loads at startup, including the scene and source panels, mixer, preview, settings and dialogs. NativeStudio connects the Pinia stores to Tauri. Scene edits persist in the local WebView profile. The Metal compositor mixes screen, camera, movie and bitmap layers using 1920 × 1080 scene coordinates. The output resolution and frame rate are configurable. Accounts and updates still need native services. The original Windows backend and installer remain on main. TypeScript migration tests still use selected legacy services.
 
+## Rust workspace
+
+- `Crates/StudioEngine` owns portable video profiles, timing, audio processing and streaming.
+- `Platforms/MacOS` implements Apple capture, Metal rendering and encoding. Run `cargo test --locked -p studio-macos` on macOS without building the UI.
+- `Apps/Desktop` connects the Vue renderer to the engine and macOS adapter through Tauri 2.
+
+Run `bun run check:architecture` to check package boundaries, legacy bridge imports and known Electron and OBS dependencies.
+
 ## Local development
 
 Use macOS 15+, Rust stable (2024 edition), Apple Command Line Tools with Swift, and Bun 1.3+. Run from the repository root.
@@ -21,7 +29,7 @@ bun run dev
 
 Open **Preview options** in the Stream Preview header and choose **Create test clip** to check the hardware H.264 encoder without granting screen or microphone access. This writes a two-second 1080p60 MP4 with stereo AAC to Movies/StreamStudio. The top strip flashes white at 0.5 and 1.5 seconds, accompanied by short tones. This button requires a hardware encoder. It does not measure live capture throughput.
 
-Run `cargo test -p studio-engine` for the portable clock, signal and preview buffer tests. After building the renderer, run `cargo test -p streamstudio encode_calibration_clip -- --ignored --nocapture` on a Mac to write a temporary clip and verify that a second write cannot overwrite it. The test prints the file path for playback checks.
+Run `cargo test -p studio-engine` for the portable clock, signal and preview buffer tests. Run `cargo test -p studio-macos encode_calibration_clip -- --ignored --nocapture` on a Mac to write a temporary clip and verify that a second write cannot overwrite it. The test prints the file path for playback checks.
 
 ## Automated local checks
 
@@ -185,13 +193,13 @@ With the listener running, use `STREAMSTUDIO_TEST_PORT=19420 STREAMSTUDIO_TEST_S
 
 Unmute Desktop Audio or Microphone in the original mixer before starting the first output. Both default to muted. During recording or streaming, adjust gain (0–200%), mute or set the channel delay (0–2000 ms) in audio settings. Stop both outputs to enable an input left off at startup. The peak and RMS meters report the loudest packet in each 50 ms interval. Each input clock adjusts the resampled packet length by up to one sample to compensate for slow drift. The Rust mixer places mono or stereo PCM16, packed PCM24 or Float32 packets on the video timeline, resamples to 48 kHz, sums the two inputs and clamps the result before AAC encoding. It buffers 250 ms of sound to accommodate late packets. The recording contains a single stereo mix. Starting a recording automatically stops silent preview. Stop recording before opening the MP4 in Movies/StreamStudio. Record only content you have permission to capture.
 
-Run `bun run test` for the Rust and frontend suites. Run `bun run lint` after building the UI. The Windows PowerShell updater tests run only on Windows. The old Electron main and preload sources are outside the Tauri build and type checks.
+Run `bun run test` for the Rust and frontend suites. Run `bun run lint` after building the UI. The Windows PowerShell updater tests run only on Windows. Legacy TypeScript services and transport fixtures live under `Frontend/Tests/Migration`. Keep them out of application imports.
 
 ### Optional acoustic test
 
-Run `cargo test --locked -p streamstudio live_microphone_filters -- --ignored --nocapture` for six seconds of microphone level checks. Set `STREAMSTUDIO_SPEECH_TEST=1` for a 15-second speech check and speak normally with short pauses. It checks for a nonzero signal after the voice preset. Neither mode plays or saves microphone audio.
+Run `cargo test --locked -p studio-macos live_microphone_filters -- --ignored --nocapture` for six seconds of microphone level checks. Set `STREAMSTUDIO_SPEECH_TEST=1` for a 15-second speech check and speak normally with short pauses. It checks for a nonzero signal after the voice preset. Neither mode plays or saves microphone audio.
 
-Place a headphone cup near the default microphone and allow microphone and screen capture access. Run `STREAMSTUDIO_REQUIRE_LOOPBACK=1 cargo test -p streamstudio live_audio_inputs -- --ignored --nocapture`. The test plays three quiet 100 ms tones, compares their midpoints in the incoming system and microphone streams, and requires all three offsets to stay below 20 ms in magnitude. Analysis uses approximately 5 ms windows. Only the generated reference WAV is temporarily written to disk. The test does not change the default output or volume. Without the environment flag, missing acoustic coupling is reported separately from input delivery.
+Place a headphone cup near the default microphone and allow microphone and screen capture access. Run `STREAMSTUDIO_REQUIRE_LOOPBACK=1 cargo test -p studio-macos live_audio_inputs -- --ignored --nocapture`. The test plays three quiet 100 ms tones, compares their midpoints in the incoming system and microphone streams, and requires all three offsets to stay below 20 ms in magnitude. Analysis uses approximately 5 ms windows. Only the generated reference WAV is temporarily written to disk. The test does not change the default output or volume. Without the environment flag, missing acoustic coupling is reported separately from input delivery.
 
 ## Native preview and live recording checks
 
@@ -216,5 +224,5 @@ Each run stops after four seconds by default (override with `STREAMSTUDIO_TEST_S
 ## Device and compositor checks
 
 - With a camera connected, run `cargo run --locked -- --camera-test="Exact camera name"` from a graphical session. Use the debug app bundle for macOS permission prompts. This check counts frames for five seconds and reports dimensions without saving images. A missing or ambiguous name fails without falling back to another device.
-- Run `cargo test -p streamstudio scene_renderer:: -- --ignored --nocapture --test-threads=1` on a Mac with Metal and hardware H.264. The pixel test checks rotation, crop, opacity and surface reuse. The recording test prints the temporary movie path.
+- Run `cargo test -p studio-macos scene_renderer:: -- --ignored --nocapture --test-threads=1` on a Mac with Metal and hardware H.264. The pixel test checks rotation, crop, opacity and surface reuse. The recording test prints the temporary movie path.
 - For the original Windows implementation, see the [0.3.28 development guide](https://github.com/spilo-music/StreamStudio/blob/cae4d79/README.md).

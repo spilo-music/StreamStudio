@@ -12,7 +12,6 @@ import { StudioPreset } from './Theme/StudioPreset'
 import './Styles/Main.css'
 
 const services = nativeServices()
-window.desktop = services.desktop
 const pinia = createPinia()
 pinia.use(() => ({ services: markRaw(services) }))
 

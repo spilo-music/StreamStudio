@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { reactive } from 'vue'
 import { IpcRequestError } from '../Source/Renderer/Services/IIpcClient'
-import { IpcClient } from '../Source/Renderer/Services/IpcClient'
-import type { ISocket } from '../Source/Renderer/Services/ISocket'
+import { IpcClient } from './Migration/Transport/IpcClient'
+import type { ISocket } from './Migration/Transport/ISocket'
 
 class FakeSocket implements ISocket {
   public onopen: (() => void) | null = null

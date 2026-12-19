@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
-import { parseAvcCodec, toAvcSample } from '../Source/Renderer/Services/AvcCodec'
-import { FrameClient } from '../Source/Renderer/Services/FrameClient'
-import type { IVideoDecoder, PreviewFrameData } from '../Source/Renderer/Services/IFrameClient'
-import type { ISocket } from '../Source/Renderer/Services/ISocket'
+import { parseAvcCodec, toAvcSample } from './Migration/Transport/AvcCodec'
+import { FrameClient } from './Migration/Transport/FrameClient'
+import type { IVideoDecoder, PreviewFrameData } from './Migration/Transport/IFrameClient'
+import type { ISocket } from './Migration/Transport/ISocket'
 
 class FakeSocket implements ISocket {
   public onopen: (() => void) | null = null

@@ -53,7 +53,7 @@ impl WarmEncoder {
             .as_ref()
             .and_then(|color| color.convert(&pixel))
             .unwrap_or(pixel);
-        let sample = tauri::async_runtime::block_on(session.encode_frame_async(
+        let sample = futures_executor::block_on(session.encode_frame_async(
             pixel,
             fps.time(-1),
             CMTime::INVALID,

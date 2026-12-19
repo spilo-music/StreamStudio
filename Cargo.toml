@@ -1,3 +1,14 @@
 [workspace]
-members = ["Apps/Desktop", "Crates/StudioEngine"]
+members = ["Apps/Desktop", "Crates/StudioEngine", "Platforms/MacOS"]
 resolver = "3"
+
+[workspace.package]
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+studio-engine = { path = "Crates/StudioEngine" }
+serde = { version = "1", features = ["derive"] }
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false }
+objc2-app-kit = { version = "0.3", default-features = false }

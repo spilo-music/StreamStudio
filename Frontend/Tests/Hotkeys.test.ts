@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { toAccelerator } from '../Source/Main/Hotkeys/Accelerator'
+import { toAccelerator } from './Migration/Hotkeys/Accelerator'
 import { neighbourScene } from '../Source/Renderer/Services/UseHotkeyActions'
 
 describe('global hotkey accelerators', () => {

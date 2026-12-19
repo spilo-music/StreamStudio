@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test'
-import { AccountService } from '../Source/Main/Accounts/AccountService'
-import type { RedirectSession } from '../Source/Main/Accounts/AccountService'
-import { DefaultEndpoints } from '../Source/Main/Accounts/AccountTypes'
-import type { SecretVault, StoredAccounts } from '../Source/Main/Accounts/AccountTypes'
-import { startLoopbackRedirect } from '../Source/Main/Accounts/LoopbackRedirect'
-import { parseOAuthConfig } from '../Source/Main/Accounts/OAuthConfig'
+import { AccountService } from './Migration/Accounts/AccountService'
+import type { RedirectSession } from './Migration/Accounts/AccountService'
+import { DefaultEndpoints } from './Migration/Accounts/AccountTypes'
+import type { SecretVault, StoredAccounts } from './Migration/Accounts/AccountTypes'
+import { startLoopbackRedirect } from './Migration/Accounts/LoopbackRedirect'
+import { parseOAuthConfig } from './Migration/Accounts/OAuthConfig'
 
 interface Call {
   url: string

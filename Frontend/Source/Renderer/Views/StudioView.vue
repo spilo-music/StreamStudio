@@ -103,7 +103,7 @@ watch(
   () => [settings.current.general.globalHotkeys, JSON.stringify(settings.current.hotkeys)],
   () => {
     const bindings = settings.current.general.globalHotkeys ? globalBindings() : []
-    void window.desktop
+    void settings.services.desktop
       .setGlobalHotkeys(bindings)
       .then((failed) => {
         if (failed.length > 0) {
@@ -129,7 +129,7 @@ const protectWindow = computed(() =>
 watch(
   protectWindow,
   (hidden) => {
-    void window.desktop.setCaptureProtection(hidden).catch((e: unknown) => {
+    void settings.services.desktop.setCaptureProtection(hidden).catch((e: unknown) => {
       ui.reportError(e)
     })
   },
@@ -145,7 +145,7 @@ watch(
       settings.current.general.language
     ] as const,
   ([confirmExit, showTrayIcon, processPriority, language]) => {
-    void window.desktop
+    void settings.services.desktop
       .setAppPreferences({ confirmExit, showTrayIcon, processPriority, language })
       .catch((error: unknown) => {
         ui.reportError(error)
@@ -218,7 +218,7 @@ watch(isOnline, (online) => {
 
 onMounted(() => {
   window.addEventListener('keydown', handleKey)
-  unsubscribeGlobal = window.desktop.onGlobalHotkey((action) => {
+  unsubscribeGlobal = settings.services.desktop.onGlobalHotkey((action) => {
     if (dialog.value !== null) return
     lastGlobalPress.set(action, Date.now())
     hotkeyActions.run(action as HotkeyAction)
@@ -226,7 +226,7 @@ onMounted(() => {
   scenes.initialize()
   audio.initialize()
   output.initialize()
-  void connection.initialize()
+  connection.initialize()
   void accounts.initialize()
   void xbox.initialize()
   void updates.initialize().then(() => updates.showWhatsNew())

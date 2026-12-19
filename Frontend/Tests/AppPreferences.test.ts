@@ -1,7 +1,7 @@
 import { constants } from 'node:os'
 import { describe, expect, test } from 'bun:test'
 import { isAppPreferences, ProcessPriorities } from '../Source/Common/AppPreferences'
-import { priorityLevel } from '../Source/Main/ProcessPriority'
+import { priorityLevel } from './Migration/ProcessPriority'
 
 describe('app preferences', () => {
   test('accepts a complete, valid set and rejects anything else', () => {

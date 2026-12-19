@@ -13,7 +13,7 @@ const ui = useUiStore()
 
 async function copyReport(): Promise<void> {
   try {
-    await window.desktop.copyDiagnostics()
+    await ui.services.desktop.copyDiagnostics()
     ui.notify(t('The report is copied. Paste it where you report the problem.'), 'info')
   } catch (error) {
     ui.reportError(error)

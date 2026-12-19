@@ -1,3 +1,4 @@
+use crate::FrameTime;
 use crate::live_recorder::control::WarmEncoder;
 use apple_cf::cf::{CFDictionary, CFNumber, CFString};
 use apple_cf::cm::{CMSampleBuffer, CMVideoParameterSets};
@@ -63,7 +64,7 @@ pub struct Broadcast {
     drops: Arc<std::sync::atomic::AtomicU64>,
 }
 impl Broadcast {
-    pub fn attach(
+    pub(crate) fn attach(
         opts: Options,
         status: Arc<Status>,
         warm: WarmEncoder,
@@ -163,7 +164,7 @@ impl Broadcast {
                             let force = status.force_key() || count == 0 || resume;
                             resume = false;
                             crate::timings::Stage::StreamEncode.measure(|| {
-                                tauri::async_runtime::block_on(
+                                futures_executor::block_on(
                                     encoder.encode_frame_async(
                                         buffer,
                                         fps.time(index),

@@ -3,19 +3,13 @@ import { request } from 'node:http'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describeError } from '../Source/Main/Xbox/DescribeError'
-import { PlayerServer } from '../Source/Main/Xbox/PlayerServer'
-import type { PlayerBackend } from '../Source/Main/Xbox/PlayerServer'
+import { describeError } from './Migration/Xbox/DescribeError'
+import { PlayerServer } from './Migration/Xbox/PlayerServer'
+import type { PlayerBackend } from './Migration/Xbox/PlayerServer'
 import { fitRect, parseEnhance, sharpnessFor } from '../Source/XboxPlayer/Enhance'
-import {
-  XboxApi,
-  XboxApiError,
-  deviceInfo,
-  sdpBody,
-  sessionBody
-} from '../Source/Main/Xbox/XboxApi'
-import { XboxService } from '../Source/Main/Xbox/XboxService'
-import type { XboxAuthPort } from '../Source/Main/Xbox/XboxService'
+import { XboxApi, XboxApiError, deviceInfo, sdpBody, sessionBody } from './Migration/Xbox/XboxApi'
+import { XboxService } from './Migration/Xbox/XboxService'
+import type { XboxAuthPort } from './Migration/Xbox/XboxService'
 import {
   clientMetadataPacket,
   expandRemoteCandidates,
@@ -633,7 +627,7 @@ describe('video enhancement settings', () => {
 
 describe('XboxAuth generation race', () => {
   test('a stale sign-in does not wipe a different, already-linked account', async () => {
-    const { XboxAuth } = await import('../Source/Main/Xbox/XboxAuth')
+    const { XboxAuth } = await import('./Migration/Xbox/XboxAuth')
     const { default: UserTokenCtor } = await import('xal-node/dist/lib/tokens/usertoken.js')
     type UserTokenData = ConstructorParameters<typeof UserTokenCtor>[0]
     const validToken: UserTokenData = {

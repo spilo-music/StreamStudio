@@ -23,6 +23,13 @@ pub struct Display {
     height: u32,
 }
 
+pub fn microphones() -> Vec<(String, String)> {
+    screencapturekit::audio_devices::AudioInputDevice::list()
+        .into_iter()
+        .map(|d| (d.id, d.name))
+        .collect()
+}
+
 pub fn displays() -> Result<Vec<Display>> {
     Ok(SCShareableContent::get()?
         .displays()
@@ -457,7 +464,7 @@ impl Session {
 
     pub fn gpu_frame(
         &self,
-        window: &tauri::WebviewWindow,
+        window: &objc2_app_kit::NSView,
         bounds: crate::metal_preview::Bounds,
     ) -> Result<bool> {
         if let Ok(error) = self.errors.try_recv() {

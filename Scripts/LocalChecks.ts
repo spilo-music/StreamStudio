@@ -38,6 +38,7 @@ async function check(name: string, cmd: string[], cwd = '.', marker?: string) {
   )
 }
 
+await check('Architecture', ['bun', 'run', 'check:architecture'])
 if (args.includes('--quick')) {
   await check(
     'Adapter',

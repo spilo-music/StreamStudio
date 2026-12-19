@@ -1,32 +1,13 @@
-#[cfg(target_os = "macos")]
-#[path = "../../../Platforms/MacOS/Aac.rs"]
-mod aac;
-#[cfg(target_os = "macos")]
-#[path = "../../../Platforms/MacOS/ColorEffects.rs"]
-mod color_effects;
+use studio_engine::video_profile;
+use studio_macos::{
+    calibration, capture, live_recorder, metal_preview, network_output, scene_renderer,
+    video_sources,
+};
 #[path = "DesktopSettings.rs"]
 mod desktop_settings;
-#[cfg(target_os = "macos")]
-#[path = "../../../Platforms/MacOS/MovieAudio.rs"]
-mod movie_audio;
-#[cfg(target_os = "macos")]
-#[path = "../../../Platforms/MacOS/NetworkOutput.rs"]
-mod network_output;
-#[cfg(target_os = "macos")]
-#[path = "../../../Platforms/MacOS/SceneRenderer.rs"]
-mod scene_renderer;
-#[cfg(target_os = "macos")]
-#[path = "../../../Platforms/MacOS/FrameTimings.rs"]
-mod timings;
-#[cfg(target_os = "macos")]
-#[path = "../../../Platforms/MacOS/VideoSources.rs"]
-mod video_sources;
 #[tauri::command]
 async fn microphones() -> Vec<(String, String)> {
-    screencapturekit::audio_devices::AudioInputDevice::list()
-        .into_iter()
-        .map(|d| (d.id, d.name))
-        .collect()
+    capture::microphones()
 }
 #[tauri::command]
 async fn cameras() -> Result<Vec<video_sources::CameraInfo>> {
@@ -44,26 +25,6 @@ fn pick_movie() -> Result<Option<String>> {
     }
     video_sources::pick_movie()
 }
-#[cfg(target_os = "macos")]
-#[path = "../../../Platforms/MacOS/MetalCompositor.rs"]
-mod compositor;
-#[cfg(target_os = "macos")]
-#[path = "../../../Platforms/MacOS/LiveRecorder.rs"]
-mod live_recorder;
-#[path = "../../../Platforms/MacOS/VideoProfile.rs"]
-mod video_profile;
-
-#[cfg(target_os = "macos")]
-#[path = "../../../Platforms/MacOS/MetalPreview.rs"]
-mod metal_preview;
-
-#[cfg(target_os = "macos")]
-#[path = "../../../Platforms/MacOS/Calibration.rs"]
-mod calibration;
-
-#[cfg(target_os = "macos")]
-#[path = "../../../Platforms/MacOS/ScreenCapture.rs"]
-mod capture;
 
 #[cfg(not(target_os = "macos"))]
 compile_error!("The first capture adapter requires macOS 15 or newer.");
@@ -154,9 +115,14 @@ fn gpu_frame(
         Err(std::sync::TryLockError::WouldBlock) => return Ok(false),
         Err(_) => return Err("Capture unavailable".into()),
     };
+    let _main = objc2::MainThreadMarker::new().ok_or("Preview requires main thread")?;
+    let ptr = window.ns_view().map_err(|_| "No native view")?;
+    // SAFETY: the live WebView owns this NSView for the synchronous main-thread call.
+    let view =
+        unsafe { ptr.cast::<objc2_app_kit::NSView>().as_ref() }.ok_or("Missing native view")?;
     slot.as_ref()
         .ok_or("Capture inactive")?
-        .gpu_frame(&window, bounds)
+        .gpu_frame(view, bounds)
         .map_err(|e| e.to_string())
 }
 
@@ -610,6 +576,7 @@ async fn start(
             target,
             path,
             live_recorder::Inputs {
+                trace_errors: layer_probe(),
                 profile: profile.validate()?,
                 recording_kbps,
                 port,

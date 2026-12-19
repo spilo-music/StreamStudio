@@ -1,5 +1,8 @@
 //! Portable timing and calibration sources for StreamStudio.
 
+#[path = "VideoProfile.rs"]
+pub mod video_profile;
+
 #[path = "TestSignal.rs"]
 pub mod test_signal;
 

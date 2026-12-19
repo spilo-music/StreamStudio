@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { ExponentialBackoffPolicy } from '../Source/Main/ExponentialBackoffPolicy'
+import { ExponentialBackoffPolicy } from './Migration/ExponentialBackoffPolicy'
 
 describe('ExponentialBackoffPolicy', () => {
   test('doubles until the cap', () => {

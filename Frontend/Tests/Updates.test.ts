@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { UpdateStatus } from '../Source/Common/UpdateContract'
-import { writeApplyFiles } from '../Source/Main/Updates/ApplyUpdate'
+import { writeApplyFiles } from './Migration/Updates/ApplyUpdate'
 import {
   compareVersions,
   componentsToDownload,
@@ -13,11 +13,11 @@ import {
   parseInstalledState,
   parseManifest,
   stateAfter
-} from '../Source/Main/Updates/UpdateManifest'
-import type { UpdateManifest } from '../Source/Main/Updates/UpdateManifest'
-import { resolveUpdateUrl } from '../Source/Main/Updates/UpdateConfig'
-import { UpdateService } from '../Source/Main/Updates/UpdateService'
-import { verifyManifest } from '../Source/Main/Updates/UpdateSignature'
+} from './Migration/Updates/UpdateManifest'
+import type { UpdateManifest } from './Migration/Updates/UpdateManifest'
+import { resolveUpdateUrl } from './Migration/Updates/UpdateConfig'
+import { UpdateService } from './Migration/Updates/UpdateService'
+import { verifyManifest } from './Migration/Updates/UpdateSignature'
 
 setDefaultTimeout(60_000)
 

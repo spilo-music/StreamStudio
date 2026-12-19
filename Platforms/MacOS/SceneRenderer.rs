@@ -1,4 +1,5 @@
 //! A single Metal-backed Core Image pass produces both preview and encoder input.
+use crate::FrameTime;
 use crate::timings::Stage;
 use crate::video_profile::{Rate, VideoProfile};
 use crate::{
