@@ -18,6 +18,10 @@ The default branch is the macOS prototype. The original Vue StudioView from main
 
 Run `bun run check:architecture` to check package boundaries, legacy bridge imports and known Electron and OBS dependencies.
 
+## Dependency inventory
+
+Run `bun install --frozen-lockfile` in the root, `Frontend` and `Server` and build once to cache Rust packages. From the root, run `bun Scripts/DependencyInventory.ts > /tmp/StreamStudioLicenses.json` for the host Cargo graph and installed Bun packages. The report lists declared licenses. Review distribution terms and other targets separately. Run `bun audit` in each of the three Bun projects after dependency updates.
+
 ## Local development
 
 Use macOS 15+, Rust stable (2024 edition), Apple Command Line Tools with Swift, and Bun 1.3+. Run from the repository root.
@@ -56,6 +60,8 @@ The RTMPS check also needs OpenSSL. It generates a one-day CA and server certifi
 
 ## Desktop preferences
 
+Settings are versioned in WebView storage. Legacy settings upgrade on the next save. Both snapshots omit destination keys. Failed saves leave the dialog open and the active settings unchanged.
+
 Assign shortcuts in **Settings → Hotkeys** and enable **Hotkeys in the background** in General. Use function keys or modified combinations. Meta means Command, Ctrl means Control. A conflicting shortcut remains unavailable globally. Backspace clears a binding. The general UI test briefly reserves Control + Shift + Command + F8 and restores the disabled state in its private profile.
 
 **Advanced → Media priority** sets the macOS scheduling priority of newly created video workers. Normal preserves the original user-initiated QoS. Lower settings can increase dropped frames. The interface and system audio callbacks retain their own scheduling.
@@ -66,7 +72,7 @@ When sizes differ, the preview shows the common 16:9 scene. Studio renders once 
 
 ## Scenes and sources
 
-Use the original Scenes and Sources panels to add, rename, reorder and remove items while stopped. StreamStudio saves the active scene, source settings, visibility, lock state, list order and selected display in `streamstudio.scenes.v1` in local storage. Invalid documents are copied to a timestamped recovery key before defaults are restored. Clearing the app's WebView data removes the scenes.
+Use the original Scenes and Sources panels to add, rename, reorder and remove items while stopped. StreamStudio saves the active scene, source settings, visibility, lock state, list order and selected display in `streamstudio.scenes.v1` in local storage. On load the app tries the primary document, then the validated `.previous` copy, then defaults. Invalid scene data is retained under `.invalid.latest` when space permits. A failed write blocks live switching, and a rejected switch restores the previous selection. Clearing the app's WebView data removes the scenes.
 
 - **Display Capture** uses the display selected under **Displays**.
 - **Window Capture** uses **Windows** and an explicit choice in Stream Preview. The app checks the owner process and window ID before capture. Select the window again after switching scenes or restarting. Window titles and process IDs are excluded from the saved scene.
@@ -95,7 +101,7 @@ When recording and streaming use the same fixed bitrate, a two-second keyframe i
 
 Studio converts each incoming Metal surface to NV12 on a worker while the encoders handle the previous frame. Both encoders can read that buffer. Studio supplies the NV12 layout to VideoToolbox and checks the initial encoder pool for the expected size, format and IOSurface support. If rejected, it keeps the bounded studio pool. The log shows `Native encoder pool=true` when the check passes. If conversion is unavailable they fall back to BGRA. The studio recorder and network encoder each have a 15-frame queue (250 ms at 60 Hz). The recording budget includes 12 waiting inputs, one conversion in progress and two converted frames. Raw capture callbacks keep a seven-buffer limit. The network queue drops incoming frames when full to protect recording. A recording delay or independent network backlog above three frames limits the preview to about 30 FPS. Above six frames or with a full recording queue, the preview targets 15 FPS for 30 input frames, then recovers in steps. Preview throttling preserves the selected output frame rate.
 
-In **Audio Mixer**, open a channel’s settings and select **Voice filters**. RNNoise processes 44.1 and 48 kHz inputs as mono. The 44.1 kHz path converts each 10 ms block to 480 samples and back. Other rates bypass noise suppression. Gate, compressor and limiter use linked stereo gain. Changes apply before the channel fader and last for the current session.
+In **Audio Mixer**, open a channel’s settings and select **Voice filters**. RNNoise processes 44.1 and 48 kHz inputs as mono. The 44.1 kHz path converts each 10 ms block to 480 samples and back. Other rates bypass noise suppression. Gate, compressor and limiter use linked stereo gain. Changes apply before the channel fader. Filter profiles are saved separately for desktop and microphone in `streamstudio.filters.v1`. Both inputs still start muted.
 
 To test without a public service, start a local listener in a temporary directory, then run the debug app from the repository in a second terminal.
 

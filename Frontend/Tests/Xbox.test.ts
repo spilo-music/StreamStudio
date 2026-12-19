@@ -1,3 +1,4 @@
+import type { UserTokenData } from './Migration/Xbox/XboxAuth'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { request } from 'node:http'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -628,8 +629,6 @@ describe('video enhancement settings', () => {
 describe('XboxAuth generation race', () => {
   test('a stale sign-in does not wipe a different, already-linked account', async () => {
     const { XboxAuth } = await import('./Migration/Xbox/XboxAuth')
-    const { default: UserTokenCtor } = await import('xal-node/dist/lib/tokens/usertoken.js')
-    type UserTokenData = ConstructorParameters<typeof UserTokenCtor>[0]
     const validToken: UserTokenData = {
       token_type: 'bearer',
       expires_in: 3600,
@@ -656,7 +655,7 @@ describe('XboxAuth generation race', () => {
     const pending = new Promise<void>((resolve) => {
       resolvePoll = resolve
     })
-    function createMsal(store: { setUserToken: (token: unknown) => void; save: () => void }) {
+    function createMsal(store: { setUserToken: (token: UserTokenData) => void; save: () => void }) {
       return {
         doDeviceCodeAuth: () =>
           Promise.resolve({
@@ -669,7 +668,7 @@ describe('XboxAuth generation race', () => {
           }),
         doPollForDeviceCodeAuth: () =>
           pending.then(() => {
-            store.setUserToken(new UserTokenCtor(staleToken))
+            store.setUserToken(staleToken)
             store.save()
             return {
               access_token: 'STALE',
@@ -687,7 +686,7 @@ describe('XboxAuth generation race', () => {
         getMsalToken: () => Promise.reject(new Error('unused'))
       }
     }
-    const auth = new XboxAuth(vault, validToken, Date.now, createMsal as never)
+    const auth = new XboxAuth(vault, validToken, Date.now, createMsal)
     expect(auth.isLinked()).toBe(true)
 
     const handle = await auth.startLink()

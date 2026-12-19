@@ -1,7 +1,6 @@
-use studio_engine::video_profile;
+use studio_engine::{filters::Settings as FilterSettings, publish::Options, video_profile};
 use studio_macos::{
-    calibration, capture, live_recorder, metal_preview, network_output, scene_renderer,
-    video_sources,
+    calibration, capture, live_recorder, metal_preview, scene_renderer, video_sources,
 };
 #[path = "DesktopSettings.rs"]
 mod desktop_settings;
@@ -390,29 +389,8 @@ struct OutputSettings {
     recording_kbps: Option<u32>,
     record: bool,
     port: Option<u16>,
-    broadcast: Option<network_output::Options>,
+    broadcast: Option<Options>,
     filters: Option<[FilterSettings; 2]>,
-}
-#[derive(serde::Deserialize)]
-struct FilterSettings {
-    denoise: bool,
-    gate: Option<(f32, f32, u32)>,
-    compressor: Option<(f32, f32, f32)>,
-    limiter: Option<f32>,
-}
-impl FilterSettings {
-    fn settings(self) -> studio_engine::filters::Settings {
-        studio_engine::filters::Settings {
-            denoise: self.denoise,
-            gate: self
-                .gate
-                .map(|(o, c, h)| (o.clamp(-60., 0.), c.clamp(-60., 0.), h.min(1000))),
-            compressor: self
-                .compressor
-                .map(|(t, r, g)| (t.clamp(-60., 0.), r.clamp(1., 32.), g.clamp(-32., 32.))),
-            limiter: self.limiter.map(|t| t.clamp(-60., 0.)),
-        }
-    }
 }
 #[tauri::command]
 fn set_filters(state: State<'_, Active>, filters: [FilterSettings; 2]) -> Result<()> {
@@ -424,14 +402,14 @@ fn set_filters(state: State<'_, Active>, filters: [FilterSettings; 2]) -> Result
     *recording
         .filters
         .lock()
-        .map_err(|_| "Filters unavailable")? = filters.map(FilterSettings::settings);
+        .map_err(|_| "Filters unavailable")? = filters.map(FilterSettings::normalized);
     Ok(())
 }
 #[derive(serde::Deserialize)]
 enum OutputAction {
     Record(u32),
     Finish,
-    Publish(network_output::Options),
+    Publish(Options),
     Disconnect,
 }
 
@@ -582,7 +560,7 @@ async fn start(
                 port,
                 broadcast,
                 filters: filters
-                    .map(|f| f.map(FilterSettings::settings))
+                    .map(|f| f.map(FilterSettings::normalized))
                     .unwrap_or_default(),
                 system: gains[0],
                 mic: gains[1],

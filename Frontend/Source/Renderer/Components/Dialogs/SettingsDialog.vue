@@ -69,7 +69,10 @@ function apply(): boolean {
     page.value = 'Stream'
     return false
   }
-  settings.replace(draft.value)
+  if (!settings.replace(draft.value)) {
+    ui.notify('Unable to save settings. Check available storage and try again.', 'error')
+    return false
+  }
   return true
 }
 

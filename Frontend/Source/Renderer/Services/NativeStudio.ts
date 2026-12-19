@@ -1,4 +1,4 @@
-import { defaults, nativeFilters } from './NativeFilters'
+import { FilterProfiles } from './FilterProfiles'
 import type { StreamStartMultiRequest, StreamState } from '@Protocol/ProtocolTypes'
 import { sceneLayers } from './SceneLayers'
 import { Channel, invoke } from '@tauri-apps/api/core'
@@ -120,9 +120,9 @@ export const channels: AudioChannelInfo[] = (['Output', 'Input'] as const).map((
   deviceId: 'default',
   syncOffsetMs: 0
 }))
-const filters = channels.map(() => defaults())
+const filters = new FilterProfiles(typeof window === 'undefined' ? undefined : window.localStorage)
 export function filterSettings() {
-  return filters.map(nativeFilters)
+  return filters.settings()
 }
 export function broadcastState(id: string, state: StreamState, reason = '') {
   publish('Stream.StateChanged', { state, reason })
@@ -188,16 +188,16 @@ const commands: Commands = {
   }),
   'Audio.List': () => ({ channels: channels.map((c) => ({ ...c })) }),
   'Audio.GetFilters': (p) => ({
-    filters: structuredClone(filters[channels.findIndex((c) => c.name === p.name)] ?? [])
+    filters: filters.get(channels.findIndex((c) => c.name === p.name))
   }),
   'Audio.SetFilter': async (p) => {
-    const filter = filters[channels.findIndex((c) => c.name === p.name)]?.find(
-      (f) => f.kind === p.kind
+    await filters.change(
+      channels.findIndex((c) => c.name === p.name),
+      p,
+      async (next) => {
+        if (capture.encoding.value) await invoke('set_filters', { filters: next })
+      }
     )
-    if (!filter) throw new Error('Unknown filter')
-    filter.enabled = p.enabled
-    filter.values = JSON.parse(JSON.stringify(p.values)) as typeof filter.values
-    if (capture.encoding.value) await invoke('set_filters', { filters: filterSettings() })
     return {}
   },
   'Stream.StartMulti': async (request) => {
@@ -284,15 +284,16 @@ const commands: Commands = {
     const transition = collection.transition()
     capture.busy.value = true
     try {
-      await invoke('scene_action', {
-        action: {
-          kind: 'Switch',
-          layers: sceneLayers(scene),
-          transition: transition.kind,
-          duration: transition.durationMs
-        }
-      })
-      collection.activate(p.name)
+      await collection.switchLive(p.name, () =>
+        invoke('scene_action', {
+          action: {
+            kind: 'Switch',
+            layers: sceneLayers(scene),
+            transition: transition.kind,
+            duration: transition.durationMs
+          }
+        })
+      )
       capture.paused.value = false
       publish('Scene.ListChanged', { scenes: collection.list() })
       return {}

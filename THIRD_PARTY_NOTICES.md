@@ -16,4 +16,4 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ## xal-node
 
-Used for Microsoft and Xbox sign-in, MIT license (https://github.com/unknownskl/xal-node).
+Former Microsoft and Xbox sign-in dependency, retained here for attribution. The migration test now uses an offline adapter. MIT license (https://github.com/unknownskl/xal-node).

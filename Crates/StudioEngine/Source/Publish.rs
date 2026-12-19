@@ -20,6 +20,45 @@ use std::{
 };
 use url::Url;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+#[derive(Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Options {
+    pub url: String,
+    pub key: String,
+    pub bitrate: u32,
+    pub audio: u32,
+    pub dynamic: bool,
+    pub key_seconds: u32,
+    pub retries: u32,
+    pub delay: u32,
+}
+impl Options {
+    pub fn target(&self) -> std::result::Result<Target, &'static str> {
+        if !(96..=320).contains(&self.audio) || self.key_seconds > 10 {
+            return Err("Invalid audio bitrate or keyframe interval");
+        }
+        Target::new(
+            &self.url,
+            self.key.clone(),
+            self.bitrate,
+            self.retries,
+            self.delay,
+            self.dynamic,
+        )
+    }
+}
+pub fn fixed_profile(bitrate: u32, key_seconds: u32, dynamic: bool) -> Option<u32> {
+    (!dynamic && matches!(key_seconds, 0 | 2)).then_some(bitrate)
+}
+
+#[test]
+fn only_fixed_two_second_profiles_can_share() {
+    assert_eq!(fixed_profile(4000, 0, false), Some(4000));
+    assert_eq!(fixed_profile(4000, 2, false), Some(4000));
+    assert_eq!(fixed_profile(4000, 2, true), None);
+    assert_eq!(fixed_profile(4000, 1, false), None);
+}
+
 pub struct Target {
     url: Url,
     key: String,

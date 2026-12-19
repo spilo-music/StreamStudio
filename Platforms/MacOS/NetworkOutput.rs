@@ -8,48 +8,12 @@ use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
 };
-use studio_engine::publish::{Publisher, Status, Target};
+use studio_engine::publish::{Options, Publisher, Status, fixed_profile};
 use videotoolbox::prelude::{CompressionSession, FrameProperties};
 
-#[derive(Clone, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Options {
-    pub url: String,
-    pub key: String,
-    pub bitrate: u32,
-    pub audio: u32,
-    pub dynamic: bool,
-    pub key_seconds: u32,
-    pub retries: u32,
-    pub delay: u32,
-}
-impl Options {
-    pub fn target(&self) -> Result<Target, &'static str> {
-        Target::new(
-            &self.url,
-            self.key.clone(),
-            self.bitrate,
-            self.retries,
-            self.delay,
-            self.dynamic,
-        )
-    }
-}
 enum Video {
     Raw(CVPixelBuffer, std::time::Instant),
     Shared(CMSampleBuffer),
-}
-
-fn fixed_profile(bitrate: u32, key_seconds: u32, dynamic: bool) -> Option<u32> {
-    (!dynamic && matches!(key_seconds, 0 | 2)).then_some(bitrate)
-}
-
-#[test]
-fn only_fixed_two_second_profiles_can_share() {
-    assert_eq!(fixed_profile(4000, 0, false), Some(4000));
-    assert_eq!(fixed_profile(4000, 2, false), Some(4000));
-    assert_eq!(fixed_profile(4000, 2, true), None);
-    assert_eq!(fixed_profile(4000, 1, false), None);
 }
 
 pub struct Broadcast {

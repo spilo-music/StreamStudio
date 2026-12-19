@@ -1,12 +1,43 @@
 //! Linked stereo dynamics. The optional speech denoiser consumes 10 ms at 48 kHz.
 use nnnoiseless::DenoiseState;
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, serde::Deserialize)]
 pub struct Settings {
     pub denoise: bool,
     pub gate: Option<(f32, f32, u32)>,
     pub compressor: Option<(f32, f32, f32)>,
     pub limiter: Option<f32>,
 }
+impl Settings {
+    /// Apply the same limits on startup and during live adjustments.
+    pub fn normalized(self) -> Self {
+        Self {
+            denoise: self.denoise,
+            gate: self.gate.map(|(o, c, h)| {
+                let open = o.clamp(-60., 0.);
+                (open, c.clamp(-60., open), h.min(1000))
+            }),
+            compressor: self
+                .compressor
+                .map(|(t, r, g)| (t.clamp(-60., 0.), r.clamp(1., 32.), g.clamp(-32., 32.))),
+            limiter: self.limiter.map(|t| t.clamp(-60., 0.)),
+        }
+    }
+}
+
+#[test]
+fn filter_limits_preserve_gate_hysteresis() {
+    let settings = Settings {
+        gate: Some((-35., -20., 2000)),
+        compressor: Some((-90., 0., 40.)),
+        limiter: Some(1.),
+        ..Default::default()
+    }
+    .normalized();
+    assert_eq!(settings.gate, Some((-35., -35., 1000)));
+    assert_eq!(settings.compressor, Some((-60., 1., 32.)));
+    assert_eq!(settings.limiter, Some(0.));
+}
+
 #[derive(Default)]
 pub struct Chain {
     noise: Option<Box<Speech>>,

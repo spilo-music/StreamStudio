@@ -1,27 +1,36 @@
-import { Msal, TokenStore } from 'xal-node'
-import UserTokenModule from 'xal-node/dist/lib/tokens/usertoken.js'
-import type { IUserToken } from 'xal-node/dist/lib/tokens/usertoken.js'
-import type { IDeviceCodeAuth, IDeviceCodeVerify } from 'xal-node/dist/msal.js'
-import type MsalToken from 'xal-node/dist/lib/tokens/msaltoken.js'
-import type StreamingToken from 'xal-node/dist/lib/tokens/streamingtoken.js'
-import type XstsToken from 'xal-node/dist/lib/tokens/xststoken.js'
 import type { XboxPendingLink } from '@Common/XboxContract'
 import type { StreamHost, WebToken } from './XboxApi'
 
-export interface XboxMsal {
-  doDeviceCodeAuth(): Promise<IDeviceCodeAuth>
-  doPollForDeviceCodeAuth(deviceCode: string, timeout?: number): Promise<IDeviceCodeVerify>
-  getWebToken(): Promise<XstsToken>
-  getGssvToken(): Promise<XstsToken>
-  getStreamToken(userToken: string, offering: string): Promise<StreamingToken>
-  getMsalToken(): Promise<MsalToken>
+// The migration tests inject an offline device flow. No SDK or account access is needed.
+export interface UserTokenData {
+  token_type: string
+  expires_in: number
+  scope: string
+  access_token: string
+  refresh_token: string
 }
 
-type UserTokenConstructor = new (data: IUserToken) => never
-
-function userTokenClass(): UserTokenConstructor {
-  const module = UserTokenModule as unknown as { default?: UserTokenConstructor }
-  return module.default ?? (UserTokenModule as unknown as UserTokenConstructor)
+interface XboxMsal {
+  doDeviceCodeAuth(): Promise<{
+    user_code: string
+    verification_uri: string
+    expires_in: number
+    device_code: string
+  }>
+  doPollForDeviceCodeAuth(deviceCode: string, timeout: number): Promise<unknown>
+  getWebToken(): Promise<{ data: { DisplayClaims: { xui: { uhs: string }[] }; Token: string } }>
+  getGssvToken(): Promise<{ data: { Token: string } }>
+  getStreamToken(
+    userToken: string,
+    offering: string
+  ): Promise<{
+    data: {
+      offeringSettings: { regions: { isDefault: boolean; baseUri: string }[] }
+      gsToken: string
+      durationInSeconds: number
+    }
+  }>
+  getMsalToken(): Promise<{ data: { lpt: string } }>
 }
 
 export interface XboxTokenSource {
@@ -31,35 +40,27 @@ export interface XboxTokenSource {
 }
 
 export interface XboxTokenVault {
-  load(): Promise<IUserToken | undefined>
-  save(token: IUserToken | undefined): Promise<void>
+  load(): Promise<UserTokenData | undefined>
+  save(token: UserTokenData | undefined): Promise<void>
 }
 
-class MemoryTokenStore extends TokenStore {
+class MemoryTokenStore {
   public constructor(
-    private readonly persist: (token: IUserToken | undefined) => void,
-    initial: IUserToken | undefined
-  ) {
-    super()
-    if (initial !== undefined) {
-      const Constructor = userTokenClass()
-      this._userToken = new Constructor(initial)
-    }
+    private readonly persist: (token: UserTokenData | undefined) => void,
+    private token: UserTokenData | undefined
+  ) {}
+  public getUserToken() {
+    return this.token
   }
-
-  public override load(): boolean {
-    return true
+  public setUserToken(token: UserTokenData) {
+    this.token = token
   }
-
-  public override save(): void {
-    this.persist(this._userToken?.data)
+  public save() {
+    this.persist(this.token)
   }
-
-  public override removeAll(): void {
-    this._userToken = undefined
-    this._sisuToken = undefined
-    this._jwtKeys = undefined
-    this.persist(undefined)
+  public removeAll() {
+    this.token = undefined
+    this.save()
   }
 }
 
@@ -90,15 +91,15 @@ export class XboxAuth implements XboxTokenSource {
 
   public constructor(
     private readonly vault: XboxTokenVault,
-    initial: IUserToken | undefined,
-    private readonly now: () => number = Date.now,
-    private readonly createMsal: (store: TokenStore) => XboxMsal = (store) => new Msal(store)
+    initial: UserTokenData | undefined,
+    private readonly now: () => number,
+    private readonly createMsal: (store: MemoryTokenStore) => XboxMsal
   ) {
     this.store = this.createStore(initial)
     this.msal = this.createMsal(this.store)
   }
 
-  private createStore(initial: IUserToken | undefined): MemoryTokenStore {
+  private createStore(initial: UserTokenData | undefined): MemoryTokenStore {
     return new MemoryTokenStore((token) => {
       void this.vault.save(token).catch(() => undefined)
     }, initial)
@@ -111,7 +112,7 @@ export class XboxAuth implements XboxTokenSource {
   public async startLink(): Promise<LinkHandle> {
     this.linkGeneration += 1
     const generation = this.linkGeneration
-    const previousToken = this.store.getUserToken()?.data
+    const previousToken = this.store.getUserToken()
     const code = await this.msal.doDeviceCodeAuth()
     const pending: XboxPendingLink = {
       userCode: code.user_code,

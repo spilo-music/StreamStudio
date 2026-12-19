@@ -45,7 +45,7 @@ pub struct Inputs {
     pub trace_errors: bool,
     pub profile: VideoProfile,
     pub recording_kbps: Option<u32>,
-    pub broadcast: Option<crate::network_output::Options>,
+    pub broadcast: Option<studio_engine::publish::Options>,
     pub filters: [Settings; 2],
     pub port: Option<u16>,
     pub studio: bool,

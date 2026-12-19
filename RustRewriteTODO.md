@@ -29,7 +29,8 @@ A pipák az ellenőrzött részfeladatokat jelölik. Minden fejlesztési lépés
 - [ ] Funkcióleltár a régi parancsok, események, Electron-hidak, tesztek és ismert hibák alapján.
 - [ ] Profilok, jelenetek és beállítások verziózott importja másolaton, visszaállítási teszttel.
 - [x] A `bun run check:architecture` ellenőrzi az ismert Electron- és OBS-csomagokat, a régi hidakat és a Rust-csomagok függési irányát. A helyi ellenőrzés és a GitHub Actions munkafolyamat is meghívja.
-- [ ] Teljes tranzitív függőség- és licencleltár, első Linux CI-futás ellenőrzése.
+- [x] [Függőségleltár](Scripts/DependencyInventory.ts) az aktuális Rust célplatformra és a telepített Bun-csomagokra. Az Xbox migrációs teszt offline adaptert használ, az `xal-node` és a vele érkező npm kikerült.
+- [ ] Más célplatformok licencleltára és a terjesztési feltételek áttekintése kiadás előtt.
 - [x] A kiváltott C++ backend, a Windows-telepítő és a régi buildszkriptek [eltávolítása](https://github.com/spilo-music/StreamStudio/commit/d373cb1). A protokollgenerátor csak TypeScriptet ír, az ikonok az Apps/Desktop/Assets könyvtárban maradtak.
 - [x] Az Electron Main és Preload mappák eltávolítása. A még szükséges 33 fájl a [migrációs tesztek](Frontend/Tests/Migration) alá került.
 
@@ -84,7 +85,8 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 ## 2. Közös Rust motor
 
 - [x] Külön Cargo-csomag a közös motornak, a macOS-adapternek és a Tauri alkalmazásnak. A videóprofil és az időbélyegszámítás Apple-típusok nélkül tesztelhető.
-- [ ] A még alkalmazásszintű médiafolyamatok felülvizsgálata, hogy a Tauri réteg csak vezérlést és állapotot közvetítsen.
+- [x] A [szűrőhatárok](Crates/StudioEngine/Source/Filters.rs), az [adási paraméterek és a közös kódolás feltételei](Crates/StudioEngine/Source/Publish.rs) a hordozható motorban vannak.
+- [ ] A Tauri indítási és kimenetváltási parancsaiból a fennmaradó munkamenet-vezérlés leválasztása.
 - [x] [Közös médiaóra](Crates/StudioEngine/Source/Lib.rs) egész alapú időbélyegekkel, tört FPS és túlcsordulás tesztjeivel.
 - [x] [Egyelemű előnézeti puffer](Crates/StudioEngine/Source/LatestFrame.rs). A megjelenítő a legfrissebb elérhető képet kapja. A rögzítő szál nem vár rá.
 - [ ] A médiaóra bekötése élő forrásokhoz, újrahasznosított pufferek és túlterhelési stratégia a kimenetekhez.
@@ -104,6 +106,8 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [x] [Helyi tesztfuttató](Scripts/LocalChecks.ts) gyors és teljes móddal, elkülönített [Tauri UI-próbával](Apps/Desktop/Source/UiChecks.js).
 - [x] [Kimeneti UI-teszt](Scripts/CheckOutputs.ts) helyi RTMP-fogadóval, MP4-mentéssel és a négy eredmény visszaolvasásával.
 - [x] Mikrofonválasztás, bemenetenkénti fejhallgató-gomb, a nem támogatott források letiltása, helyi diagnosztikai összefoglaló.
+- [x] Verziózott beállítások, régi formátum olvasása, kulcsmentes biztonsági másolat. Írási hiba esetén a párbeszédablak nyitva marad.
+- [x] A jelenetgyűjtemény helyreállítása az előző érvényes mentésből. Az élő váltás tárolási hibánál el sem indul, natív hiba esetén visszaáll a régi jelenet. [Hibapróbák](Frontend/Tests/ProfileStorage.test.ts).
 - [ ] A régi felület minden műveletének igazolása. A [lefedettségi táblázat](#ui-checks) külön jelzi a hiányzó bekötéseket.
 
 - [x] Az Electron indítását és ablakkezelését Tauri 2 váltotta fel. A Vue a típusos szolgáltatásokat használja, a globális `window.desktop` híd megszűnt.
@@ -180,7 +184,8 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [ ] Elkülönített böngészőforrás és a kamera hardveres ellenőrzése. Xbox-lehetőségek vizsgálata.
 - [x] [Hangszűrők](Crates/StudioEngine/Source/Filters.rs) a keverőben. RNNoise 48 kHz-es mono feldolgozással, zajkapu, kompresszor és limiter. A mikrofon és a rendszerhang külön állítható.
 - [x] A 44,1 kHz-es USB-mikrofon 441 mintás blokkjait az RNNoise előtt 480 mintára alakítjuk, majd az eredeti mintavételre vissza. A beszédpróba kizárólag memóriában futott.
-- [ ] Valódi bemenetek szűrt hangjának visszahallgatása, beállítások mentése, további eszközök, alkalmazásonkénti hang, panoráma, EQ és expander.
+- [x] A mikrofon és a rendszerhang szűrőinek külön mentése, sorba rendezett módosítások és visszaállítás sikertelen élő alkalmazáskor. Induláskor mindkettő némított.
+- [ ] Valódi bemenetek szűrt hangjának visszahallgatása, további eszközök, alkalmazásonkénti hang, panoráma, EQ és expander.
 - [x] [Zöld és kék háttér kivágása](Platforms/MacOS/ColorEffects.rs) állítható erősséggel, fényerő, kontraszt és telítettség. A rétegenként mentett értékek a Metal kompozitorban érvényesülnek.
 - [ ] Színmintavétel, színvisszaverődés csökkentése, további GPU-effektek és HDR.
 - [ ] Studio Mode, Preview/Program, Replay Buffer, Twitch, YouTube és Kick.
@@ -235,7 +240,7 @@ A korábbi StudioView felület megmaradt. Az előnézetet a CaptureView kezeli, 
 | Keverő | Mikrofonválasztó, némítás, hangszűrők és a monitor külön útvonalainak egységtesztje | A csatornánkénti monitorozás és a mikrofonváltás fizikai hangpróbája. |
 | Külső szolgáltatások | A natív adapter kódjának ellenőrzése | OAuth, Xbox, automatikus hardver- és hálózatmérés, frissítés |
 
-A [parancsok](README.md#automated-local-checks) közül a gyors kör 28 Bun- és 28 Rust-tesztet futtat. A teljes kör külön WebView-ban dolgozik, élő adás, fájlrögzítés és valódi bemenetek nélkül. A korábbi hardverméréseket alább külön tartjuk nyilván.
+A [parancsok](README.md#automated-local-checks) közül a gyors kör 33 Bun- és 30 Rust-tesztet futtat. A teljes kör külön WebView-ban dolgozik, élő adás, fájlrögzítés és valódi bemenetek nélkül. A korábbi hardverméréseket alább külön tartjuk nyilván.
 
 ### RTMPS-kimaradás a régi felületről
 
@@ -295,14 +300,17 @@ A négy 1920 × 1080-as H.264-videó és 48 kHz-es AAC-hangsáv dekódolható. A
 
 ## Helyi ellenőrzés · 2026-12-19
 
-A változások helyiek. A GitHub Actions futása még nincs ellenőrizve.
+A helyi ellenőrzés elkészült. A Linux CI eredménye még ellenőrizendő.
 
 | Ellenőrzés | Állapot | Mért eredmény |
 | --- | --- | --- |
+| Visszaállítás | 🟢 Kész | Az öt új teszt ellenőrzi a migrációt, a tárhelyhibát, a sérült jelenetet, a szűrőket és a megszakított élő váltást. |
+| Függőségek | 🟢 Helyben ellenőrizve | A Bun audit találatai a frontendnél 30-ról, a szervernél 5-ről nullára csökkentek. A gyökérben is nulla. A RustSec `5b2b785` helyi verzió-összevetése nem jelzett találatot. |
+| Licencadatok | 🟡 Részleges | 291 Intel Mac Rust-csomag és projektenként 6 + 260 + 115 telepített Bun-csomag deklarált licenccel. A terjesztési ellenőrzés nyitott. |
 | Electron kiváltása és Rust-csomagok | 🟢 Kész | A macOS-adapter függőségi fájában nincs Tauri. A negatív próba elutasította az Electron, a libobs és a régi ablakobjektum visszavezetését. |
-| Build és tesztek | 🟢 Kész | 236 frontend- és 54 Rust-teszt sikeres, 4 és 8 kihagyva. Desktop, WebView és lint rendben. |
+| Build és tesztek | 🟢 Kész | 241 frontend-, 55 Rust- és 15 szerverteszt sikeres. 4 frontend- és 8 hardverteszt kihagyva. Desktop, WebView és lint rendben. |
 | Külön macOS-csomag | 🟢 Kész | A 8 kihagyottból 2 Metal-próba külön sikeres. Rétegteszt 301/301 képkocka, a kép és a hang dekódolható. Ez rövid szintetikus mérés. |
-| Helyi RTMPS-kimaradás | 🟢 Kész | Mindkét fogadott szakasz és a 385 képkockás MP4 ellenőrizve. A próbálkozási korlát és a kézi újraindítás működött. |
+| Helyi RTMPS-kimaradás | 🟢 Kész | Mindkét fogadott szakasz és a 380 képkockás MP4 ellenőrizve. A próbálkozási korlát és a kézi újraindítás működött. |
 
 ## Helyi ellenőrzés · 2026-12-18
 
@@ -444,7 +452,8 @@ A korábbi, kizárólag saját tesztablakot rögzítő `--live-sync-test` külö
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
-| 2026-12-19 | Helyben elkészült az Electron eltávolítása, a három Rust-csomag és a függőségellenőrzés. | Linux CI ellenőrzése és a fennmaradó régi szolgáltatások leltára. |
+| 2026-12-19 | A közös motor adási és hangszűrő-szabályai, a mentés helyreállítása, élő jelenetváltás hibakezelése és függőségtakarítás. | Munkamenet-vezérlés leválasztása, külső profilimport és beágyazott jelenetek. |
+| 2026-12-19 | Elkészült az Electron eltávolítása, a három Rust-csomag és a függőségellenőrzés. | Linux CI ellenőrzése és a fennmaradó régi szolgáltatások leltára. |
 | 2026-12-18 | Külön adás- és felvételi felbontás, három tört FPS-profil, pontos MP4-időalap és RTMP-kapcsolatlezárás. Rövid 1440p és 4K próbák. | 4K60 alatt képkiesés, natív kijelzőterhelés és 120 FPS mérése. |
 | 2026-12-18 | Tartós RTMPS-hiba, kézi újraindítás, egyedi felbontás és FPS, lekicsinyítés, felvételi mappa és macOS-médiaprioritás. | Tört FPS, külön kimeneti méretek és szolgáltatói próba. |
 | 2026-12-18 | Automatikus RTMPS-újracsatlakozás, globális gyorsbillentyűk, menüsávikon, kilépési megerősítés és Fit/Fill előnézet. | Tartós hálózati hiba, háttérben használt billentyűk és további videóprofilok. |

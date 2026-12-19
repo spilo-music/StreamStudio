@@ -93,7 +93,10 @@ async function start(): Promise<void> {
   if (!canStart.value || stage.value === 'checking') {
     return
   }
-  settings.replace(draft.value)
+  if (!settings.replace(draft.value)) {
+    ui.notify('Unable to save settings. Check available storage and try again.', 'error')
+    return
+  }
   stage.value = 'checking'
   issues.value = await output.preflight()
   if (issues.value.length === 0) {

@@ -1,6 +1,7 @@
 //! Attach and detach sinks on the encoder thread without restarting capture.
 use super::*;
-use crate::network_output::{Broadcast, Options};
+use crate::network_output::Broadcast;
+use studio_engine::publish::Options;
 
 pub enum Command {
     Record(PathBuf, u32),

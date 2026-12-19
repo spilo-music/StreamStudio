@@ -1,3 +1,5 @@
+import type { StoragePort } from './ProfileStorage'
+import { readProfile, writeProfile } from './ProfileStorage'
 import type { Rect } from './PreviewGeometry'
 import { computed, shallowRef } from 'vue'
 import type { SourceInfo, SceneInfo, PropertyDefinition, JsonValue } from '@Protocol/ProtocolTypes'
@@ -53,7 +55,7 @@ interface Scene extends SceneInfo {
   title: string
 }
 type Collection = { version: number; scenes: Scene[] }
-export type StoragePort = Pick<Storage, 'getItem' | 'setItem'>
+export type { StoragePort } from './ProfileStorage'
 function check(condition: unknown, message = 'Invalid scene collection'): asserts condition {
   if (!condition) throw new Error(message)
 }
@@ -242,23 +244,46 @@ export class SceneCollection {
     }
   })
   public constructor(private readonly storage?: StoragePort) {
-    const raw = storage?.getItem(sceneKey)
-    if (raw !== null && raw !== undefined) {
-      try {
-        this.data.value = validate(JSON.parse(raw) as Collection)
-      } catch {
-        storage?.setItem(sceneKey + '.invalid.' + String(Date.now()), raw)
-        storage?.setItem(sceneKey, JSON.stringify(this.data.value))
-      }
-    }
+    if (storage)
+      this.data.value = readProfile(
+        storage,
+        sceneKey,
+        (raw) => validate(JSON.parse(raw) as Collection),
+        defaults(),
+        true
+      )
   }
-  private change(fn: (data: Collection) => void) {
+  private switching = false
+  private prepare(fn: (data: Collection) => void) {
+    check(!this.switching, 'Scene switch in progress')
     const draft = structuredClone(this.data.value)
     fn(draft)
     validate(draft)
-    this.storage?.setItem(sceneKey, JSON.stringify(draft))
-    this.data.value = draft
+    if (this.storage)
+      writeProfile(this.storage, sceneKey, this.data.value, draft, (value) => JSON.stringify(value))
+    return draft
   }
+  private change(fn: (data: Collection) => void) {
+    this.data.value = this.prepare(fn)
+  }
+
+  public async switchLive(name: string, send: () => Promise<void>) {
+    // Reserve storage before asking the renderer to change the live output.
+    const draft = this.prepare((d) => {
+      for (const scene of d.scenes) scene.isActive = scene.name === name
+    })
+    this.switching = true
+    try {
+      await send()
+      this.data.value = draft
+    } catch (error) {
+      this.storage?.setItem(sceneKey, JSON.stringify(this.data.value))
+      throw error
+    } finally {
+      this.switching = false
+    }
+  }
+
   private edit(fn: (s: Scene) => void) {
     this.change((d) => {
       fn(active(d))
