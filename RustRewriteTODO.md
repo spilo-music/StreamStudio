@@ -298,9 +298,9 @@ A `bun run check:outputs` külön ideiglenes mappát használ. A fájlválasztó
 
 A négy 1920 × 1080-as H.264-videó és 48 kHz-es AAC-hangsáv dekódolható. A kimenetek eltérő időpontokban indultak és álltak le, a képszámokból nem számolható képkiesés. A teszt nem mér akusztikus késést.
 
-## Helyi ellenőrzés · 2026-12-19
+## Helyi és GitHub-ellenőrzés · 2026-12-19
 
-A helyi ellenőrzés elkészült. A Linux CI eredménye még ellenőrizendő.
+A [Tauri és Rust szétválasztása](https://github.com/spilo-music/StreamStudio/commit/fda01d7) és a [mentési, motor- és függőségjavítások](https://github.com/spilo-music/StreamStudio/commit/1c04cda) felkerültek a `rust-rewrite` ágra. A [Linux CI](https://github.com/spilo-music/StreamStudio/actions/runs/50500852644) sikeresen lefuttatta az architektúra-ellenőrzést és a hordozható Rust motor tesztjeit. A teljes alkalmazás Linux-portja még nyitott.
 
 | Ellenőrzés | Állapot | Mért eredmény |
 | --- | --- | --- |
@@ -453,7 +453,7 @@ A korábbi, kizárólag saját tesztablakot rögzítő `--live-sync-test` külö
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
 | 2026-12-19 | A közös motor adási és hangszűrő-szabályai, a mentés helyreállítása, élő jelenetváltás hibakezelése és függőségtakarítás. | Munkamenet-vezérlés leválasztása, külső profilimport és beágyazott jelenetek. |
-| 2026-12-19 | Elkészült az Electron eltávolítása, a három Rust-csomag és a függőségellenőrzés. | Linux CI ellenőrzése és a fennmaradó régi szolgáltatások leltára. |
+| 2026-12-19 | Elkészült az Electron eltávolítása, a három Rust-csomag és a függőségellenőrzés. | A fennmaradó régi szolgáltatások leltára. |
 | 2026-12-18 | Külön adás- és felvételi felbontás, három tört FPS-profil, pontos MP4-időalap és RTMP-kapcsolatlezárás. Rövid 1440p és 4K próbák. | 4K60 alatt képkiesés, natív kijelzőterhelés és 120 FPS mérése. |
 | 2026-12-18 | Tartós RTMPS-hiba, kézi újraindítás, egyedi felbontás és FPS, lekicsinyítés, felvételi mappa és macOS-médiaprioritás. | Tört FPS, külön kimeneti méretek és szolgáltatói próba. |
 | 2026-12-18 | Automatikus RTMPS-újracsatlakozás, globális gyorsbillentyűk, menüsávikon, kilépési megerősítés és Fit/Fill előnézet. | Tartós hálózati hiba, háttérben használt billentyűk és további videóprofilok. |
