@@ -133,6 +133,8 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [ ] Forrásonkénti lejátszás, keresés, élő média-hangerő, hangátúsztatás és hosszú GPU-terhelés.
 - [ ] Eltérő kamerák és kijelzők közötti élő váltás, ablakos jelenetek cseréje. Jelenleg ezekhez le kell állítani a rögzítést.
 - [x] Jelenetmásolás, felső grafikai és médiarétegek csoportosítása, kapcsolt jelenetek, visszavonás és újraalkalmazás 30 lépésig. A jobb gombos menü leállított előnézet mellett használható.
+- [x] Többes kijelölés és másolás a Sources panelen. Jelenetek között is működik, megtartja a sorrendet, új neveket ad és egyben vonható vissza a beillesztés vagy törlés.
+- [x] [Forgatott rétegek szerkesztése](Frontend/Source/Renderer/Components/Layout/PreviewOverlay.vue) a saját tengelyek mentén. A mozgatás a befoglaló téglalapot illeszti. Escape megszakítja a húzást, a nyilak 1, Shift mellett 10 képpontot mozgatnak.
 - [ ] Böngésző, dokkolható panelek és régi kimeneti profilok.
 - [x] A StudioView eszközsávja külön került a képtől. A Metal figyelembe veszi a címsor magasságát, szerkesztés után a korábbi vászon eltűnik.
 - [x] [Globális gyorsbillentyűk, menüsávikon és kilépési megerősítés](Apps/Desktop/Source/DesktopSettings.rs). A helyi próba ellenőrzi a regisztrációt és annak feloldását.
@@ -177,7 +179,8 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [ ] Élő képernyőn a 0,1% alatti cél ismételhető elérése. Külön mérendő a képernyőréteg frissessége, az induláskori renderelés és az időnkénti hosszú kódolás.
 - [ ] Kétórás RTMPS-próba részletes időzítéssel. A korábbi 112–114. perc kiváltó oka a régi naplóból nem állapítható meg. A négykódolós próba a torlódás mechanizmusát igazolta.
 - [ ] SRT, mért hálózati sebesség és nyolcórás terhelés.
-- [ ] MKV, MP4, MOV, többsávos hang, fájldarabolás, biztonságos lezárás és helyreállítás.
+- [x] [MP4-helyreállítás](README.md#recover-an-interrupted-recording) az új felvételekhez. Induláskor jelzés, kézi helyreállítás az Output lapon. Az aktív fájlok kimaradnak, az eredeti és a már létező másolat megmarad.
+- [ ] MKV, MOV, többsávos hang, fájldarabolás, helyreállítás próbája kevés szabad hellyel és hosszú felvétellel.
 - [ ] Több cél és felbontás, célonkénti hibakezelés. Külső próbaadás csak egyeztetve.
 
 <a id="p5"></a>
@@ -186,6 +189,7 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [ ] Elkülönített böngészőforrás és a kamera hardveres ellenőrzése. Xbox-lehetőségek vizsgálata.
 - [x] [Hangszűrők](Crates/StudioEngine/Source/Filters.rs) a keverőben. RNNoise 48 kHz-es mono feldolgozással, zajkapu, kompresszor és limiter. A mikrofon és a rendszerhang külön állítható.
 - [x] A 44,1 kHz-es USB-mikrofon 441 mintás blokkjait az RNNoise előtt 480 mintára alakítjuk, majd az eredeti mintavételre vissza. A beszédpróba kizárólag memóriában futott.
+- [x] [Helyi keverőbeállítások](Frontend/Source/Renderer/Services/MixerPreferences.ts) csatornánként. Hangerő, 0–2000 ms késés és mikrofonazonosító. A bemenetek némítva, a monitorozás kikapcsolva indulnak.
 - [x] A mikrofon és a rendszerhang szűrőinek külön mentése, sorba rendezett módosítások és visszaállítás sikertelen élő alkalmazáskor. Induláskor mindkettő némított.
 - [ ] Valódi bemenetek szűrt hangjának visszahallgatása, további eszközök, alkalmazásonkénti hang, panoráma, EQ és expander.
 - [x] [Zöld és kék háttér kivágása](Platforms/MacOS/ColorEffects.rs) állítható erősséggel, fényerő, kontraszt és telítettség. A rétegenként mentett értékek a Metal kompozitorban érvényesülnek.
@@ -238,11 +242,11 @@ A korábbi StudioView felület megmaradt. Az előnézetet a CaptureView kezeli, 
 | macOS | Ctrl + Shift + Command + F8 regisztrálása és feloldása, menüsávikon és kilépési beállítás ellenőrzése | Fizikai billentyűpróba másik alkalmazásból, kézi kilépési próba |
 | Jelenetek és források | Létrehozás, másolás, visszavonás, átnevezés helyi menüből, tulajdonságablak, elrejtés, zárolás, törlés | Egérrel átrendezés, átmenet lejátszása a felületről |
 | Forráskatalógus | A jelenettár tesztje elfogadja a kijelzőt, ablakot, kamerát, médiát, képet, szöveget és színt | Game Capture, Xbox, böngésző, beágyazott jelenet és két külön hangforrás elutasítva. A választóban letiltva. |
-| Előnézet | Szövegréteg, előnézet indítása és leállítása, szerkesztő újranyitásakor megmarad a 15°-os érték | Képpontok, egérrel méretezés és több ablakméret vizsgálata |
+| Előnézet | Szövegréteg, előnézet indítása és leállítása, szerkesztő újranyitásakor megmarad a 15°-os érték, billentyűs mozgatás | Képpontok, egérrel méretezés és több ablakméret vizsgálata |
 | Keverő | Mikrofonválasztó, némítás, hangszűrők és a monitor külön útvonalainak egységtesztje | A csatornánkénti monitorozás és a mikrofonváltás fizikai hangpróbája. |
 | Külső szolgáltatások | A natív adapter kódjának ellenőrzése | OAuth, Xbox, automatikus hardver- és hálózatmérés, frissítés |
 
-A [parancsok](README.md#automated-local-checks) közül a gyors kör 37 Bun- és 31 Rust-tesztet futtat. A teljes kör külön WebView-ban dolgozik, élő adás, fájlrögzítés és valódi bemenetek nélkül. A korábbi hardverméréseket alább külön tartjuk nyilván.
+A [parancsok](README.md#automated-local-checks) közül a gyors kör 41 Bun- és 31 Rust-tesztet futtat. A teljes kör külön WebView-ban dolgozik, élő adás, fájlrögzítés és valódi bemenetek nélkül. A korábbi hardverméréseket alább külön tartjuk nyilván.
 
 ### RTMPS-kimaradás a régi felületről
 
@@ -308,6 +312,9 @@ A [Tauri és Rust szétválasztása](https://github.com/spilo-music/StreamStudio
 
 | Ellenőrzés | Állapot | Mért eredmény |
 | --- | --- | --- |
+| Források és előnézet | 🟢 Helyben ellenőrizve | WebView alatt másolás, beillesztés, a másolat törlése, majd 15°-os réteg mozgatása 10 képponttal. [Teszt](Frontend/Tests/StudioEditing.test.ts) a többes kijelölésre, zárolásra és forgatott méretezésre. |
+| Hangkeverő | 🟢 Helyben ellenőrizve | Mentett hangerő, késés és mikrofonazonosító újratöltése teszttárolóból. A mentett eszköz fizikai leválasztása még nyitott. |
+| Megszakított MP4 | 🟢 Helyben ellenőrizve | [Külön gyermekfolyamat](Platforms/MacOS/Recovery.rs) kényszerített leállítása. A másolatból az FFmpeg 60 képkockát (1080p60) és 1 másodpercnyi 48 kHz-es sztereó hangot dekódolt. Az eredeti hossza nem változott, másodszor nem készült másolat. Az első lezárt szakasz előtti és a még le nem zárt adatok nem garantálhatók. |
 | Munkamenet | 🟢 Kész | Sikertelen indítás, dupla indítás, kizárólagos kalibráció, leállítási hiba és ismételt leállítás tesztelve. |
 | Jelenetek | 🟢 Kész | WebView alatt másolás és visszavonás. Egységtesztben független transzformációk, csoportmentés, átnevezés, ciklus és hibás törlés. |
 | Profilok | 🟢 Helyben ellenőrizve | [Teszt](Frontend/Tests/StudioProfile.test.ts) a négy adatkör visszatöltésére, kulcsok kizárására és tárhelyhibára. Natív fájlteszt UTF-8 szöveggel és felülírásvédelemmel. A WebView az exportot, az import előnézetét és megszakítását memóriában tesztelte. A valódi macOS fájlválasztó és a másik gépre átvitel kézi próbája nyitott. |
@@ -315,9 +322,9 @@ A [Tauri és Rust szétválasztása](https://github.com/spilo-music/StreamStudio
 | Függőségek | 🟢 Helyben ellenőrizve | A Bun audit találatai a frontendnél 30-ról, a szervernél 5-ről nullára csökkentek. A gyökérben is nulla. A RustSec `5b2b785` helyi verzió-összevetése nem jelzett találatot. |
 | Licencadatok | 🟡 Részleges | 291 Intel Mac Rust-csomag és projektenként 6 + 260 + 115 telepített Bun-csomag deklarált licenccel. A terjesztési ellenőrzés nyitott. |
 | Electron kiváltása és Rust-csomagok | 🟢 Kész | A macOS-adapter függőségi fájában nincs Tauri. A negatív próba elutasította az Electron, a libobs és a régi ablakobjektum visszavezetését. |
-| Build és tesztek | 🟢 Kész | 245 frontend- és 57 Rust-teszt sikeres. A szerver előző körében 15 teszt ment át. 4 frontend- és 8 hardverteszt kihagyva. Desktop, WebView és lint rendben. |
-| Külön macOS-csomag | 🟢 Kész | A 8 kihagyottból 2 Metal-próba külön sikeres. Rétegteszt 301/301 képkocka, a kép és a hang dekódolható. Ez rövid szintetikus mérés. |
-| Kimenetváltás | 🟢 Kész | Mindkét indítási sorrend sikeres a régi felületen. 200 és 195 MP4-képkocka, 211 és 204 fogadott RTMP-képkocka, mindegyikben hang. |
+| Build és tesztek | 🟢 Kész | 249 frontend- és 59 Rust-teszt sikeres. A szerver előző körében 15 teszt ment át. 4 frontend- és 9 külön indítható Rust-teszt kihagyva. Desktop, WebView és lint rendben. |
+| Külön macOS-csomag | 🟢 Kész | Korábbi külön mérésben 2 Metal-próba sikeres. Rétegteszt 301/301 képkocka, a kép és a hang dekódolható. Ez rövid szintetikus mérés. |
+| Kimenetváltás | 🟢 Kész | Mindkét indítási sorrend sikeres a régi felületen. 197 és 208 MP4-képkocka, 212 és 217 fogadott RTMP-képkocka, mindegyikben hang. |
 | Helyi RTMPS-kimaradás | 🟢 Kész | Mindkét fogadott szakasz és a 606 képkockás MP4 ellenőrizve. A próbálkozási korlát és a kézi újraindítás működött. |
 
 ## Helyi ellenőrzés · 2026-12-18
@@ -460,6 +467,7 @@ A korábbi, kizárólag saját tesztablakot rögzítő `--live-sync-test` külö
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-19 | Többes forráskijelölés és másolás, forgatott előnézet, keverőmentés és megszakított MP4-felvételek helyreállítása. | Hosszabb felvétel, kevés tárhely, fizikai mikrofon leválasztása. |
 | 2026-12-19 | Tauri nélküli munkamenet, jelenetmásolás, rétegcsoportok, ciklusvédelem, 30 lépéses előzmény és hordozható JSON-profil. | Profilátvitel másik Macre és hardveres források újrapárosítása. |
 | 2026-12-19 | A közös motor adási és hangszűrő-szabályai, a mentés helyreállítása, élő jelenetváltás hibakezelése és függőségtakarítás. | Munkamenet-vezérlés leválasztása, külső profilimport és beágyazott jelenetek. |
 | 2026-12-19 | Elkészült az Electron eltávolítása, a három Rust-csomag és a függőségellenőrzés. | A fennmaradó régi szolgáltatások leltára. |

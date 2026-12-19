@@ -102,6 +102,29 @@ fn restrict_recording_folder() {
         assert!(recording_folder(name).is_err());
     }
 }
+#[tauri::command]
+async fn recover_recordings(
+    app: tauri::AppHandle,
+    folder: String,
+    inspect_only: bool,
+) -> Result<studio_macos::recovery::Report> {
+    if ui_test_mode() {
+        return Ok(Default::default());
+    }
+    let dir = app
+        .path()
+        .video_dir()
+        .map_err(|e| e.to_string())?
+        .join(recording_folder(&folder)?);
+    if dir.is_symlink() {
+        return Err("Use a local recording folder".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        studio_macos::recovery::recover(&dir, inspect_only).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
 fn output_path(
     app: &tauri::AppHandle,
     prefix: &str,
@@ -592,6 +615,7 @@ fn main() -> tauri::Result<()> {
             cameras,
             pick_movie,
             export_profile,
+            recover_recordings,
             import_profile,
             capture_windows,
             displays,

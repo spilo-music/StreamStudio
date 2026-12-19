@@ -146,8 +146,8 @@ export function validate(data: Collection) {
         )
       }
       check(
-        l.kind === MovieKind || !used.has(l.kind),
-        'One source of each type per scene is supported.'
+        (!isVideo(l) && l.kind !== CameraKind) || !used.has(l.kind),
+        'Only one device of each capture type is supported per scene.'
       )
       used.add(l.kind)
       check(
@@ -503,10 +503,43 @@ export class SceneCollection {
       layer.rect = { x, y, width, height }
     })
   }
-  public removeLayer(name: string) {
+  private readonly clipboard = shallowRef<Layer[]>([])
+  public readonly hasClipboard = computed(() => this.clipboard.value.length > 0)
+  public copyLayers(names: string[]) {
+    const layers = this.current.value.layers.filter((l) => names.includes(l.name))
+    check(layers.length > 0 && layers.length === names.length, 'Select sources to copy')
+    this.clipboard.value = structuredClone(layers)
+  }
+  public pasteLayers() {
+    const layers = structuredClone(this.clipboard.value)
+    check(layers.length, 'Copy a source first')
     this.edit((s) => {
-      s.layers = s.layers.filter((l) => l.name !== name)
+      const taken = new Set(s.layers.map((l) => l.name))
+      for (const layer of layers) {
+        const original = layer.name
+        let n = 1
+        while (taken.has(layer.name)) {
+          layer.name = original + ' copy' + (n > 1 ? ' ' + String(n) : '')
+          n++
+        }
+        taken.add(layer.name)
+        if (isVideo(layer) && layer.visible)
+          for (const other of s.layers) if (isVideo(other)) other.visible = false
+      }
+      s.layers.unshift(...layers)
     })
+    return layers.map((l) => l.name)
+  }
+  public removeLayers(names: string[]) {
+    this.edit((s) => {
+      const chosen = s.layers.filter((l) => names.includes(l.name))
+      check(chosen.length === names.length && chosen.length, 'Source missing')
+      check(!chosen.some((l) => l.locked), 'Unlock the selected sources first')
+      s.layers = s.layers.filter((l) => !names.includes(l.name))
+    })
+  }
+  public removeLayer(name: string) {
+    this.removeLayers([name])
   }
   public properties(name: string) {
     const item = this.current.value.layers.find((l) => l.name === name)

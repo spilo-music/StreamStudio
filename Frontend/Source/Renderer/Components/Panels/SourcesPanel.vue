@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import {
+  Copy,
+  ClipboardPaste,
   ArrowDown,
   ArrowDownToLine,
   ArrowUp,
@@ -15,6 +17,7 @@ import {
   Settings2,
   Trash2
 } from 'lucide-vue-next'
+import { collection, capture, updateScenes } from '@Renderer/Services/NativeStudio'
 import Button from 'primevue/button'
 import { storeToRefs } from 'pinia'
 import { computed, ref } from 'vue'
@@ -79,9 +82,62 @@ function drop(): void {
   void sourceStore.reorder(names)
 }
 
+const blocked = computed(() => capture.active.value || capture.busy.value)
+function copy() {
+  try {
+    collection.copyLayers(sourceStore.selection)
+  } catch (error) {
+    ui.reportError(error)
+  }
+}
+async function pasteSources() {
+  try {
+    let names: string[] = []
+    updateScenes(() => {
+      names = collection.pasteLayers()
+    })
+    await sourceStore.refresh()
+    sourceStore.select(null)
+    for (const name of names) sourceStore.select(name, true)
+  } catch (error) {
+    ui.reportError(error)
+  }
+}
+function shortcuts(event: KeyboardEvent) {
+  if (
+    event.target instanceof HTMLInputElement ||
+    event.target instanceof HTMLTextAreaElement ||
+    (!event.metaKey && !event.ctrlKey)
+  )
+    return
+  const key = event.key.toLowerCase()
+  if (!['c', 'v', 'a'].includes(key)) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (key === 'c') copy()
+  else if (key === 'v') void pasteSources()
+  else {
+    sourceStore.select(null)
+    for (const entry of entries.value) sourceStore.select(entry.name, true)
+  }
+}
 const menuEntries = computed<ContextMenuEntry[]>(() => {
   const target = selected.value
   return [
+    {
+      label: 'Copy sources',
+      icon: Copy,
+      disabled: target === undefined,
+      command: copy
+    },
+    {
+      label: 'Paste sources',
+      icon: ClipboardPaste,
+      disabled: blocked.value || !collection.hasClipboard.value,
+      command: () => {
+        void pasteSources()
+      }
+    },
     {
       label: t('Properties'),
       icon: Settings2,
@@ -186,113 +242,133 @@ const menuEntries = computed<ContextMenuEntry[]>(() => {
 })
 
 function openMenu(event: MouseEvent, name: string): void {
-  sourceStore.select(name)
+  if (!sourceStore.selection.includes(name)) sourceStore.select(name)
   menu.value?.show(event)
 }
 </script>
 
 <template>
-  <WidgetCard :title="t('Sources')" :icon="Layers">
-    <template #actions>
-      <Button
-        text
-        size="small"
-        severity="secondary"
-        :aria-label="t('Source Properties')"
-        :disabled="selectedName === null"
-        @click="ui.openSourceProperties(selectedName ?? '')"
-      >
-        <Settings2 :size="15" />
-      </Button>
-      <Button
-        text
-        size="small"
-        severity="secondary"
-        :aria-label="t('Remove Source')"
-        :disabled="selectedName === null"
-        @click="sourceStore.removeSelected()"
-      >
-        <Minus :size="15" />
-      </Button>
-      <Button
-        text
-        size="small"
-        severity="secondary"
-        :aria-label="t('Add Source')"
-        :disabled="activeSceneName === null"
-        @click="ui.openDialog('AddSource')"
-      >
-        <Plus :size="15" />
-      </Button>
-    </template>
-    <TransitionGroup
-      v-if="entries.length > 0"
-      tag="ul"
-      :css="false"
-      class="flex flex-col gap-0.5 px-2 pb-2"
-      @enter="(el, done) => motion.enterItem(el as Element, done)"
-      @leave="(el, done) => motion.leaveItem(el as Element, done)"
-    >
-      <li
-        v-for="(entry, index) in entries"
-        :key="entry.name"
-        class="relative"
-        draggable="true"
-        @dragstart="startDrag($event, entry.name)"
-        @dragover="overRow($event, index)"
-        @dragend="endDrag"
-        @drop.prevent="drop"
-      >
-        <span
-          v-if="dropIndex === index && dragging !== null && dragging !== entry.name"
-          class="pointer-events-none absolute inset-x-1 -top-px z-10 h-0.5 rounded-full bg-primary"
-        />
-        <span
-          v-if="
-            dropIndex === entries.length && index === entries.length - 1 && dragging !== entry.name
-          "
-          class="pointer-events-none absolute inset-x-1 -bottom-px z-10 h-0.5 rounded-full bg-primary"
-        />
-        <div
-          class="list-row cursor-default"
-          :class="[
-            selectedName === entry.name ? 'list-row-active' : '',
-            dragging === entry.name ? 'opacity-40' : ''
-          ]"
-          @click="sourceStore.select(entry.name)"
-          @dblclick="ui.openSourceProperties(entry.name)"
-          @contextmenu.prevent="openMenu($event, entry.name)"
+  <div class="contents" @keydown="shortcuts">
+    <WidgetCard :title="t('Sources')" :icon="Layers">
+      <template #actions>
+        <Button
+          v-if="collection.hasClipboard.value"
+          text
+          size="small"
+          severity="secondary"
+          aria-label="Paste sources"
+          :disabled="blocked"
+          @click="pasteSources()"
+          ><ClipboardPaste :size="15"
+        /></Button>
+        <Button
+          text
+          size="small"
+          severity="secondary"
+          :aria-label="t('Source Properties')"
+          :disabled="selectedName === null"
+          @click="ui.openSourceProperties(selectedName ?? '')"
         >
-          <component :is="findSourceKind(entry.kind).icon" :size="14" class="shrink-0" />
-          <span class="flex-1 truncate" :class="entry.visible ? '' : 'text-content-muted'">{{
-            entry.name
-          }}</span>
-          <Button
-            text
-            size="small"
-            severity="secondary"
-            :aria-label="entry.visible ? t('Hide') : t('Show')"
-            @click.stop="sourceStore.toggleVisible(entry.name)"
+          <Settings2 :size="15" />
+        </Button>
+        <Button
+          text
+          size="small"
+          severity="secondary"
+          :aria-label="t('Remove Source')"
+          :disabled="selectedName === null"
+          @click="sourceStore.removeSelected()"
+        >
+          <Minus :size="15" />
+        </Button>
+        <Button
+          text
+          size="small"
+          severity="secondary"
+          :aria-label="t('Add Source')"
+          :disabled="activeSceneName === null"
+          @click="ui.openDialog('AddSource')"
+        >
+          <Plus :size="15" />
+        </Button>
+      </template>
+      <TransitionGroup
+        v-if="entries.length > 0"
+        tag="ul"
+        :css="false"
+        class="flex flex-col gap-0.5 px-2 pb-2"
+        @enter="(el, done) => motion.enterItem(el as Element, done)"
+        @leave="(el, done) => motion.leaveItem(el as Element, done)"
+      >
+        <li
+          v-for="(entry, index) in entries"
+          :key="entry.name"
+          class="relative"
+          draggable="true"
+          @dragstart="startDrag($event, entry.name)"
+          @dragover="overRow($event, index)"
+          @dragend="endDrag"
+          @drop.prevent="drop"
+        >
+          <span
+            v-if="dropIndex === index && dragging !== null && dragging !== entry.name"
+            class="pointer-events-none absolute inset-x-1 -top-px z-10 h-0.5 rounded-full bg-primary"
+          />
+          <span
+            v-if="
+              dropIndex === entries.length &&
+              index === entries.length - 1 &&
+              dragging !== entry.name
+            "
+            class="pointer-events-none absolute inset-x-1 -bottom-px z-10 h-0.5 rounded-full bg-primary"
+          />
+          <div
+            class="list-row cursor-default"
+            tabindex="0"
+            :class="[
+              sourceStore.selection.includes(entry.name) ? 'list-row-active' : '',
+              dragging === entry.name ? 'opacity-40' : ''
+            ]"
+            @click="
+              sourceStore.select(entry.name, $event.metaKey || $event.ctrlKey || $event.shiftKey)
+            "
+            @dblclick="ui.openSourceProperties(entry.name)"
+            @contextmenu.prevent="openMenu($event, entry.name)"
           >
-            <Eye v-if="entry.visible" :size="14" />
-            <EyeOff v-else :size="14" />
-          </Button>
-          <Button
-            text
-            size="small"
-            severity="secondary"
-            :aria-label="entry.locked ? t('Unlock') : t('Lock')"
-            @click.stop="sourceStore.toggleLocked(entry.name)"
-          >
-            <Lock v-if="entry.locked" :size="14" />
-            <LockOpen v-else :size="14" />
-          </Button>
-        </div>
-      </li>
-    </TransitionGroup>
-    <div v-else class="flex flex-1 items-center justify-center p-4 text-center text-content-muted">
-      {{ activeSceneName === null ? t('Create a scene first') : t('No sources yet') }}
-    </div>
-    <ItemContextMenu ref="menu" :entries="menuEntries" />
-  </WidgetCard>
+            <component :is="findSourceKind(entry.kind).icon" :size="14" class="shrink-0" />
+            <span class="flex-1 truncate" :class="entry.visible ? '' : 'text-content-muted'">{{
+              entry.name
+            }}</span>
+            <Button
+              text
+              size="small"
+              severity="secondary"
+              :aria-label="entry.visible ? t('Hide') : t('Show')"
+              @click.stop="sourceStore.toggleVisible(entry.name)"
+            >
+              <Eye v-if="entry.visible" :size="14" />
+              <EyeOff v-else :size="14" />
+            </Button>
+            <Button
+              text
+              size="small"
+              severity="secondary"
+              :aria-label="entry.locked ? t('Unlock') : t('Lock')"
+              @click.stop="sourceStore.toggleLocked(entry.name)"
+            >
+              <Lock v-if="entry.locked" :size="14" />
+              <LockOpen v-else :size="14" />
+            </Button>
+          </div>
+        </li>
+      </TransitionGroup>
+      <div
+        v-else
+        class="flex flex-1 items-center justify-center p-4 text-center text-content-muted"
+      >
+        {{ activeSceneName === null ? t('Create a scene first') : t('No sources yet') }}
+      </div>
+      <ItemContextMenu ref="menu" :entries="menuEntries" />
+    </WidgetCard>
+  </div>
 </template>

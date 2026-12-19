@@ -54,7 +54,7 @@ The default desktop check creates a temporary text scene, opens the preview and 
 
 The output test needs the Mac hardware encoder and FFmpeg with lavfi, libx264, AAC and RTMP support on PATH. Alternatively set `FFMPEG=/path/to/ffmpeg` before the command. FFmpeg generates a moving test clip with an 880 Hz tone, listens on loopback and checks the results. The app uses its native encoders. Both inputs stay muted. Successful runs remove the temporary files. Failures retain them under the printed directory.
 
-Choose a microphone in its mixer settings before starting an output. The selection lasts for the session. The desktop channel captures the system mix. Enable inputs before starting. During output, the headphone buttons isolate one or both enabled inputs after filters, gain and delay. The preview toolbar switches off monitoring or starts the full mix. Use headphones to prevent feedback.
+Choose a microphone in its mixer settings before starting an output. The mixer saves volume, delay and the microphone identifier locally. On restart both channels are muted and headphone monitoring is off. If the saved microphone is unavailable, choose another device before unmuting. Mixer levels and device IDs stay on this Mac when transferring profiles. The desktop channel captures the system mix. Enable inputs before starting. During output, the headphone buttons isolate one or both enabled inputs after filters, gain and delay. The preview toolbar switches off monitoring or starts the full mix. Use headphones to prevent feedback.
 
 The RTMPS check also needs OpenSSL. It generates a one-day CA and server certificate in a temporary directory. Only the debug UI test accepts this CA for 127.0.0.1. No Keychain changes are made. The receiver closes the first connection after 4.2 seconds. The test requires LIVE → RECONNECTING → LIVE and a single recording spanning the outage.
 
@@ -94,9 +94,11 @@ Use the original Scenes and Sources panels to add, rename, reorder and remove it
 - **Media Source** accepts local MP4, MOV and M4V files with a video track readable by AVFoundation. The first audio track loops with the picture and joins the 48 kHz stereo recording mix. Set **Recording volume** in Properties while stopped (0–200%, default 100%). Use 0% to mute. Hiding a layer excludes its audio. Opacity only affects the image. Preview does not play audio through speakers. Keep the files in place. The scene stores absolute paths.
 - **Text**, **Color Source** and **Image** are independent layers. Choose a PNG, JPEG or WebP up to 8 MB for a logo. The stored bitmap is 40 × 40 pixels.
 
-The first source in the list appears on top. Drag rows while stopped to change the stacking order. A scene supports multiple movies and one of each other type. Display and Window Capture are mutually exclusive. Hide both to work with just the other sources. Keep at most 16 visible layers including the optional title.
+The first source in the list appears on top. Drag rows while stopped to change the stacking order. A scene supports multiple graphics and movies and one source per hardware capture type. Display and Window Capture are mutually exclusive. Hide both to work with just the other sources. Keep at most 16 visible layers including the optional title.
 
-During preview or recording, choose **Edit layout**. Drag an unlocked source or use its resize handles. Hold Shift to stretch or Option to bypass snapping. Geometry is saved in 1920 × 1080 coordinates. Editing shows a scaled canvas while the GPU continues rendering the full recording. Select a layer in the edit bar to rotate it around its center (±180°), change opacity or crop each edge by percentage. Cropping scales the retained area into the layer rectangle. **Reset effects** keeps position and size. Choose **Done** to return to the native preview.
+In Sources, use Command-click or Shift-click to toggle rows. With a row focused use Command-A, Command-C and Command-V to select all, copy and paste. The clipboard stays inside the app across scene switches. A pasted group retains its layer order and gets unique names. Delete removes the selection in one edit. Unlock selected items first. Stop preview and outputs before pasting or deleting.
+
+During preview or recording, choose **Edit layout**. Drag an unlocked source or use its resize handles. Hold Shift to stretch or Option to bypass snapping. Rotated layers snap by their outer bounds while moving and resize along their own axes. Press Escape to cancel a drag. With the preview focused, arrow keys move the selected layer by one canvas pixel, or ten with Shift. Geometry is saved in 1920 × 1080 coordinates. Editing shows a scaled canvas while the GPU continues rendering the full recording. Select a layer in the edit bar to rotate it around its center (±180°), change opacity or crop each edge by percentage. Cropping scales the retained area into the layer rectangle. **Reset effects** keeps position and size. Choose **Done** to return to the native preview.
 
 ## Live controls
 
@@ -208,6 +210,14 @@ Start `cargo run -p studio-engine --example Receiver -- 19420` in a separate ter
 The local TCP protocol starts with `SSP1`. Each packet carries a one-byte kind, signed 64-bit timestamp at 48 kHz, unsigned 32-bit payload length and payload. Header integers are big-endian. The initial C packet contains the NAL length field width and H.264 parameter sets prefixed by four-byte lengths. V carries AVCC video. A carries 800 stereo PCM16 frames in little-endian order. Timestamps advance independently per track.
 
 With the listener running, use `STREAMSTUDIO_TEST_PORT=19420 STREAMSTUDIO_TEST_SECONDS=10 cargo run --locked -- --live-layer-test` to exercise playback commands, all scene transitions, monitor PCM delivery and simultaneous local transmission. This check uses generated media and leaves the speakers silent.
+
+## Recover an interrupted recording
+
+New MP4 recordings use AVAssetWriter movie fragments with a one-second target interval. A locked `.mp4.pending` marker distinguishes an open recording from an interrupted one. Successful finalization removes the marker. Keep it alongside the MP4 after an interruption.
+
+On launch, Studio checks the configured Movies subfolder and reports interrupted recordings. Use **Settings → Output → Recover recordings** to scan the selected folder and copy indexed data into a new `.recovered.mp4` file. Leave room for a second copy. The original MP4 and any existing recovery file are preserved. Active files are skipped. Unfinished trailing data may be lost. Files without a complete first index and older unmarked recordings are outside this recovery path.
+
+On a Mac with Metal and H.264 hardware, run `cargo test --locked -p studio-macos recovery::interrupted_recording -- --ignored --nocapture`. The test kills only its synthetic child recorder and prints the recovered path.
 
 ## Audio and recording
 

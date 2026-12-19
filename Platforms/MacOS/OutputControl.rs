@@ -132,6 +132,7 @@ pub(super) struct FileOutput {
     pub(super) config: Option<apple_cf::cm::CMVideoParameterSets>,
     pub(super) encoder: CompressionSession,
     pub(super) writer: Writer,
+    pending: crate::recovery::Pending,
     pub(super) video: InputId,
     audio: Option<InputId>,
     pub(super) start: i64,
@@ -169,7 +170,9 @@ impl FileOutput {
             }
             stream.send(b'C', 0, &data);
         }
+        let pending = crate::recovery::Pending::begin(&path)?;
         let writer = Writer::create(&path, FileType::Mp4)?;
+        writer.set_movie_fragment_interval_seconds(1.0)?;
         let video = writer.add_video_input_from_sample(sample)?;
         // Preserve the exact frame duration instead of rounding to 600 Hz.
         writer.set_movie_time_scale(fps.track_scale())?;
@@ -189,6 +192,7 @@ impl FileOutput {
                 .and_then(|d| d.video_parameter_sets().ok()),
             encoder,
             writer,
+            pending,
             video,
             audio,
             start,
@@ -202,6 +206,7 @@ impl FileOutput {
         if self.path.metadata()?.len() == 0 {
             return Err("Recording is empty".into());
         }
+        self.pending.complete();
         Ok(self.path)
     }
 }

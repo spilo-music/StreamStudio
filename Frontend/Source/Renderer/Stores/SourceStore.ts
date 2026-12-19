@@ -1,3 +1,4 @@
+import { collection, updateScenes } from '../Services/NativeStudio'
 import { defineStore } from 'pinia'
 import type { SourceInfo, SourceLayoutItem } from '@Protocol/ProtocolTypes'
 import type { Rect } from '@Renderer/Services/PreviewGeometry'
@@ -9,6 +10,7 @@ import { t } from '@Renderer/Services/I18n'
 interface SourceStoreState {
   entries: SourceInfo[]
   selectedName: string | null
+  selection: string[]
   layout: SourceLayoutItem[]
   canvasWidth: number
   canvasHeight: number
@@ -18,6 +20,7 @@ export const useSourceStore = defineStore('sources', {
   state: (): SourceStoreState => ({
     entries: [],
     selectedName: null,
+    selection: [],
     layout: [],
     canvasWidth: 1920,
     canvasHeight: 1080
@@ -27,8 +30,14 @@ export const useSourceStore = defineStore('sources', {
       state.entries.find((entry) => entry.name === state.selectedName)
   },
   actions: {
-    select(name: string | null): void {
-      this.selectedName = name
+    select(name: string | null, toggle = false): void {
+      if (name === null) this.selection = []
+      else if (toggle)
+        this.selection = this.selection.includes(name)
+          ? this.selection.filter((n) => n !== name)
+          : [...this.selection, name]
+      else this.selection = [name]
+      this.selectedName = this.selection.at(-1) ?? null
     },
     async refreshLayout(): Promise<void> {
       const sceneName = useSceneStore().activeSceneName
@@ -115,13 +124,14 @@ export const useSourceStore = defineStore('sources', {
       if (sceneName === null) {
         this.entries = []
         this.layout = []
-        this.selectedName = null
+        this.select(null)
         return
       }
       try {
         this.entries = (await this.services.ipcClient.request('Source.List', { sceneName })).sources
+        this.selection = this.selection.filter((n) => this.entries.some((e) => e.name === n))
         if (!this.entries.some((entry) => entry.name === this.selectedName)) {
-          this.selectedName = null
+          this.select(null)
         }
       } catch (error) {
         useUiStore().reportError(error)
@@ -146,7 +156,7 @@ export const useSourceStore = defineStore('sources', {
         return false
       }
       await this.refresh()
-      this.selectedName = name
+      this.select(name)
       return true
     },
     async addXbox(
@@ -209,7 +219,7 @@ export const useSourceStore = defineStore('sources', {
         return false
       }
       await this.refresh()
-      this.selectedName = trimmed
+      this.select(trimmed)
       return true
     },
     async removeSelected(): Promise<void> {
@@ -219,15 +229,14 @@ export const useSourceStore = defineStore('sources', {
         return
       }
       try {
-        await this.services.ipcClient.request('Source.Remove', {
-          sceneName,
-          sourceName: target.name
+        updateScenes(() => {
+          collection.removeLayers(this.selection)
         })
       } catch (error) {
         useUiStore().reportError(error)
         return
       }
-      this.selectedName = null
+      this.select(null)
       await this.refresh()
     },
     async toggleVisible(name: string): Promise<void> {

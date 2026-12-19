@@ -42,3 +42,6 @@ pub mod session_control;
 
 #[path = "ProfileFiles.rs"]
 pub mod profile_files;
+
+#[path = "Recovery.rs"]
+pub mod recovery;

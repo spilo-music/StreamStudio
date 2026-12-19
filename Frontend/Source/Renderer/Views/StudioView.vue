@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { invoke } from '@tauri-apps/api/core'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
 import AddSceneDialog from '@Renderer/Components/Dialogs/AddSceneDialog.vue'
@@ -171,6 +172,7 @@ watch(
 )
 
 watch(activeSceneName, () => {
+  sources.select(null)
   void sources.refresh()
   void audio.refreshChannels()
 })
@@ -217,6 +219,20 @@ watch(isOnline, (online) => {
 })
 
 onMounted(() => {
+  void invoke<{ pending: number }>('recover_recordings', {
+    folder: settings.current.output.recordingPath,
+    inspectOnly: true
+  })
+    .then(({ pending }) => {
+      if (pending > 0)
+        ui.notify(
+          'Interrupted recording found. Open Settings → Output → Recover recordings.',
+          'info'
+        )
+    })
+    .catch(() => {
+      /* The Output page reports folder access errors on demand. */
+    })
   window.addEventListener('keydown', handleKey)
   unsubscribeGlobal = settings.services.desktop.onGlobalHotkey((action) => {
     if (dialog.value !== null) return

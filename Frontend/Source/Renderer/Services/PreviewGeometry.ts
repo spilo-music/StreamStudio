@@ -156,3 +156,40 @@ export function resizeRect(
   }
   return { x: left, y: top, width: right - left, height: bottom - top }
 }
+
+export function rotatePoint(rect: Rect, x: number, y: number, degrees: number) {
+  const radians = (degrees * Math.PI) / 180
+  const c = Math.cos(radians),
+    s = Math.sin(radians)
+  const cx = rect.x + rect.width / 2,
+    cy = rect.y + rect.height / 2
+  return { x: cx + (x - cx) * c - (y - cy) * s, y: cy + (x - cx) * s + (y - cy) * c }
+}
+export function rotatedBounds(rect: Rect, degrees: number) {
+  const radians = (degrees * Math.PI) / 180
+  const c = Math.abs(Math.cos(radians)),
+    s = Math.abs(Math.sin(radians))
+  const width = rect.width * c + rect.height * s,
+    height = rect.height * c + rect.width * s
+  return {
+    x: rect.x + (rect.width - width) / 2,
+    y: rect.y + (rect.height - height) / 2,
+    width,
+    height
+  }
+}
+export function resizeRotated(
+  rect: Rect,
+  handle: HandleName,
+  dx: number,
+  dy: number,
+  keepAspect: boolean,
+  angle: number
+) {
+  const centerX = rect.x + rect.width / 2,
+    centerY = rect.y + rect.height / 2
+  const point = rotatePoint(rect, centerX + dx, centerY + dy, -angle)
+  const next = resizeRect(rect, handle, point.x - centerX, point.y - centerY, keepAspect)
+  const center = rotatePoint(rect, next.x + next.width / 2, next.y + next.height / 2, angle)
+  return { ...next, x: center.x - next.width / 2, y: center.y - next.height / 2 }
+}

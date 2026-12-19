@@ -1,3 +1,4 @@
+import { mixerChannels, saveMixer } from './MixerPreferences'
 import { FilterProfiles } from './FilterProfiles'
 import type { StreamStartMultiRequest, StreamState } from '@Protocol/ProtocolTypes'
 import { sceneLayers } from './SceneLayers'
@@ -111,15 +112,8 @@ export const capture = {
   busy: ref(false),
   enabled: new Set<string>()
 }
-export const channels: AudioChannelInfo[] = (['Output', 'Input'] as const).map((kind) => ({
-  name: kind === 'Input' ? 'Microphone' : 'Desktop Audio',
-  kind,
-  muted: true,
-  volume: 1,
-  monitoring: false,
-  deviceId: 'default',
-  syncOffsetMs: 0
-}))
+const mixerStorage = typeof window === 'undefined' ? undefined : window.localStorage
+export const channels = mixerChannels(mixerStorage)
 export const filters = new FilterProfiles(
   typeof window === 'undefined' ? undefined : window.localStorage
 )
@@ -163,15 +157,34 @@ async function adjust(name: string, patch: Partial<AudioChannelInfo>) {
   const channel = channels[index]
   if (!channel) throw new Error('Unknown input')
   const next = { ...channel, ...patch }
-  if (capture.encoding.value) {
-    if (!capture.enabled.has(name) && !next.muted)
-      throw new Error('Enable this input before recording or streaming.')
-    if (capture.enabled.has(name))
-      await invoke('adjust_audio', {
-        index,
-        gain: next.muted ? 0 : next.volume,
-        delay: next.syncOffsetMs
-      })
+  const live = capture.encoding.value && capture.enabled.has(name)
+  if (capture.encoding.value && !live && !next.muted)
+    throw new Error('Enable this input before recording or streaming.')
+  if (
+    !next.muted &&
+    channel.muted &&
+    next.deviceId !== 'default' &&
+    !(await microphones()).some(([id]) => id === next.deviceId)
+  )
+    throw new Error('Saved microphone unavailable. Select another device in Audio settings.')
+  const apply = (value: AudioChannelInfo) =>
+    invoke('adjust_audio', {
+      index,
+      gain: value.muted ? 0 : value.volume,
+      delay: value.syncOffsetMs
+    })
+  if (live) await apply(next)
+  try {
+    if (
+      mixerStorage &&
+      (patch.volume !== undefined ||
+        patch.syncOffsetMs !== undefined ||
+        patch.deviceId !== undefined)
+    )
+      saveMixer(mixerStorage, channels, index, next)
+  } catch (error) {
+    if (live) await apply(channel)
+    throw error
   }
   Object.assign(channel, patch)
   return {}
@@ -234,8 +247,7 @@ const commands: Commands = {
       (channel.kind !== 'Input' || !(await microphones()).some(([id]) => id === deviceId))
     )
       throw new Error('Microphone unavailable')
-    channel.deviceId = deviceId
-    return {}
+    return adjust(name, { deviceId })
   },
   'Audio.ListDevices': async () => ({
     devices: [
@@ -320,7 +332,7 @@ const commands: Commands = {
     canvasWidth: 1920,
     canvasHeight: 1080,
     items: collection.scene(p.sceneName).layers.map((l) => {
-      return { ...info(l), ...layerRect(l), rotation: 0 }
+      return { ...info(l), ...layerRect(l), rotation: l.effects?.rotation ?? 0 }
     })
   }),
   'Source.Add': (p) =>

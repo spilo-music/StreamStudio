@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { ref } from 'vue'
+import { invoke } from '@tauri-apps/api/core'
+import Button from 'primevue/button'
+import { validFolder } from '@Renderer/Services/RecordingProfiles'
 import { recordingProfiles } from '@Renderer/Services/RecordingProfiles'
 import InputNumber from 'primevue/inputnumber'
 import Select from 'primevue/select'
@@ -11,6 +15,27 @@ import { t } from '@Renderer/Services/I18n'
 const model = defineModel<OutputSettings>({ required: true })
 
 const audioBitrates = [96, 128, 160, 192, 256, 320]
+const recovering = ref(false)
+const report = ref('')
+async function recover() {
+  if (recovering.value) return
+  recovering.value = true
+  try {
+    const result = await invoke<{ restored: number; incomplete: number }>('recover_recordings', {
+      inspectOnly: false,
+      folder: model.value.recordingPath
+    })
+    report.value =
+      String(result.restored) +
+      ' recovered · ' +
+      String(result.incomplete) +
+      ' could not be restored. Originals are unchanged.'
+  } catch (error) {
+    report.value = String(error)
+  } finally {
+    recovering.value = false
+  }
+}
 </script>
 
 <template>
@@ -33,6 +58,20 @@ const audioBitrates = [96, 128, 160, 192, 256, 320]
         class="w-full rounded border border-border bg-transparent px-2 py-1"
       />
     </SettingsRow>
+    <SettingsRow
+      label="Interrupted recordings"
+      hint="Save complete fragments as new .recovered.mp4 files in this folder."
+    >
+      <Button
+        label="Recover recordings"
+        size="small"
+        severity="secondary"
+        :loading="recovering"
+        :disabled="!validFolder(model.recordingPath)"
+        @click="recover"
+      />
+    </SettingsRow>
+    <p v-if="report" role="status" class="text-2xs text-content-secondary">{{ report }}</p>
     <SettingsRow
       :label="t('Recording quality')"
       :hint="t('Independent video target, applied when you start recording.')"

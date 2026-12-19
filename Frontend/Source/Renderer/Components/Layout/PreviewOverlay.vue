@@ -8,7 +8,9 @@ import {
   containsPoint,
   HandleNames,
   keepInside,
-  resizeRect,
+  resizeRotated,
+  rotatePoint,
+  rotatedBounds,
   toCanvas,
   toScreen
 } from '@Renderer/Services/PreviewGeometry'
@@ -24,6 +26,7 @@ interface DragState {
   handle: HandleName | null
   startClientX: number
   startClientY: number
+  rotation: number
   startRect: Rect
 }
 
@@ -61,7 +64,7 @@ const selectedItem = computed(() => layout.value.find((item) => item.name === se
 
 const editable = computed(() => {
   const item = selectedItem.value
-  return item !== undefined && item.visible && !item.locked && item.rotation === 0
+  return item !== undefined && item.visible && !item.locked
 })
 
 const box = computed(() => {
@@ -74,7 +77,10 @@ const box = computed(() => {
 
 const visibleBox = computed(() => {
   const rect = box.value
-  return rect === null ? null : clampToView(rect, size.value.width, size.value.height)
+  if (!rect) return null
+  return selectedItem.value?.rotation
+    ? { left: rect.x, top: rect.y, right: rect.x + rect.width, bottom: rect.y + rect.height }
+    : clampToView(rect, size.value.width, size.value.height)
 })
 
 const boxStyle = computed(() => {
@@ -83,6 +89,7 @@ const boxStyle = computed(() => {
     return {}
   }
   return {
+    transform: 'rotate(' + String(selectedItem.value?.rotation ?? 0) + 'deg)',
     left: String(view.left) + 'px',
     top: String(view.top) + 'px',
     width: String(view.right - view.left) + 'px',
@@ -109,11 +116,17 @@ const handles = computed(() => {
     sw: [columns.w, rows.s],
     w: [columns.w, rows.c]
   }
-  return HandleNames.map((name) => ({
-    name,
-    x: keepInside(place[name][0], HandleMargin, size.value.width),
-    y: keepInside(place[name][1], HandleMargin, size.value.height)
-  }))
+  const angle = selectedItem.value?.rotation ?? 0
+  const rect = box.value
+  if (!rect) return []
+  return HandleNames.map((name) => {
+    const point = rotatePoint(rect, place[name][0], place[name][1], angle)
+    return {
+      name,
+      x: angle ? point.x : keepInside(point.x, HandleMargin, size.value.width),
+      y: angle ? point.y : keepInside(point.y, HandleMargin, size.value.height)
+    }
+  })
 })
 
 const GuideColors = { center: '#ff2fd6', edge: '#22d3ee', source: '#facc15' } as const
@@ -218,7 +231,9 @@ function pointToCanvas(event: PointerEvent): { x: number; y: number } {
 function hitTest(x: number, y: number): string | null {
   for (const entry of entries.value) {
     const item = layout.value.find((candidate) => candidate.name === entry.name)
-    if (item?.visible === true && containsPoint(item, x, y)) {
+    if (!item?.visible) continue
+    const point = rotatePoint(item, x, y, -item.rotation)
+    if (containsPoint(item, point.x, point.y)) {
       return item.name
     }
   }
@@ -250,11 +265,13 @@ function begin(event: PointerEvent, name: string, handle: HandleName | null, rec
   drag = {
     name,
     handle,
+    rotation: selectedItem.value?.rotation ?? 0,
     startClientX: event.clientX,
     startClientY: event.clientY,
     startRect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
   }
-  root.value?.setPointerCapture(event.pointerId)
+  root.value?.focus({ preventScroll: true })
+  if (event.isTrusted) root.value?.setPointerCapture(event.pointerId)
 }
 
 function onPointerDown(event: PointerEvent): void {
@@ -263,12 +280,13 @@ function onPointerDown(event: PointerEvent): void {
   }
   const point = pointToCanvas(event)
   const name = hitTest(point.x, point.y)
-  sources.select(name)
+  sources.select(name, event.metaKey || event.ctrlKey)
+  if (event.metaKey || event.ctrlKey) return
   if (name === null) {
     return
   }
   const item = layout.value.find((candidate) => candidate.name === name)
-  if (item !== undefined && !item.locked && item.rotation === 0) {
+  if (item !== undefined && !item.locked) {
     begin(event, name, null, item)
   }
 }
@@ -287,38 +305,53 @@ function onPointerMove(event: PointerEvent): void {
     const point = pointToCanvas(event)
     const name = hitTest(point.x, point.y)
     const item = layout.value.find((candidate) => candidate.name === name)
-    hovering.value = item !== undefined && !item.locked && item.rotation === 0
+    hovering.value = item !== undefined && !item.locked
     return
   }
   const scale = viewport.value.scale
   const deltaX = (event.clientX - drag.startClientX) / scale
   const deltaY = (event.clientY - drag.startClientY) / scale
-  const targets = layout.value.filter((item) => item.visible && item.name !== drag?.name)
+  const targets = layout.value
+    .filter((item) => item.visible && item.name !== drag?.name)
+    .map((item) => rotatedBounds(item, item.rotation))
   if (drag.handle === null) {
     const moved = {
       ...drag.startRect,
       x: drag.startRect.x + deltaX,
       y: drag.startRect.y + deltaY
     }
+    const bounds = rotatedBounds(moved, drag.rotation)
     const result = event.altKey
-      ? { rect: moved, guides: [] }
-      : snapMove(moved, targets, canvasWidth.value, canvasHeight.value, scale)
-    show(drag.name, result.rect, result.guides)
+      ? { rect: bounds, guides: [] }
+      : snapMove(bounds, targets, canvasWidth.value, canvasHeight.value, scale)
+    show(
+      drag.name,
+      { ...moved, x: moved.x + result.rect.x - bounds.x, y: moved.y + result.rect.y - bounds.y },
+      result.guides
+    )
     return
   }
-  const free = resizeRect(drag.startRect, drag.handle, deltaX, deltaY, !event.shiftKey)
-  const result = event.altKey
-    ? { rect: free, guides: [] }
-    : snapResize(
-        free,
-        drag.startRect,
-        drag.handle,
-        !event.shiftKey,
-        targets,
-        canvasWidth.value,
-        canvasHeight.value,
-        scale
-      )
+  const free = resizeRotated(
+    drag.startRect,
+    drag.handle,
+    deltaX,
+    deltaY,
+    !event.shiftKey,
+    drag.rotation
+  )
+  const result =
+    event.altKey || drag.rotation !== 0
+      ? { rect: free, guides: [] }
+      : snapResize(
+          free,
+          drag.startRect,
+          drag.handle,
+          !event.shiftKey,
+          targets,
+          canvasWidth.value,
+          canvasHeight.value,
+          scale
+        )
   show(drag.name, result.rect, result.guides)
 }
 
@@ -326,6 +359,36 @@ function show(name: string, rect: Rect, found: Guide[]): void {
   guides.value = found
   readout.value = `${String(Math.round(rect.width))} × ${String(Math.round(rect.height))}  at  ${String(Math.round(rect.x))}, ${String(Math.round(rect.y))}`
   queue(name, rect)
+}
+
+function cancelDrag() {
+  if (drag) queue(drag.name, drag.startRect)
+  onLostCapture()
+}
+function key(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    cancelDrag()
+    return
+  }
+  const item = selectedItem.value
+  if (
+    !item ||
+    !editable.value ||
+    drag ||
+    !['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].includes(event.key)
+  )
+    return
+  event.preventDefault()
+  event.stopPropagation()
+  const step = event.shiftKey ? 10 : 1
+  const dx = Number(event.key === 'ArrowRight') - Number(event.key === 'ArrowLeft')
+  const dy = Number(event.key === 'ArrowDown') - Number(event.key === 'ArrowUp')
+  queue(item.name, {
+    x: item.x + dx * step,
+    y: item.y + dy * step,
+    width: item.width,
+    height: item.height
+  })
 }
 
 function onPointerUp(event: PointerEvent): void {
@@ -382,10 +445,13 @@ onBeforeUnmount(() => {
     ref="root"
     class="absolute inset-0 touch-none select-none overflow-hidden"
     :class="cursorClass"
+    tabindex="0"
+    aria-label="Edit preview"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
     @pointerup="onPointerUp"
-    @pointercancel="onPointerUp"
+    @pointercancel="cancelDrag"
+    @keydown="key"
     @lostpointercapture="onLostCapture"
     @pointerleave="onPointerLeave"
   >

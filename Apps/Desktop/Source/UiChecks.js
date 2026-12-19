@@ -332,6 +332,16 @@
         all('.studio-sources .list-row').length === 1 &&
         all(label('Unmute')).length === 2
     )
+    const sourceRow = await wait('source copy', () =>
+      named('.studio-sources .list-row', 'Title check')
+    )
+    for (const key of ['c', 'v'])
+      sourceRow.dispatchEvent(new KeyboardEvent('keydown', { key, metaKey: true, bubbles: true }))
+    await wait('copied source selected', () =>
+      named('.studio-sources .list-row-active', 'Title check copy')
+    )
+    await click(label('Remove Source'))
+    await wait('copy removed', () => all('.studio-sources .list-row').length === 1)
     await click('#preview-tools button', 'Preview')
     await wait('preview scaling', () => one('#preview-canvas.object-cover'))
     await click('#preview-tools button', 'Edit layout')
@@ -346,6 +356,16 @@
     await wait('editor closed', () => !rotation())
     await click('#preview-tools button', 'Edit layout')
     await wait('rotation retained', () => rotation()?.value === '15')
+    const overlay = await wait('preview overlay', () => one(label('Edit preview')))
+    await wait('rotated selection', () => overlay.querySelector('[style*="rotate(15deg)"]'))
+    const savedLayer = () =>
+      JSON.parse(localStorage.getItem('streamstudio.scenes.v1')).scenes.find((s) => s.isActive)
+        .layers[0]
+    const before = savedLayer().rect?.x ?? 64
+    overlay.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true })
+    )
+    await wait('rotated layer nudge', () => savedLayer().rect?.x === before + 10)
     await click('#preview-tools button', 'Stop')
     await wait('preview stopped', () => !one('#preview-canvas'))
 
