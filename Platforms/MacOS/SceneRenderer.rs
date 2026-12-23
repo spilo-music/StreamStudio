@@ -1000,7 +1000,9 @@ fn layered_movie() -> std::result::Result<(), Box<dyn std::error::Error>> {
         },
         None,
     )?;
-    thread::sleep(Duration::from_secs(3));
+    let seconds =
+        std::env::var("STUDIO_TEST_LAYER_SECONDS").map_or(Ok(3), |value| value.parse::<u64>())?;
+    thread::sleep(Duration::from_secs(seconds));
     println!("Layer output {}", session.stop()?.unwrap().display());
     Ok(())
 }

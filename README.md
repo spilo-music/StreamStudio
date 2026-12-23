@@ -215,9 +215,9 @@ With the listener running, use `STREAMSTUDIO_TEST_PORT=19420 STREAMSTUDIO_TEST_S
 
 New MP4 recordings use AVAssetWriter movie fragments with a one-second target interval. A locked `.mp4.pending` marker distinguishes an open recording from an interrupted one. Successful finalization removes the marker. Keep it alongside the MP4 after an interruption.
 
-On launch, Studio checks the configured Movies subfolder and reports interrupted recordings. Use **Settings → Output → Recover recordings** to scan the selected folder and copy indexed data into a new `.recovered.mp4` file. Leave room for a second copy. The original MP4 and any existing recovery file are preserved. Active files are skipped. Unfinished trailing data may be lost. Files without a complete first index and older unmarked recordings are outside this recovery path.
+On launch, Studio checks the configured Movies subfolder and reports interrupted recordings. Use **Settings → Output → Recover recordings** to scan the selected folder and copy indexed data into a new `.recovered.mp4` file. Leave room for a second copy. If the volume runs out of space or reaches its quota, free up space and run recovery again. Keep the original and its pending marker together. The original MP4 and any existing recovery file are preserved. Active files are skipped. Unfinished trailing data may be lost. Files without a complete first index and older unmarked recordings are outside this recovery path.
 
-On a Mac with Metal and H.264 hardware, run `cargo test --locked -p studio-macos recovery::interrupted_recording -- --ignored --nocapture`. The test kills only its synthetic child recorder and prints the recovered path.
+On a Mac with Metal and H.264 hardware, run `cargo test --locked -p studio-macos recovery::interrupted_recording -- --ignored --nocapture`. For a longer test, run `cargo test --locked -p studio-macos recovery::interrupted_long_recording -- --ignored --nocapture`. It waits two minutes after the first complete index. Both tests kill only their own synthetic child recorder and print the recovered path.
 
 ## Audio and recording
 

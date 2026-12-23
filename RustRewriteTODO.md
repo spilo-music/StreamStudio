@@ -12,7 +12,7 @@
 | 1 · [Mac prototípus](#p1) | 🟡 Folyamatban | Valódi előnézet és lejátszható, szinkronos felvétel készült |
 | 2 · [Motor](#p2) | 🟡 Folyamatban | A közös motor determinisztikus teszteken átmegy |
 | 3 · [Stúdiófelület](#p3) | 🟡 Folyamatban | A meglévő Vue munkafolyamatok Tauri alatt működnek |
-| 4 · [Adás és felvétel](#p4) | 🟡 Folyamatban | Elkészült a kimenetváltás, az időzített képernyőpuffer és az azonos profilok közös kódolása. Az élő képernyő 0,1% alatti célja és a négykódolós terhelés még nyitott. |
+| 4 · [Adás és felvétel](#p4) | 🟡 Folyamatban | Kétperces megszakított MP4 és tárhelyhiány után sikeres újrapróbálkozás. Elkészült a kimenetváltás, az időzített képernyőpuffer és az azonos profilok közös kódolása. Az élő képernyő 0,1% alatti célja és a négykódolós terhelés még nyitott. |
 | 5 · [Haladó funkciók](#p5) | 🟡 Folyamatban | A funkcióleltár minden tételéhez van teszt vagy indokolt eltérés |
 | 6 · [Szerver és kiadás](#p6) | ⚪ Tervezett | Aláírt, ellenőrzött Mac-csomag telepíthető és frissíthető |
 | 7 · [További rendszerek](#p7) | ⚪ Tervezett | Windows és Linux alatt is teljesülnek a közös tesztek |
@@ -180,7 +180,9 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [ ] Kétórás RTMPS-próba részletes időzítéssel. A korábbi 112–114. perc kiváltó oka a régi naplóból nem állapítható meg. A négykódolós próba a torlódás mechanizmusát igazolta.
 - [ ] SRT, mért hálózati sebesség és nyolcórás terhelés.
 - [x] [MP4-helyreállítás](README.md#recover-an-interrupted-recording) az új felvételekhez. Induláskor jelzés, kézi helyreállítás az Output lapon. Az aktív fájlok kimaradnak, az eredeti és a már létező másolat megmarad.
-- [ ] MKV, MOV, többsávos hang, fájldarabolás, helyreállítás próbája kevés szabad hellyel és hosszú felvétellel.
+- [x] Megszakított kétperces felvétel helyreállítása és újrapróbálkozás megtelt köteten, helyfelszabadítás után. [Mérési napló](#recovery-check).
+- [ ] Többórás, 4 GiB feletti megszakított MP4 ellenőrzése.
+- [ ] MKV, MOV, többsávos hang, fájldarabolás.
 - [ ] Több cél és felbontás, célonkénti hibakezelés. Külső próbaadás csak egyeztetve.
 
 <a id="p5"></a>
@@ -303,6 +305,17 @@ A `bun run check:outputs` külön ideiglenes mappát használ. A fájlválasztó
 | Adás, majd felvétel | 198 | 203 | −21 / −21,1 dB |
 
 A négy 1920 × 1080-as H.264-videó és 48 kHz-es AAC-hangsáv dekódolható. A kimenetek eltérő időpontokban indultak és álltak le, a képszámokból nem számolható képkiesés. A teszt nem mér akusztikus késést.
+
+<a id="recovery-check"></a>
+## Helyi MP4-helyreállítás · 2026-12-23
+
+Helyi változás, még nincs GitHubon. Az Output lap tárhelyhiánynál vagy a kvóta elérésekor helyfelszabadítást és újrapróbálkozást javasol.
+
+- A `bun run check:local --lint` sikerült. 60 Rust-teszt és 249 frontendteszt átment, 10 Rust- és 4 frontendteszt kimaradt az automatikus futásból. A WebView-próba és a lint sikerült.
+- Automatikus próba a [Recovery.rs](Platforms/MacOS/Recovery.rs) fájlban. Részleges írás utáni tárhelyhibánál a másolat eltűnt, az eredeti és a jelölő megmaradt. Az újrapróbálkozás sikerült.
+- Intel Mac, szintetikus Metal-felvétel. A rövid és a [kétperces megszakítási próba](README.md#recover-an-interrupted-recording) sikerült. A 22 195 015 bájtos eredetiből 120 lezárt szakasz került a 22 107 471 bájtos másolatba.
+- Az AVAssetReader a helyi másolatból 7125 képkockát és 5 757 888 hangmintát dekódolt, mindkét sáv hibamentesen végigért. Az utolsó videó-időbélyeg 119,983 s. A lemezképen végzett első dekódolás összetett állapot- és időellenőrzése elbukott, az ok nem derült ki. A két példány bájtra egyezik. A próba nem igazol folyamatos 60 fps-t.
+- Külön 96 MiB-os HFS+ lemezképen, 4 MiB szabad hellyel a natív helyreállító tárhelyhibát jelzett. Nem maradt félkész másolat. Az eredeti bájtra változatlan volt, felszabadítás után a másolat megegyezett az első sikeres helyreállítással.
 
 ## Helyi és GitHub-ellenőrzés · 2026-12-19
 
@@ -469,6 +482,7 @@ A korábbi, kizárólag saját tesztablakot rögzítő `--live-sync-test` külö
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-23 | Helyi MP4-helyreállítás kétperces megszakítás és tárhelyhiány után. | Fizikai mikrofon leválasztása, majd többórás MP4-próba. |
 | 2026-12-19 | Többes forráskijelölés és másolás, forgatott előnézet, keverőmentés és megszakított MP4-felvételek helyreállítása. | Hosszabb felvétel, kevés tárhely, fizikai mikrofon leválasztása. |
 | 2026-12-19 | Tauri nélküli munkamenet, jelenetmásolás, rétegcsoportok, ciklusvédelem, 30 lépéses előzmény és hordozható JSON-profil. | Profilátvitel másik Macre és hardveres források újrapárosítása. |
 | 2026-12-19 | A közös motor adási és hangszűrő-szabályai, a mentés helyreállítása, élő jelenetváltás hibakezelése és függőségtakarítás. | Munkamenet-vezérlés leválasztása, külső profilimport és beágyazott jelenetek. |

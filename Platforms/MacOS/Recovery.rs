@@ -69,7 +69,10 @@ fn indexed_end(input: &mut (impl Read + Seek)) -> io::Result<u64> {
     }
     Ok(end)
 }
-fn restore(movie: &Path, destination: &Path) -> io::Result<()> {
+
+type CopyFragment = fn(io::Take<File>, &mut File) -> io::Result<u64>;
+
+fn restore(movie: &Path, destination: &Path, copy: CopyFragment) -> io::Result<()> {
     let mut source = File::open(movie)?;
     let end = indexed_end(&mut source)?;
     if end == 0 {
@@ -81,7 +84,7 @@ fn restore(movie: &Path, destination: &Path) -> io::Result<()> {
         .write(true)
         .mode(0o600)
         .open(destination)?;
-    let result = io::copy(&mut source.take(end), &mut output).and_then(|len| {
+    let result = copy(source.take(end), &mut output).and_then(|len| {
         if len != end {
             return Err(io::Error::other("Incomplete copy"));
         }
@@ -98,9 +101,16 @@ pub struct Report {
     pub pending: u32,
     pub restored: u32,
     pub incomplete: u32,
+    pub storage_full: bool,
 }
 
 pub fn recover(folder: &Path, inspect_only: bool) -> io::Result<Report> {
+    recover_with(folder, inspect_only, |mut input, output| {
+        io::copy(&mut input, output)
+    })
+}
+
+fn recover_with(folder: &Path, inspect_only: bool, copy: CopyFragment) -> io::Result<Report> {
     let mut report = Report::default();
     if !folder.try_exists()? {
         return Ok(report);
@@ -135,12 +145,18 @@ pub fn recover(folder: &Path, inspect_only: bool) -> io::Result<Report> {
             continue;
         }
         let target = folder.join(format!("{stem}.recovered.mp4"));
-        match restore(&movie, &target) {
+        match restore(&movie, &target, copy) {
             Ok(()) => {
                 report.restored += 1;
                 fs::remove_file(&path)?;
             }
-            Err(_) => report.incomplete += 1,
+            Err(error) => {
+                report.incomplete += 1;
+                report.storage_full |= matches!(
+                    error.kind(),
+                    io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded
+                );
+            }
         }
     }
     Ok(report)
@@ -181,19 +197,70 @@ fn active_and_existing_files_are_never_overwritten() {
 }
 
 #[test]
+fn full_disk_discards_partial_copy_and_allows_retry() {
+    use std::io::Write;
+
+    let dir = std::env::temp_dir().join(format!("StudioFull-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let movie = dir.join("StreamStudio-1.mp4");
+    let output = movie.with_extension("recovered.mp4");
+    let data = b"\0\0\0\x08ftyp\0\0\0\x08mdat\0\0\0\x08moov";
+    fs::write(&movie, data).unwrap();
+    drop(Pending::begin(&movie).unwrap());
+
+    let report = recover_with(&dir, false, |_, file| {
+        file.write_all(b"partial")?;
+        Err(io::ErrorKind::StorageFull.into())
+    })
+    .unwrap();
+    assert!(report.storage_full);
+    assert_eq!(
+        (report.pending, report.incomplete, report.restored),
+        (1, 1, 0)
+    );
+    assert!(!output.try_exists().unwrap());
+    assert_eq!(fs::read(&movie).unwrap(), data);
+    let retry = recover(&dir, false).unwrap();
+    assert!(!retry.storage_full);
+    assert_eq!(retry.restored, 1);
+    assert_eq!(fs::read(output).unwrap(), data);
+    assert_eq!(recover(&dir, true).unwrap().pending, 0);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 #[ignore = "Starts and kills a separate synthetic Metal recording process"]
 fn interrupted_recording() {
+    check_interruption(0);
+}
+
+#[test]
+#[ignore = "Requires two minutes of synthetic Metal recording and hardware H.264"]
+fn interrupted_long_recording() {
+    check_interruption(120);
+}
+
+#[cfg(test)]
+fn check_interruption(seconds: u64) {
     let dir = std::env::temp_dir().join(format!("StudioCrash-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
         .env("TMPDIR", &dir)
+        .env("STUDIO_TEST_LAYER_SECONDS", (seconds + 30).to_string())
         .args(["scene_renderer::layered_movie", "--exact", "--ignored"])
         .spawn()
         .unwrap();
     let folder = dir.join(format!("StudioLayers-{}", child.id()));
     let file = folder.join("Layers.mp4");
+    let mut first = None;
     for _ in 0..200 {
-        if File::open(&file).is_ok_and(|mut f| indexed_end(&mut f).is_ok_and(|n| n > 0)) {
+        if let Some(end) = File::open(&file)
+            .ok()
+            .and_then(|mut f| indexed_end(&mut f).ok())
+            .filter(|&n| n > 0)
+        {
+            first = Some(end);
+            std::thread::sleep(std::time::Duration::from_secs(seconds));
             break;
         }
         if child.try_wait().unwrap().is_some() {
@@ -203,6 +270,7 @@ fn interrupted_recording() {
     }
     child.kill().unwrap();
     child.wait().unwrap();
+    let first = first.expect("No completed fragment before interruption");
     let original = folder.join("StreamStudio-1.mp4");
     fs::rename(file, &original).unwrap();
     fs::rename(
@@ -211,7 +279,19 @@ fn interrupted_recording() {
     )
     .unwrap();
     let bytes = original.metadata().unwrap().len();
+    let end = indexed_end(&mut File::open(&original).unwrap()).unwrap();
+    if seconds > 0 {
+        assert!(end > first);
+    }
     assert_eq!(recover(&folder, false).unwrap().restored, 1);
+    assert_eq!(
+        original
+            .with_extension("recovered.mp4")
+            .metadata()
+            .unwrap()
+            .len(),
+        end
+    );
     assert_eq!(recover(&folder, false).unwrap().restored, 0);
     assert_eq!(original.metadata().unwrap().len(), bytes);
     println!(

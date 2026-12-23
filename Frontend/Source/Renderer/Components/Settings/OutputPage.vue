@@ -21,15 +21,21 @@ async function recover() {
   if (recovering.value) return
   recovering.value = true
   try {
-    const result = await invoke<{ restored: number; incomplete: number }>('recover_recordings', {
-      inspectOnly: false,
-      folder: model.value.recordingPath
-    })
+    const result = await invoke<{ restored: number; incomplete: number; storage_full: boolean }>(
+      'recover_recordings',
+      {
+        inspectOnly: false,
+        folder: model.value.recordingPath
+      }
+    )
     report.value =
       String(result.restored) +
       ' recovered · ' +
       String(result.incomplete) +
       ' could not be restored. Originals are unchanged.'
+    if (result.storage_full) {
+      report.value += ' Free up space in the recording folder and try again.'
+    }
   } catch (error) {
     report.value = String(error)
   } finally {
