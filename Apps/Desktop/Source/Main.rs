@@ -166,7 +166,7 @@ fn clear_preview() -> u32 {
 }
 
 #[tauri::command]
-fn audio_levels(state: State<'_, Active>) -> Result<[[f32; 2]; 2]> {
+fn audio_levels(state: State<'_, Active>) -> Result<session_control::AudioLevels> {
     session_control::audio_levels(&state)
 }
 #[tauri::command]

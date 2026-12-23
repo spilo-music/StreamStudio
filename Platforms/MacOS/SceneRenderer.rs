@@ -956,15 +956,10 @@ impl Drop for Renderer {
     }
 }
 
-#[test]
-#[ignore = "Requires Metal and hardware H.264"]
-fn layered_movie() -> std::result::Result<(), Box<dyn std::error::Error>> {
-    use crate::{
-        capture::{Session, Target},
-        live_recorder::Inputs,
-    };
-    let dir = std::env::temp_dir().join(format!("StudioLayers-{}", std::process::id()));
-    std::fs::create_dir_all(&dir)?;
+#[cfg(test)]
+pub(crate) fn test_movies(
+    dir: &std::path::Path,
+) -> std::result::Result<Vec<Layer>, Box<dyn std::error::Error>> {
     let source = dir.join("Source.mp4");
     crate::calibration::write(&source)?;
     let movie = |name: &str, x, y, width, height| Layer {
@@ -980,14 +975,26 @@ fn layered_movie() -> std::result::Result<(), Box<dyn std::error::Error>> {
             height,
         },
     };
+    Ok(vec![
+        movie("Inset", 0., 0., 480., 270.),
+        movie("Base", 0., 0., 1920., 1080.),
+    ])
+}
+
+#[test]
+#[ignore = "Requires Metal and hardware H.264"]
+fn layered_movie() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    use crate::{
+        capture::{Session, Target},
+        live_recorder::Inputs,
+    };
+    let dir = std::env::temp_dir().join(format!("StudioLayers-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
     let session = Session::start(
         Target::Studio,
         Some(dir.join("Layers.mp4")),
         Inputs::default(),
-        vec![
-            movie("Inset", 0., 0., 480., 270.),
-            movie("Base", 0., 0., 1920., 1080.),
-        ],
+        test_movies(&dir)?,
     )?;
     thread::sleep(Duration::from_secs(2));
     session.renderer.as_ref().unwrap().move_layer(

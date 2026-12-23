@@ -5,12 +5,22 @@ use studio_engine::{
 };
 type Result<T> = std::result::Result<T, String>;
 pub type Active = Session<capture::Session>;
-pub fn audio_levels(state: &Active) -> Result<[[f32; 2]; 2]> {
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioLevels {
+    levels: [[f32; 2]; 2],
+    microphone_disconnected: bool,
+}
+
+pub fn audio_levels(state: &Active) -> Result<AudioLevels> {
     let guard = state.lock()?;
-    Ok(guard
-        .as_ref()
-        .and_then(|s| s.recording.as_ref())
-        .map_or([[-100.; 2]; 2], live_recorder::Recording::meters))
+    let recording = guard.as_ref().and_then(|s| s.recording.as_ref());
+    Ok(AudioLevels {
+        levels: recording.map_or([[-100.; 2]; 2], live_recorder::Recording::meters),
+        microphone_disconnected: recording
+            .is_some_and(live_recorder::Recording::microphone_disconnected),
+    })
 }
 pub fn adjust_audio(state: &Active, index: usize, gain: f32, delay: u32) -> Result<()> {
     let guard = state.lock()?;

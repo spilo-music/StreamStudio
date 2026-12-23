@@ -63,6 +63,7 @@ pub struct Channel {
     gain: AtomicU32,
     delay: AtomicU32,
     meter: AtomicU64,
+    disconnected: AtomicBool,
 }
 impl Channel {
     fn set(&self, gain: f32, delay: u32) {
@@ -86,7 +87,7 @@ impl Channel {
     }
     fn read(&self) -> [f32; 2] {
         let pair = self.meter.swap(0, Ordering::Relaxed);
-        if pair == 0 {
+        if pair == 0 || self.disconnected.load(Ordering::Acquire) {
             [-100.; 2]
         } else {
             [
@@ -96,6 +97,10 @@ impl Channel {
         }
     }
 }
+#[path = "Microphone.rs"]
+mod microphone;
+use microphone::Microphone;
+
 struct Audio(CMSampleBuffer, usize);
 struct Bus {
     filters: Filters,
@@ -105,12 +110,22 @@ struct Bus {
 }
 
 struct SoundHandler {
+    video_started: Option<Arc<AtomicBool>>,
     tx: mpsc::SyncSender<Audio>,
     index: usize,
     drops: Arc<AtomicU64>,
 }
 impl SCStreamOutputTrait for SoundHandler {
     fn did_output_sample_buffer(&self, sample: CMSampleBuffer, _: SCStreamOutputType) {
+        // The microphone starts before encoder and scene warmup. Pre-roll has
+        // no place on the output timeline and can fill the shared audio queue.
+        if self
+            .video_started
+            .as_ref()
+            .is_some_and(|started| !started.load(Ordering::Acquire))
+        {
+            return;
+        }
         if self.tx.try_send(Audio(sample, self.index)).is_err() {
             self.drops.fetch_add(1, Ordering::Relaxed);
         }
@@ -169,6 +184,7 @@ impl PreviewBudget {
 type QueuedVideo = (CVPixelBuffer, CMTime, Instant, bool);
 const CONVERTED: usize = 2;
 pub struct VideoHandler {
+    video_started: Arc<AtomicBool>,
     budget: Arc<PreviewBudget>,
     pub changes: mpsc::Sender<(CMTime, Change)>,
     tx: mpsc::SyncSender<QueuedVideo>,
@@ -183,6 +199,7 @@ impl VideoHandler {
     }
 
     pub fn send_rendered(&self, buffer: CVPixelBuffer, pts: CMTime, replayable: bool) {
+        self.video_started.store(true, Ordering::Release);
         self.budget.tick();
         let start = Instant::now();
         let mut frame = (buffer, pts, start, replayable);
@@ -217,6 +234,7 @@ pub struct Recording {
 
     channels: Arc<[Channel; 2]>,
     enabled: [bool; 2],
+    microphone: Option<Microphone>,
     stop: Arc<AtomicBool>,
     cutoff: Arc<AtomicI64>,
     worker: Option<thread::JoinHandle<std::result::Result<Option<PathBuf>, String>>>,
@@ -224,13 +242,14 @@ pub struct Recording {
 
 impl Drop for Recording {
     fn drop(&mut self) {
+        drop(self.microphone.take());
         self.stop.store(true, Ordering::Release);
     }
 }
 
 impl Recording {
     pub fn create(
-        mut stream: Option<&mut SCStream>,
+        stream: Option<&mut SCStream>,
         path: Option<PathBuf>,
         size: (u32, u32),
         inputs: Inputs,
@@ -264,28 +283,29 @@ impl Recording {
         let drops = Arc::<AtomicU64>::default();
         let audio_drops = Arc::<AtomicU64>::default();
         let channels = Arc::<[Channel; 2]>::default();
-        for (index, (gain, kind)) in [
-            (inputs.system, SCStreamOutputType::Audio),
-            (inputs.mic, SCStreamOutputType::Microphone),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if let Some(gain) = gain {
-                channels[index].set(gain, inputs.delays[index]);
-                stream
-                    .as_mut()
-                    .ok_or("Missing audio stream")?
-                    .add_output_handler(
-                        SoundHandler {
-                            tx: audio.clone(),
-                            index,
-                            drops: audio_drops.clone(),
-                        },
-                        kind,
-                    )?;
-            }
+        let video_started = Arc::<AtomicBool>::default();
+        let handler = |index| SoundHandler {
+            video_started: (index == 1).then(|| video_started.clone()),
+            tx: audio.clone(),
+            index,
+            drops: audio_drops.clone(),
+        };
+        if let Some(gain) = inputs.system {
+            channels[0].set(gain, inputs.delays[0]);
+            stream
+                .ok_or("Missing audio stream")?
+                .add_output_handler(handler(0), SCStreamOutputType::Audio)?;
         }
+        let microphone = if let Some(gain) = inputs.mic {
+            channels[1].set(gain, inputs.delays[1]);
+            Some(Microphone::start(
+                inputs.mic_device.as_deref(),
+                handler(1),
+                channels.clone(),
+            )?)
+        } else {
+            None
+        };
         let stop = Arc::<AtomicBool>::default();
         let (changes, events) = mpsc::channel();
         let (speaker, monitor) = mpsc::sync_channel(6);
@@ -350,12 +370,14 @@ impl Recording {
                 monitor,
                 listening,
                 stream_failed,
+                microphone,
                 enabled: [inputs.system.is_some(), inputs.mic.is_some()],
                 stop,
                 cutoff,
                 worker: Some(worker),
             },
             VideoHandler {
+                video_started,
                 budget,
                 tx: video,
                 drops,
@@ -370,6 +392,9 @@ impl Recording {
         self.channels[index].set(gain, delay);
         Ok(())
     }
+    pub fn microphone_disconnected(&self) -> bool {
+        self.channels[1].disconnected.load(Ordering::Acquire)
+    }
     pub fn meters(&self) -> [[f32; 2]; 2] {
         self.channels.each_ref().map(Channel::read)
     }
@@ -380,6 +405,7 @@ impl Recording {
     }
 
     pub fn finish(mut self) -> Result<Option<PathBuf>> {
+        drop(self.microphone.take());
         self.stop.store(true, Ordering::Release);
         Ok(self
             .worker
@@ -1142,6 +1168,9 @@ fn mix_packet(
     base: i64,
     scratch: &mut Vec<[f32; 2]>,
 ) -> Result<()> {
+    if bus.channels[index].disconnected.load(Ordering::Acquire) {
+        return Ok(());
+    }
     let desc = sample.format_description().ok_or("Missing audio format")?;
     let channels = desc.audio_channel_count().ok_or("Missing channel count")? as usize;
     let rate = desc

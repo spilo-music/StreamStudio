@@ -138,6 +138,7 @@ const retryStatus = ref('')
 const busy = capture.busy
 const ui = useUiStore()
 const audio = useAudioStore()
+const micUnavailable = ref(false)
 let meterTimer = 0
 let readings = 0
 let hidden = false
@@ -181,8 +182,12 @@ async function meters(token: number) {
         }
       }
     }
-    const levels = await invoke<[number, number][]>('audio_levels')
+    const { levels, microphoneDisconnected } = await invoke<{
+      levels: [number, number][]
+      microphoneDisconnected: boolean
+    }>('audio_levels')
     if (token !== generation) return
+    micUnavailable.value = microphoneDisconnected
     if (levels.some(([peak]) => peak > -90)) readings++
     publish('Audio.LevelsUpdated', {
       levels: channels.map((c, i) => ({
@@ -525,6 +530,7 @@ async function stop() {
     }
     capture.active.value = false
     capture.recording.value = false
+    micUnavailable.value = false
     audio.clearLevels()
     active.value = null
     busy.value = false
@@ -856,6 +862,10 @@ onBeforeUnmount(() => {
     <div v-if="active && editing && !layerTest" class="max-h-[42%] shrink-0 overflow-y-auto">
       <LayerControls />
     </div>
+    <p v-if="micUnavailable" role="alert" class="shrink-0 px-2 py-1 text-xs text-amber-400">
+      Microphone unavailable. Output continues without it. Stop all outputs and reconnect or select
+      a microphone before restarting.
+    </p>
     <p v-if="error" class="truncate px-2 py-1 text-xs" :title="error">{{ error }}</p>
     <p v-if="saved" class="truncate px-2 py-1 text-xs" :title="saved">{{ saved }}</p>
   </div>

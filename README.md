@@ -225,6 +225,12 @@ Unmute Desktop Audio or Microphone in the original mixer before starting the fir
 
 Run `bun run test` for the Rust and frontend suites. Run `bun run lint` after building the UI. The Windows PowerShell updater tests run only on Windows. Legacy TypeScript services and transport fixtures live under `Frontend/Tests/Migration`. Keep them out of application imports.
 
+### Microphone disconnects
+
+Studio uses the microphone selected when the first output starts, including when you choose the system default. If that device disappears or its capture stream fails, the preview shows a warning and the microphone meter goes silent. Recording, streaming and the other audio sources continue. Reconnecting a device does not reopen the microphone during that session. Stop all outputs, reconnect or select an available microphone, then start again.
+
+To test a capture error without unplugging hardware, start the local FFmpeg listener described above on port 19364. Run `STREAMSTUDIO_RTMP_TEST_PORT=19364 cargo test --locked -p studio-macos microphone_failure_during_dual_output -- --ignored --nocapture`. The test opens the default microphone at zero gain and uses generated movies for picture and sound. It injects a microphone stream error, checks that the local RTMP publisher stays live and verifies that the MP4 grows and closes. This does not test physical USB removal.
+
 ### Optional acoustic test
 
 Run `cargo test --locked -p studio-macos live_microphone_filters -- --ignored --nocapture` for six seconds of microphone level checks. Set `STREAMSTUDIO_SPEECH_TEST=1` for a 15-second speech check and speak normally with short pauses. It checks for a nonzero signal after the voice preset. Neither mode plays or saves microphone audio.

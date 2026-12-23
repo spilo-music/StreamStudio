@@ -12,7 +12,7 @@
 | 1 · [Mac prototípus](#p1) | 🟡 Folyamatban | Valódi előnézet és lejátszható, szinkronos felvétel készült |
 | 2 · [Motor](#p2) | 🟡 Folyamatban | A közös motor determinisztikus teszteken átmegy |
 | 3 · [Stúdiófelület](#p3) | 🟡 Folyamatban | A meglévő Vue munkafolyamatok Tauri alatt működnek |
-| 4 · [Adás és felvétel](#p4) | 🟡 Folyamatban | Kétperces megszakított MP4 és tárhelyhiány után sikeres újrapróbálkozás. Elkészült a kimenetváltás, az időzített képernyőpuffer és az azonos profilok közös kódolása. Az élő képernyő 0,1% alatti célja és a négykódolós terhelés még nyitott. |
+| 4 · [Adás és felvétel](#p4) | 🟡 Folyamatban | A helyi kettős kimenet mikrofonhiba után is folytatódott. A fizikai USB-próba nyitott. Elkészült a kimenetváltás, az időzített képernyőpuffer és az azonos profilok közös kódolása. Az élő képernyő 0,1% alatti célja és a négykódolós terhelés még nyitott. |
 | 5 · [Haladó funkciók](#p5) | 🟡 Folyamatban | A funkcióleltár minden tételéhez van teszt vagy indokolt eltérés |
 | 6 · [Szerver és kiadás](#p6) | ⚪ Tervezett | Aláírt, ellenőrzött Mac-csomag telepíthető és frissíthető |
 | 7 · [További rendszerek](#p7) | ⚪ Tervezett | Windows és Linux alatt is teljesülnek a közös tesztek |
@@ -191,6 +191,8 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [ ] Elkülönített böngészőforrás és a kamera hardveres ellenőrzése. Xbox-lehetőségek vizsgálata.
 - [x] [Hangszűrők](Crates/StudioEngine/Source/Filters.rs) a keverőben. RNNoise 48 kHz-es mono feldolgozással, zajkapu, kompresszor és limiter. A mikrofon és a rendszerhang külön állítható.
 - [x] A 44,1 kHz-es USB-mikrofon 441 mintás blokkjait az RNNoise előtt 480 mintára alakítjuk, majd az eredeti mintavételre vissza. A beszédpróba kizárólag memóriában futott.
+- [x] [Mikrofonhiba elkülönítése](README.md#microphone-disconnects) felvétel és adás közben. A munkamenet nem vált át másik bemenetre. [Mérési napló](#mic-check).
+- [ ] Fizikai USB-kihúzás és visszadugás mentett, majd alapértelmezett mikrofonnal. Ellenőrizni kell a figyelmeztetést, a rendszerhangot, a képet és a mikrofon visszatérését újraindítás után.
 - [x] [Helyi keverőbeállítások](Frontend/Source/Renderer/Services/MixerPreferences.ts) csatornánként. Hangerő, 0–2000 ms késés és mikrofonazonosító. A bemenetek némítva, a monitorozás kikapcsolva indulnak.
 - [x] A mikrofon és a rendszerhang szűrőinek külön mentése, sorba rendezett módosítások és visszaállítás sikertelen élő alkalmazáskor. Induláskor mindkettő némított.
 - [ ] Valódi bemenetek szűrt hangjának visszahallgatása, további eszközök, alkalmazásonkénti hang, panoráma, EQ és expander.
@@ -306,10 +308,19 @@ A `bun run check:outputs` külön ideiglenes mappát használ. A fájlválasztó
 
 A négy 1920 × 1080-as H.264-videó és 48 kHz-es AAC-hangsáv dekódolható. A kimenetek eltérő időpontokban indultak és álltak le, a képszámokból nem számolható képkiesés. A teszt nem mér akusztikus késést.
 
+<a id="mic-check"></a>
+## Mikrofon leválasztása · 2026-12-23
+
+A [mikrofon](Platforms/MacOS/Microphone.rs) saját ScreenCaptureKit-adatfolyamot kap. A munkamenet a kiválasztott vagy az induláskor alapértelmezett eszköz azonosítóját használja. Fél másodpercenként ellenőrzi a jelenlétét. Eltűnés vagy natív mikrofonhiba után az előnézet figyelmeztet, a keverő a munkamenet végéig kihagyja az új mikrofoncsomagokat. A már bekevert hang még kifuthat.
+
+- Automatikus ellenőrzés helyben. 62 Rust- és 249 frontendteszt sikerült. 11 külön indítható Rust-próba és 4 frontendteszt kimaradt. A WebView, a típusellenőrzés, az ESLint, a rustfmt és a Clippy átment. A Prettier sortörési hibáját javítottuk, az ismételt teljes formázásellenőrzés sikerült.
+- Intel Mac, helyi RTMP és MP4, generált kép és hang, a valódi mikrofon erősítése nulla. A szimulált mikrofonhiba után négy másodperccel még élt az adás, az MP4 nőtt és szabályosan lezárult. Az FFmpeg mindkét kimeneten 372 képkockát és 6,2 másodpercnyi anyagot dekódolt, a hang átlaga −34,3 dB volt. A videó indulása előtti mikrofoncsomagok kiszűrésével 136 helyett 0 hangcsomag veszett el. A kódoló 8 képet ismételt. Külső adás és fizikai leválasztás nem történt.
+- A külön 44,1 kHz-es mikrofonpróba két zajszűrőt futtat. Optimalizálatlan fejlesztői fordításnál három mérésen 74, 40 és 201 csomagot ejtett el. Ez a próba külön kezelendő a kimenetek folytonosságától.
+
 <a id="recovery-check"></a>
 ## Helyi MP4-helyreállítás · 2026-12-23
 
-Helyi változás, még nincs GitHubon. Az Output lap tárhelyhiánynál vagy a kvóta elérésekor helyfelszabadítást és újrapróbálkozást javasol.
+A javítás [felkerült a rust-rewrite ágra](https://github.com/spilo-music/StreamStudio/commit/04645a4). Az Output lap tárhelyhiánynál vagy a kvóta elérésekor helyfelszabadítást és újrapróbálkozást javasol.
 
 - A `bun run check:local --lint` sikerült. 60 Rust-teszt és 249 frontendteszt átment, 10 Rust- és 4 frontendteszt kimaradt az automatikus futásból. A WebView-próba és a lint sikerült.
 - Automatikus próba a [Recovery.rs](Platforms/MacOS/Recovery.rs) fájlban. Részleges írás utáni tárhelyhibánál a másolat eltűnt, az eredeti és a jelölő megmaradt. Az újrapróbálkozás sikerült.
@@ -482,6 +493,7 @@ A korábbi, kizárólag saját tesztablakot rögzítő `--live-sync-test` külö
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-23 | Külön mikrofonfolyam és figyelmeztetés, helyi kettős kimeneti próba. | USB-leválasztás és újraindítás, majd többórás MP4-próba. |
 | 2026-12-23 | Helyi MP4-helyreállítás kétperces megszakítás és tárhelyhiány után. | Fizikai mikrofon leválasztása, majd többórás MP4-próba. |
 | 2026-12-19 | Többes forráskijelölés és másolás, forgatott előnézet, keverőmentés és megszakított MP4-felvételek helyreállítása. | Hosszabb felvétel, kevés tárhely, fizikai mikrofon leválasztása. |
 | 2026-12-19 | Tauri nélküli munkamenet, jelenetmásolás, rétegcsoportok, ciklusvédelem, 30 lépéses előzmény és hordozható JSON-profil. | Profilátvitel másik Macre és hardveres források újrapárosítása. |

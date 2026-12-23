@@ -213,7 +213,7 @@ impl Session {
         let (tx, errors) = mpsc::channel();
         let latest = Latest::default();
         let screen = SceneCapture::default();
-        let mut stream = if screen_needed || inputs.system.is_some() || inputs.mic.is_some() {
+        let mut stream = if screen_needed || inputs.system.is_some() {
             let (filter, w, h, source) = Self::filter(target, profile.size().0.max(1920))?;
             let config = Self::configuration(w, h, source, &inputs, encoding)?;
             let mut stream = SCStream::new_with_delegate(&filter, &config, Delegate(tx.clone()))?;
@@ -243,6 +243,9 @@ impl Session {
             errors,
             renderer: Some(renderer),
         })
+    }
+    pub(crate) fn microphone_filter() -> Result<SCContentFilter> {
+        Ok(Self::filter(Target::Studio, 16)?.0)
     }
     fn filter(target: Target, limit: u32) -> Result<(SCContentFilter, u32, u32, Source)> {
         let content = SCShareableContent::get()?;
@@ -392,22 +395,7 @@ impl Session {
             .with_channel_count(2)
             .with_captures_audio(inputs.system.is_some())
             .with_excludes_current_process_audio(true)
-            .with_captures_microphone(inputs.mic.is_some())?;
-        let config = if let Some(id) = inputs
-            .mic_device
-            .as_deref()
-            .filter(|_| inputs.mic.is_some())
-        {
-            if !AudioInputDevice::list()
-                .iter()
-                .any(|device| device.id == id)
-            {
-                return Err("Selected microphone disconnected. Select another device.".into());
-            }
-            config.with_microphone_capture_device_id(id)?
-        } else {
-            config
-        };
+            .with_captures_microphone(false)?;
         let config = match source {
             Source::Display => config,
             Source::Window => config.with_ignores_shadows_single_window(true)?,

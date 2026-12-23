@@ -111,6 +111,7 @@ fn live_audio_inputs() -> Result<()> {
     {
         stream.add_output_handler(
             SoundHandler {
+                video_started: None,
                 tx: tx.clone(),
                 index,
                 drops: drops.clone(),
@@ -235,32 +236,8 @@ fn live_audio_inputs() -> Result<()> {
 #[test]
 #[ignore = "uses the default microphone without playback or saving audio"]
 fn live_microphone_filters() -> Result<()> {
-    let display = SCShareableContent::get()?
-        .displays()
-        .into_iter()
-        .next()
-        .ok_or("No display")?;
-    let filter = SCContentFilter::create()
-        .with_display(&display)
-        .with_excluding_applications(&[], &[])
-        .build()?;
-    let config = SCStreamConfiguration::new()
-        .with_width(16)
-        .with_height(16)
-        .with_fps(1)
-        .with_captures_audio(false)
-        .with_captures_microphone(true)?;
-    let mut stream = SCStream::new(&filter, &config)?;
     let (tx, rx) = mpsc::sync_channel(64);
     let drops = Arc::<AtomicU64>::default();
-    stream.add_output_handler(
-        SoundHandler {
-            tx,
-            index: 1,
-            drops: drops.clone(),
-        },
-        SCStreamOutputType::Microphone,
-    )?;
     let mut bus = Bus {
         filters: Default::default(),
         chains: Default::default(),
@@ -284,7 +261,16 @@ fn live_microphone_filters() -> Result<()> {
     let mut dry = 0f32;
     let mut wet = 0f32;
     let mut changed = 0;
-    stream.start_capture()?;
+    let mic = Microphone::start(
+        None,
+        SoundHandler {
+            video_started: None,
+            tx,
+            index: 1,
+            drops: drops.clone(),
+        },
+        bus.channels.clone(),
+    )?;
     let start = Instant::now();
     let base = ticks(CMClock::host_time_clock().time())?;
     let speech_test = std::env::var_os("STREAMSTUDIO_SPEECH_TEST").is_some();
@@ -322,7 +308,8 @@ fn live_microphone_filters() -> Result<()> {
             }
         }
     }
-    stream.stop_capture()?;
+    drop(mic);
+    assert!(!bus.channels[1].disconnected.load(Ordering::Acquire));
     println!("rnnoise changed={suppressed} peak={signal:.6}");
     assert!(suppressed > 0 && signal > 0.);
     println!(
