@@ -311,11 +311,12 @@ A négy 1920 × 1080-as H.264-videó és 48 kHz-es AAC-hangsáv dekódolható. A
 <a id="mic-check"></a>
 ## Mikrofon leválasztása · 2026-12-23
 
-A [mikrofon](Platforms/MacOS/Microphone.rs) saját ScreenCaptureKit-adatfolyamot kap. A munkamenet a kiválasztott vagy az induláskor alapértelmezett eszköz azonosítóját használja. Fél másodpercenként ellenőrzi a jelenlétét. Eltűnés vagy natív mikrofonhiba után az előnézet figyelmeztet, a keverő a munkamenet végéig kihagyja az új mikrofoncsomagokat. A már bekevert hang még kifuthat.
+A [mikrofonkezelés felkerült a rust-rewrite ágra](https://github.com/spilo-music/StreamStudio/commit/5063791). A [mikrofon](Platforms/MacOS/Microphone.rs) saját ScreenCaptureKit-adatfolyamot kap. A munkamenet a kiválasztott vagy az induláskor alapértelmezett eszköz azonosítóját használja. Fél másodpercenként ellenőrzi a jelenlétét. Eltűnés vagy natív mikrofonhiba után az előnézet figyelmeztet, a keverő a munkamenet végéig kihagyja az új mikrofoncsomagokat. A már bekevert hang még kifuthat.
 
 - Automatikus ellenőrzés helyben. 62 Rust- és 249 frontendteszt sikerült. 11 külön indítható Rust-próba és 4 frontendteszt kimaradt. A WebView, a típusellenőrzés, az ESLint, a rustfmt és a Clippy átment. A Prettier sortörési hibáját javítottuk, az ismételt teljes formázásellenőrzés sikerült.
 - Intel Mac, helyi RTMP és MP4, generált kép és hang, a valódi mikrofon erősítése nulla. A szimulált mikrofonhiba után négy másodperccel még élt az adás, az MP4 nőtt és szabályosan lezárult. Az FFmpeg mindkét kimeneten 372 képkockát és 6,2 másodpercnyi anyagot dekódolt, a hang átlaga −34,3 dB volt. A videó indulása előtti mikrofoncsomagok kiszűrésével 136 helyett 0 hangcsomag veszett el. A kódoló 8 képet ismételt. Külső adás és fizikai leválasztás nem történt.
-- A külön 44,1 kHz-es mikrofonpróba két zajszűrőt futtat. Optimalizálatlan fejlesztői fordításnál három mérésen 74, 40 és 201 csomagot ejtett el. Ez a próba külön kezelendő a kimenetek folytonosságától.
+- A külön 44,1 kHz-es mikrofonpróba két zajszűrőt futtat. Optimalizálatlan fejlesztői fordításnál három mérésen 74, 40 és 201 csomagot ejtett el. A fejlesztői profilban az nnnoiseless csomagot 3-as optimalizálási szintre állítottuk. Két egymást követő 6 másodperces mérés egyenként 264 704 mintakeretet dolgozott fel 0 eldobott csomaggal. A kiadási profil változatlan.
+- Az optimalizálás utáni helyi kettős próba mindkét kimenete 363 képkockával, 6,05 s hosszal dekódolható. A rögzítő 0 ismétlést, 0 eldobott videóbemenetet és 0 eldobott hangcsomagot jelzett, a hálózati kódoló 0 kihagyást. A keverő 649 késő mintát jelzett. A gyors ellenőrzésben 41 adapter- és 31 motorteszt sikerült.
 
 <a id="recovery-check"></a>
 ## Helyi MP4-helyreállítás · 2026-12-23
@@ -493,6 +494,7 @@ A korábbi, kizárólag saját tesztablakot rögzítő `--live-sync-test` külö
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-23 | A fejlesztői zajszűrő optimalizálása után két sikeres mikrofonpróba. | Fizikai USB-kihúzás és rendszerhang ellenőrzése. |
 | 2026-12-23 | Külön mikrofonfolyam és figyelmeztetés, helyi kettős kimeneti próba. | USB-leválasztás és újraindítás, majd többórás MP4-próba. |
 | 2026-12-23 | Helyi MP4-helyreállítás kétperces megszakítás és tárhelyhiány után. | Fizikai mikrofon leválasztása, majd többórás MP4-próba. |
 | 2026-12-19 | Többes forráskijelölés és másolás, forgatott előnézet, keverőmentés és megszakított MP4-felvételek helyreállítása. | Hosszabb felvétel, kevés tárhely, fizikai mikrofon leválasztása. |

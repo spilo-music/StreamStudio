@@ -12,3 +12,7 @@ serde = { version = "1", features = ["derive"] }
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false }
 objc2-app-kit = { version = "0.3", default-features = false }
+
+# Keep real-time microphone denoising within its 10 ms budget in debug builds.
+[profile.dev.package.nnnoiseless]
+opt-level = 3
