@@ -219,6 +219,14 @@ On launch, Studio checks the configured Movies subfolder and reports interrupted
 
 On a Mac with Metal and H.264 hardware, run `cargo test --locked -p studio-macos recovery::interrupted_recording -- --ignored --nocapture`. For a longer test, run `cargo test --locked -p studio-macos recovery::interrupted_long_recording -- --ignored --nocapture`. It waits two minutes after the first complete index. Both tests kill only their own synthetic child recorder and print the recovered path.
 
+To check the 4 GiB boundary, use a stopped, interrupted StreamStudio test recording with a complete fragment beyond that offset. Allow space in the macOS temporary directory for another copy.
+
+```sh
+STREAMSTUDIO_TEST_MP4="/path/to/interrupted.mp4" cargo test --locked -p studio-macos recovery::recover_large_movie -- --exact --ignored --nocapture
+```
+
+The test reads the input without changing its pending marker. It compares every byte through the last complete index using fixed-size buffers and prints the recovered path. Check both tracks with `ffmpeg -v error -xerror -i "/path/to/recovered.mp4" -map 0:v:0 -map 0:a:0 -f null -`, then remove the temporary copy.
+
 ## Audio and recording
 
 Unmute Desktop Audio or Microphone in the original mixer before starting the first output. Both default to muted. During recording or streaming, adjust gain (0–200%), mute or set the channel delay (0–2000 ms) in audio settings. Stop both outputs to enable an input left off at startup. The peak and RMS meters report the loudest packet in each 50 ms interval. Each input clock adjusts the resampled packet length by up to one sample to compensate for slow drift. The Rust mixer places mono or stereo PCM16, packed PCM24 or Float32 packets on the video timeline, resamples to 48 kHz, sums the two inputs and clamps the result before AAC encoding. It buffers 250 ms of sound to accommodate late packets. The recording contains a single stereo mix. Starting a recording automatically stops silent preview. Stop recording before opening the MP4 in Movies/StreamStudio. Record only content you have permission to capture.

@@ -12,7 +12,7 @@
 | 1 · [Mac prototípus](#p1) | 🟡 Folyamatban | Valódi előnézet és lejátszható, szinkronos felvétel készült |
 | 2 · [Motor](#p2) | 🟡 Folyamatban | A közös motor determinisztikus teszteken átmegy |
 | 3 · [Stúdiófelület](#p3) | 🟡 Folyamatban | A meglévő Vue munkafolyamatok Tauri alatt működnek |
-| 4 · [Adás és felvétel](#p4) | 🟡 Folyamatban | A helyi kettős kimenet mikrofonhiba után is folytatódott. A fizikai USB-próba nyitott. Elkészült a kimenetváltás, az időzített képernyőpuffer és az azonos profilok közös kódolása. Az élő képernyő 0,1% alatti célja és a négykódolós terhelés még nyitott. |
+| 4 · [Adás és felvétel](#p4) | 🟡 Folyamatban | A 4 GiB feletti MP4 másolata bájtra egyezik az indexelt résszel. A helyi kettős kimenet mikrofonhiba után is folytatódott. A fizikai USB-próba nyitott. Elkészült a kimenetváltás, az időzített képernyőpuffer és az azonos profilok közös kódolása. Az élő képernyő 0,1% alatti célja és a négykódolós terhelés még nyitott. |
 | 5 · [Haladó funkciók](#p5) | 🟡 Folyamatban | A funkcióleltár minden tételéhez van teszt vagy indokolt eltérés |
 | 6 · [Szerver és kiadás](#p6) | ⚪ Tervezett | Aláírt, ellenőrzött Mac-csomag telepíthető és frissíthető |
 | 7 · [További rendszerek](#p7) | ⚪ Tervezett | Windows és Linux alatt is teljesülnek a közös tesztek |
@@ -181,7 +181,8 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [ ] SRT, mért hálózati sebesség és nyolcórás terhelés.
 - [x] [MP4-helyreállítás](README.md#recover-an-interrupted-recording) az új felvételekhez. Induláskor jelzés, kézi helyreállítás az Output lapon. Az aktív fájlok kimaradnak, az eredeti és a már létező másolat megmarad.
 - [x] Megszakított kétperces felvétel helyreállítása és újrapróbálkozás megtelt köteten, helyfelszabadítás után. [Mérési napló](#recovery-check).
-- [ ] Többórás, 4 GiB feletti megszakított MP4 ellenőrzése.
+- [x] Többórás idővonalú, 4 GiB feletti megszakított MP4 helyreállítása gyorsított írással. [Mérési napló](#large-mp4).
+- [ ] Többórás valós idejű StreamStudio-felvétel megszakítása, majd a sávvégek és a szinkron ellenőrzése.
 - [ ] MKV, MOV, többsávos hang, fájldarabolás.
 - [ ] Több cél és felbontás, célonkénti hibakezelés. Külső próbaadás csak egyeztetve.
 
@@ -307,6 +308,13 @@ A `bun run check:outputs` külön ideiglenes mappát használ. A fájlválasztó
 | Adás, majd felvétel | 198 | 203 | −21 / −21,1 dB |
 
 A négy 1920 × 1080-as H.264-videó és 48 kHz-es AAC-hangsáv dekódolható. A kimenetek eltérő időpontokban indultak és álltak le, a képszámokból nem számolható képkiesés. A teszt nem mér akusztikus késést.
+
+<a id="large-mp4"></a>
+## Nagy MP4 helyreállítása · 2026-12-24
+
+- Az új [helyreállítási tesztek](Platforms/MacOS/Recovery.rs) közül az automatikus 8000 szakasz után csonka 64 bites hosszmezőt és hiányos indexet vizsgál. A [külön indítható fájlpróba](README.md#recover-an-interrupted-recording) fix méretű pufferekkel ellenőrzi a teljes másolatot. A helyi gyors ellenőrzés 41 adapter- és 31 motortesztje, a macOS-csomag 30 tesztje (köztük 4 helyreállítási egységteszt), a rustfmt és a macOS-csomag Clippy-ellenőrzése sikerült.
+- Intel Mac, gyorsított AVAssetWriter-próba egy másodperces célintervallummal. Nyolc másodpercnyi szintetikus H.264-videót (640 × 360, 10 fps) és néma AAC-hangot (48 kHz, sztereó) ismételtünk növekvő időbélyegekkel, majd a folyamat véglegesítés nélkül kilépett. Az eredeti 4 612 295 135 bájt, a 7998 lezárt szakasz 4 611 779 992 bájt. A másolat bájtra egyezett az utolsó teljes indexig. Az 515 143 bájtos lezáratlan vég kimaradt.
+- Az FFmpeg végigdekódolta mindkét sávot, 79 980 képkockával, 0 kihagyással és 0 ismétléssel. A 02:13:10 pontra tekerve az eredetiben és a másolatban egyaránt 7997,9 s az utolsó képkocka kezdete és 7999,977 s az utolsó hangblokk kezdete. Az FFmpeg mindkét fájlban ismétlődő szerkesztési listát jelzett (`Duplicated ELST atom`). A teszt nem mér valós idejű terhelést vagy akusztikus szinkront.
 
 <a id="mic-check"></a>
 ## Mikrofon leválasztása · 2026-12-23
@@ -494,6 +502,7 @@ A korábbi, kizárólag saját tesztablakot rögzítő `--live-sync-test` külö
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-24 | 4 GiB feletti MP4 helyreállítása és a teljes indexelt tartalom összehasonlítása. | Valós idejű ellenőrzés és a fizikai USB-próba. |
 | 2026-12-23 | A fejlesztői zajszűrő optimalizálása után két sikeres mikrofonpróba. | Fizikai USB-kihúzás és rendszerhang ellenőrzése. |
 | 2026-12-23 | Külön mikrofonfolyam és figyelmeztetés, helyi kettős kimeneti próba. | USB-leválasztás és újraindítás, majd többórás MP4-próba. |
 | 2026-12-23 | Helyi MP4-helyreállítás kétperces megszakítás és tárhelyhiány után. | Fizikai mikrofon leválasztása, majd többórás MP4-próba. |

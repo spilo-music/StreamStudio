@@ -299,3 +299,68 @@ fn check_interruption(seconds: u64) {
         original.with_extension("recovered.mp4").display()
     );
 }
+
+#[test]
+fn long_timeline_ignores_truncated_extended_size_and_index() {
+    let mut data = b"\0\0\0\x08ftyp".to_vec();
+    for i in 0..8000 {
+        data.extend_from_slice(b"\0\0\0\x01mdat");
+        data.extend_from_slice(&20u64.to_be_bytes());
+        data.extend_from_slice(&[0; 4]);
+        data.extend_from_slice(&8u32.to_be_bytes());
+        data.extend_from_slice(if i == 0 { b"moov" } else { b"moof" });
+    }
+    let end = data.len();
+    data.extend_from_slice(b"\0\0\0\x01mdat");
+    data.extend_from_slice(&16u64.to_be_bytes());
+    data.extend_from_slice(b"\0\0\0\x10moof");
+    for extra in [0, 8, 15, 16, 23, 24] {
+        let mut input = io::Cursor::new(&data[..end + extra]);
+        assert_eq!(indexed_end(&mut input).unwrap(), end as u64);
+    }
+}
+
+#[test]
+#[ignore = "Requires a stopped AVAssetWriter MP4 over 4 GiB and space for its recovered copy"]
+fn recover_large_movie() -> io::Result<()> {
+    let source = std::env::var_os("STREAMSTUDIO_TEST_MP4")
+        .map(PathBuf::from)
+        .ok_or_else(|| io::Error::other("Set STREAMSTUDIO_TEST_MP4 to a stopped test recording"))?;
+    let mut original = File::open(&source)?;
+    let length = original.metadata()?.len();
+    let end = indexed_end(&mut original)?;
+    assert!(
+        end > u32::MAX as u64,
+        "No complete index beyond the 32-bit boundary"
+    );
+    let dir = std::env::temp_dir().join(format!("StudioLargeRecovery-{}", std::process::id()));
+    fs::create_dir(&dir)?;
+    let target = dir.join("StreamStudio-1.recovered.mp4");
+    restore(&source, &target, |mut input, output| {
+        io::copy(&mut input, output)
+    })?;
+    let mut recovered = File::open(&target)?;
+    assert_eq!(recovered.metadata()?.len(), end);
+    assert_eq!(indexed_end(&mut recovered)?, end);
+    original.rewind()?;
+    recovered.rewind()?;
+    let mut left = vec![0; 1024 * 1024];
+    let mut right = vec![0; left.len()];
+    let mut pos = 0;
+    while pos < end {
+        let n = (end - pos).min(left.len() as u64) as usize;
+        original.read_exact(&mut left[..n])?;
+        recovered.read_exact(&mut right[..n])?;
+        assert!(
+            left[..n] == right[..n],
+            "Copy differs in block at byte {pos}"
+        );
+        pos += n as u64;
+    }
+    assert_eq!(original.metadata()?.len(), length);
+    println!(
+        "Verified {end} of {length} bytes. Recovered {}",
+        target.display()
+    );
+    Ok(())
+}
