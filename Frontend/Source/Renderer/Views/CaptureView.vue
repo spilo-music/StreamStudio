@@ -234,8 +234,11 @@ async function refresh() {
       return
     }
     displays.value = await invoke<Display[]>('displays')
-    if (!displays.value.some((d) => d.id === selected.value)) selected.value = displays.value[0]?.id
-    if (!selected.value) error.value = 'No display available.'
+    if (!displays.value.some((d) => d.id === selected.value)) {
+      const next = collection.current.value.requireDisplayChoice ? undefined : displays.value[0]?.id
+      if (next !== selected.value) selected.value = next
+    }
+    if (!displays.value.length) error.value = 'No display available.'
   } catch (e) {
     error.value = String(e)
   } finally {
@@ -716,6 +719,7 @@ onBeforeUnmount(() => {
         :disabled="busy"
         class="max-w-48 truncate rounded bg-surface-field p-1.5"
       >
+        <option :value="undefined" disabled>Select display</option>
         <option v-for="(d, i) in displays" :key="d.id" :value="d.id">
           Display {{ i + 1 }} · {{ d.width }} × {{ d.height }}
         </option>
@@ -816,7 +820,9 @@ onBeforeUnmount(() => {
                 ? 'Start preview'
                 : isWindow
                   ? 'Choose a window above'
-                  : 'Find displays'
+                  : displays.length
+                    ? 'Choose a display above'
+                    : 'Find displays'
           }}</span>
           <span class="text-2xs">{{ profileLabel(selectedProfile) }} FPS</span>
         </button>

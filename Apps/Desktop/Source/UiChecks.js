@@ -11,24 +11,46 @@
   const visible = (el) => el && el.clientWidth > 0 && el.clientHeight > 0
   async function wait(description, condition, timeout = 6000) {
     const end = performance.now() + timeout
-    do {
+    while (true) {
       if (one('[role=status].text-status-live'))
         throw Error(one('[role=status].text-status-live').innerText)
       if (errors.length) throw Error(errors[0])
       const result = await condition()
       if (result) return result
-      await new Promise((resolve) => setTimeout(resolve, 40))
-    } while (performance.now() < end)
-    throw Error(description)
+      // A suspended WebView may deliver its timer after the deadline.
+      // Check the condition once on wake before reporting a timeout.
+      if (performance.now() >= end) throw Error(description)
+      // React to Vue updates even when WebKit throttles timers. Retain the
+      // timer for native state and property changes without DOM mutations.
+      await new Promise((resolve) => {
+        const observer = new MutationObserver(finish)
+        const timer = setTimeout(finish, 40)
+        function finish() {
+          clearTimeout(timer)
+          observer.disconnect()
+          resolve()
+        }
+        observer.observe(document.body, {
+          attributes: true, childList: true, characterData: true, subtree: true
+        })
+      })
+    }
   }
   async function click(selector, text) {
     const button = await wait(selector + ' ' + (text ?? ''), () => {
-      const el = text ? named(selector, text) : one(selector)
-      return visible(el) && !el.disabled && el
+      return all(selector).find((el) => visible(el) && !el.disabled && (!text || el.textContent.trim() === text))
     })
     button.click()
     // Browser input arrives in separate tasks. Allow Vue and the store refresh to settle.
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await new Promise((resolve) => {
+      const { port1, port2 } = new MessageChannel()
+      port1.onmessage = () => {
+        port1.close()
+        port2.close()
+        resolve()
+      }
+      port2.postMessage(null)
+    })
   }
   async function close(text) {
     await click(dialog + ' button', text)
@@ -36,7 +58,8 @@
   }
   async function editName(type, name, previous, kind = 'Text') {
     if (previous) {
-      const row = await wait(previous, () => named('.list-row', previous))
+      const panel = type === 'Source' ? '.studio-sources' : '.studio-scenes'
+      const row = await wait(previous, () => named(panel + ' .list-row', previous))
       row.dispatchEvent(
         new MouseEvent('contextmenu', {
           bubbles: true,
@@ -45,7 +68,15 @@
           clientY: 240
         })
       )
-      await click('[role="menuitem"] a', 'Rename')
+      // Scene and source menus both offer Rename and can overlap during transitions.
+      const marker = type === 'Source' ? 'Copy sources' : 'Duplicate scene'
+      const rename = await wait(type + ' rename command', () => {
+        const menu = named('[role="menuitem"] a', marker)?.closest('[role="menubar"]')
+        return Array.from(menu?.querySelectorAll('[role="menuitem"] a') ?? []).find(
+          (entry) => visible(entry) && entry.textContent.trim() === 'Rename'
+        )
+      })
+      rename.click()
     } else {
       await click(label('Add ' + type))
       if (type === 'Source') {
@@ -53,7 +84,9 @@
         await click('[role="radio"]', kind)
       }
     }
-    const input = await wait(type, () => one(label(type + ' name')))
+    const input = await wait((previous ? 'rename ' : 'add ') + type + ' name field', () =>
+      all(dialog + ' input' + label(type + ' name')).find(visible)
+    )
     input.value = name
     input.dispatchEvent(new Event('input', { bubbles: true }))
     await click(dialog + ' button', previous ? 'Rename' : 'Add')
@@ -186,6 +219,10 @@
     }
     if (!enable) {
       await click(nav, 'Video')
+      await wait('video settings ready', () => {
+        const page = one('[data-settings-page="Video"]')
+        return page && !page.style.opacity
+      })
       await click(label('Preview scaling'))
       const fill = await wait('Fill option', () =>
         named('[role="option"]', 'Fill (cover the preview)')
@@ -211,6 +248,41 @@
       return states.every((value) => value === enable)
     })
   }
+  async function checkProfileTransfer() {
+    const scenesBefore = localStorage.getItem('streamstudio.scenes.v1')
+    const savedBefore = localStorage.getItem('streamstudio.settings')
+    await click(dialog + ' button', 'Export profile')
+    await click(dialog + ' button', 'Import profile')
+    await wait('profile preview', () => named(dialog + ' button', 'Import and reload'))
+    const confirmation = named(dialog + ' button', 'Import and reload').closest(dialog)
+    const display = confirmation.querySelector('select')
+    if (!display || display.selectedOptions[0]?.textContent.trim() !== 'Choose display later')
+      throw Error('Imported display must start unpaired')
+    Array.from(confirmation.querySelectorAll('button'))
+      .find((b) => b.textContent.trim() === 'Cancel')
+      .click()
+    await wait('cancelled profile import', () => all(dialog).length === 1)
+    if (localStorage.getItem('streamstudio.scenes.v1') !== scenesBefore)
+      throw Error('Device choices changed scenes on cancel')
+    if (localStorage.getItem('streamstudio.settings') !== savedBefore)
+      throw Error('Profile changed on cancel')
+
+    // Exercise a legacy transfer through the isolated in-memory file dialog.
+    const fixture = JSON.parse(await window.__TAURI_INTERNALS__.invoke('import_profile'))
+    const scene = fixture.collection.scenes[0]
+    scene.name = 'Imported devices'
+    scene.display = 987654
+    scene.layers.push({
+      name: 'Old camera', kind: 'dshow_input', visible: false, locked: true, value: 'old-device'
+    })
+    await window.__TAURI_INTERNALS__.invoke('export_profile', { data: JSON.stringify(fixture) })
+    await click(dialog + ' button', 'Import profile')
+    await wait('unpaired camera', () => named(dialog + ' option', 'Choose camera later'))
+    sessionStorage.setItem('checkImportedDevices', '1')
+    await click(dialog + ' button', 'Import and reload')
+    // Success is reported by the next page after Vue loads the new profile.
+    await wait('expected profile reload', () => false)
+  }
   async function run() {
     await wait('studio panels', () => {
       const cards = all('.studio-grid .widget-card')
@@ -221,6 +293,14 @@
         named('header button', 'Record')?.disabled === false
       )
     })
+    if (sessionStorage.getItem('checkImportedDevices')) {
+      const scene = JSON.parse(localStorage.getItem('streamstudio.scenes.v1')).scenes[0]
+      if (scene.name !== 'Imported devices' || scene.display !== null || !scene.requireDisplayChoice)
+        throw Error('Imported display was not cleared')
+      if (scene.layers.find((l) => l.name === 'Old camera')?.value !== '')
+        throw Error('Imported camera was not cleared')
+      await wait('imported scene loaded', () => named('.studio-scenes .list-row-active', scene.name))
+    }
     if (window.uiOutputs.port) {
       await wait('muted inputs', () => all(label('Unmute')).length === 2)
       await editName('Scene', 'Output check')
@@ -231,17 +311,10 @@
     const nav = dialog + ' nav button'
     await wait('settings pages', () => all(nav).length === 7)
     await click(nav, 'General')
-    const savedBefore = localStorage.getItem('streamstudio.settings')
-    await click(dialog + ' button', 'Export profile')
-    await click(dialog + ' button', 'Import profile')
-    await wait('profile preview', () => named(dialog + ' button', 'Import and reload'))
-    const confirmation = named(dialog + ' button', 'Import and reload').closest(dialog)
-    Array.from(confirmation.querySelectorAll('button'))
-      .find((b) => b.textContent.trim() === 'Cancel')
-      .click()
-    await wait('cancelled profile import', () => all(dialog).length === 1)
-    if (localStorage.getItem('streamstudio.settings') !== savedBefore)
-      throw Error('Profile changed on cancel')
+    if (!sessionStorage.getItem('checkImportedDevices')) {
+      await checkProfileTransfer()
+      return
+    }
     const pages = {
       General: 'Language',
       Stream: 'Destinations',
@@ -279,14 +352,19 @@
     const device = await wait('microphone selector', () => one(label('Audio device')))
     if (device.getAttribute('aria-disabled') !== 'true') {
       device.click()
-      const options = () => all('[role="listbox"] [role="option"]')
+      // Scope the check to the microphone. Other listboxes can remain in the DOM.
+      const options = () => {
+        if (device.getAttribute('aria-expanded') !== 'true') return []
+        const list = document.getElementById(device.getAttribute('aria-controls'))
+        return list ? [...list.querySelectorAll('[role="option"]')] : []
+      }
       const alternative = await wait('microphone choices', () => options()[1])
       // PrimeVue selects options on mouse-down before the focus change.
       const select = (option) =>
         option.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
       select(alternative)
       await wait('selected microphone', () => device.textContent.includes(alternative.textContent))
-      await wait('microphone list closed', () => !options().length)
+      await wait('microphone list closed', () => device.getAttribute('aria-expanded') === 'false')
       device.click()
       select(await wait('system default option', () => options()[0]))
       await wait('default microphone', () => device.textContent.includes('System default'))

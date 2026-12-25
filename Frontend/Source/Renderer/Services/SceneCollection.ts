@@ -53,6 +53,7 @@ interface Scene extends SceneInfo {
   overlays?: string[]
   layers: Layer[]
   display: number | null
+  requireDisplayChoice?: boolean
   title: string
 }
 export type Collection = { version: number; scenes: Scene[] }
@@ -82,6 +83,7 @@ export function validate(data: Collection) {
         typeof s.title === 'string' &&
         s.title.length <= 48
     )
+    check(s.requireDisplayChoice === undefined || typeof s.requireDisplayChoice === 'boolean')
     check(s.display === null || (Number.isSafeInteger(s.display) && s.display > 0))
     unique(s.layers)
     const used = new Set<string>()

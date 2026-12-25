@@ -8,7 +8,7 @@
 
 | Fázis | Állapot | Akkor zárható le, ha… |
 | --- | --- | --- |
-| 0 · [Migráció](#p0) | 🟡 Folyamatban | A funkciók, adatok és függőségek leltára ellenőrzött |
+| 0 · [Migráció](#p0) | 🟡 Folyamatban | A v1 profil eszközazonosítók nélkül vihető át. A leltár ellenőrzése, a második Macen végzett próba és a Windows-migráció nyitott. |
 | 1 · [Mac prototípus](#p1) | 🟡 Folyamatban | Valódi előnézet és lejátszható, szinkronos felvétel készült |
 | 2 · [Motor](#p2) | 🟡 Folyamatban | A közös motor determinisztikus teszteken átmegy |
 | 3 · [Stúdiófelület](#p3) | 🟡 Folyamatban | A meglévő Vue munkafolyamatok Tauri alatt működnek |
@@ -98,7 +98,9 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [x] [A végső mix monitorozása](Frontend/Source/Renderer/Services/AudioMonitor.ts) felvétel közben. A kapcsoló alapból kikapcsolt. A 48 kHz-es PCM a Web Audio kimenetre kerül 25%-os erősítéssel, külön a felvételi hangerőtől.
 - [ ] Fejhallgatós késés, hosszú fizikai óraeltérés, csatornánkénti monitorozás és külön hangsávok mérése.
 - [x] Grafikai és média-jelenetek egymásba ágyazása, ciklusvédelem, hivatkozások követése átnevezéskor. Legfeljebb 8 szint és 16 látható réteg.
-- [ ] Külön kamerák és képernyők támogatása beágyazott jelenetekben, eszközök újrapárosítása másik gépen.
+- [x] [Kamerák és kijelzők párosítása importáláskor](README.md#transfer-a-studio-profile), jelenetenként. A régi v1 fájlok eszközazonosítóit is töröljük az importált példányból. [Ellenőrzések](#profile-pairing).
+- [ ] Átvitel második Macre a natív fájlválasztóval. Kamera és kijelző hozzárendelése, majd előnézet ellenőrzése újraindítás után.
+- [ ] Külön kamerák és képernyők támogatása beágyazott jelenetekben.
 - [ ] Serde, SQLite, migrációk, strukturált hibák, naplózás és diagnosztika.
 
 <a id="p3"></a>
@@ -309,6 +311,16 @@ A `bun run check:outputs` külön ideiglenes mappát használ. A fájlválasztó
 
 A négy 1920 × 1080-as H.264-videó és 48 kHz-es AAC-hangsáv dekódolható. A kimenetek eltérő időpontokban indultak és álltak le, a képszámokból nem számolható képkiesés. A teszt nem mér akusztikus késést.
 
+<a id="profile-pairing"></a>
+## Profilátvitel és eszközpárosítás · 2026-12-25
+
+A [profilimport](Frontend/Source/Renderer/Components/Settings/ProfileTransfer.vue) csak kérésre listázza a helyi eszközöket. A kiválasztott kamerák és kijelzők elérhetőségét mentés előtt újra ellenőrzi. Azonos gépen is újra ki kell választani őket. Párosítás nélkül az importált jelenet nem választhatja ki magától az első kijelzőt. Az ablakot az előnézetben kell kiválasztani. A mikrofon és a keverő helyi beállításai megmaradnak, a médiafájlok nem költöznek át.
+
+- [Bun-próbák](Frontend/Tests/StudioProfile.test.ts) ideiglenes tárolóval. Régi azonosítók törlése, változatlan eredeti jelenetek, azonos nevű kamerák külön párosítása, rejtett és zárolt rétegek, elforgatás, eltűnt eszköz elutasítása, mentés és visszaolvasás.
+- Helyben a `bun run check:local --lint` sikerült. 251 frontend- és 63 Rust-teszt átment, 4 frontend- és 12 Rust-próba kimaradt. A WebView-próba két egymást követő futáson sikerült, a teljes ellenőrzésben 11,5 másodperc alatt.
+- Az elkülönített [WebView-próba](Apps/Desktop/Source/UiChecks.js) memóriában exportálta a profilt. Megszakításkor a jelenetek és a beállítások változatlanok maradtak. A régi eszközazonosítókkal kiegészített profil tényleges importja és újratöltése után mindkét azonosító üres volt. A teszt a megfelelő helyi menüből választja az átnevezést, és DOM-változáskor is ellenőrzi a felület állapotát.
+- A második gépes próba és a fizikai USB-mikrofon leválasztása továbbra is nyitott.
+
 <a id="large-mp4"></a>
 ## Nagy MP4 helyreállítása · 2026-12-24
 
@@ -502,6 +514,7 @@ A korábbi, kizárólag saját tesztablakot rögzítő `--live-sync-test` külö
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-25 | Jelenetenkénti kijelző- és kamerapárosítás a profilimportban. | Valódi átvitel két Mac között, eltérő eszközökkel. |
 | 2026-12-24 | 4 GiB feletti MP4 helyreállítása és a teljes indexelt tartalom összehasonlítása. | Valós idejű ellenőrzés és a fizikai USB-próba. |
 | 2026-12-23 | A fejlesztői zajszűrő optimalizálása után két sikeres mikrofonpróba. | Fizikai USB-kihúzás és rendszerhang ellenőrzése. |
 | 2026-12-23 | Külön mikrofonfolyam és figyelmeztetés, helyi kettős kimeneti próba. | USB-leválasztás és újraindítás, majd többórás MP4-próba. |

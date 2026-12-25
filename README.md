@@ -74,9 +74,13 @@ When sizes differ, the preview shows the common 16:9 scene. Studio renders once 
 
 Stop preview, recording and streaming. In **Settings → General → Studio profile**, choose **Export profile** and select a new JSON filename. Save pending changes with OK before exporting. The 4 MiB limit applies to both directions.
 
-The file contains saved settings, scenes, layer transforms, embedded images, transitions and per-channel filter profiles. Media paths and device identifiers are local references. Check them on the destination Mac. Stream keys are cleared, service URLs revert to their presets and custom destinations are disabled. Re-enter their addresses and keys before broadcasting.
+The file contains saved settings, scenes, layer transforms, embedded images, transitions and per-channel filter profiles. Media paths still point to local files. Check them on the destination Mac. Exports omit display, camera and window identifiers. Importing an older v1 file clears those identifiers too, even on the same Mac. Stream keys are cleared, service URLs revert to their presets and custom destinations are disabled. Re-enter their addresses and keys before broadcasting.
 
-Use **Import profile** with trusted StreamStudio v1 files only. Review the scene count, resolution and frame rate before **Import and reload**. This replaces the current profile, including shortcuts. Cancel keeps your current state. The importer validates all sections before writing and rolls back completed writes on storage errors. Keep the original export as a separate backup.
+Use **Import profile** with trusted StreamStudio v1 files only. In **Local devices**, choose **Refresh devices** to list this Mac’s displays and cameras. Assign each source by scene, including hidden and locked sources, or leave it unpaired. The studio checks selected devices again before saving. If one disappears, refresh and choose again.
+
+After import, use **Displays** in Preview to select an unpaired screen. Choose windows in Preview and cameras in source Properties (unlock the source first if needed). The microphone and mixer preferences stay local.
+
+Review the scene count, resolution and frame rate before **Import and reload**. This replaces the current profile, including shortcuts. Cancel keeps your current state. The importer validates all sections before writing and rolls back completed writes on storage errors. Keep the original export as a separate backup.
 
 ## Scenes and sources
 

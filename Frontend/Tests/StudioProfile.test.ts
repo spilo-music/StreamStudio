@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test'
 import {
   SceneCollection,
+  CameraKind,
+  WindowKind,
   TextKind,
   ColorKind,
   MovieKind,
@@ -10,7 +12,13 @@ import { createDestination } from '../Source/Renderer/Services/Destinations'
 import { FilterProfiles } from '../Source/Renderer/Services/FilterProfiles'
 import { createDefaultSettings } from '../Source/Renderer/Models/SettingsModel'
 import { loadSettings } from '../Source/Renderer/Stores/SettingsStore'
-import { exportStudio, parseStudio, installStudio } from '../Source/Renderer/Services/StudioProfile'
+import {
+  exportStudio,
+  parseStudio,
+  installStudio,
+  deviceChoices,
+  pairDevices
+} from '../Source/Renderer/Services/StudioProfile'
 
 function memory() {
   const data = new Map<string, string>()
@@ -135,4 +143,74 @@ test('profile validation and interrupted writes leave existing data intact', () 
   }).toThrow('full')
   expect([...storage.data].sort()).toEqual(before)
   expect(storage.getItem(sceneKey)).toContain('Original')
+})
+
+test('portable scenes forget device IDs even when importing a legacy v1 profile', () => {
+  const scenes = new SceneCollection()
+  scenes.display.value = 987654
+  scenes.add(CameraKind, 'Lens')
+  scenes.update('Lens', { value: 'old-camera' })
+  scenes.add(WindowKind, 'Slides')
+  scenes.update('Slides', { value: 'old-window' })
+  const before = scenes.snapshot()
+  const raw = exportStudio(createDefaultSettings(), scenes, new FilterProfiles())
+  expect(raw).not.toContain('987654')
+  expect(raw).not.toContain('old-camera')
+  expect(raw).not.toContain('old-window')
+  expect(scenes.snapshot()).toEqual(before)
+  const legacy = JSON.stringify({ ...JSON.parse(raw), collection: before })
+  const profile = parseStudio(legacy)
+  expect(profile.collection).toEqual(parseStudio(raw).collection)
+  const target = memory()
+  installStudio(target, profile)
+  const loaded = new SceneCollection(target)
+  expect(loaded.display.value).toBeUndefined()
+  expect(loaded.current.value.requireDisplayChoice).toBeTrue()
+  expect(loaded.current.value.layers.every((l) => l.value === '')).toBeTrue()
+  expect(deviceChoices(profile.collection).map((c) => c.source)).toEqual([
+    'Lens',
+    'Display Capture'
+  ])
+})
+
+test('pairing is per scene, respects local device IDs and preserves transforms and locks', () => {
+  const scenes = new SceneCollection()
+  scenes.add(CameraKind, 'Lens')
+  scenes.transform('Lens', { rotation: 15 })
+  scenes.update('Lens', { locked: true, visible: false })
+  scenes.duplicate('Scene')
+  const profile = parseStudio(exportStudio(createDefaultSettings(), scenes, new FilterProfiles()))
+  const choices = deviceChoices(profile.collection)
+  const devices = {
+    displays: [{ id: 12, width: 1920, height: 1080 }],
+    cameras: [
+      { id: 'a', name: 'USB' },
+      { id: 'b', name: 'USB' }
+    ]
+  }
+  for (const c of choices) {
+    if (c.camera) c.id = c.scene === 'Scene' ? 'b' : 'a'
+    else if (c.scene === 'Scene') c.id = 12
+  }
+  const paired = pairDevices(profile.collection, choices, devices)
+  const target = memory()
+  installStudio(target, { ...profile, collection: paired })
+  const loaded = new SceneCollection(target)
+  expect(loaded.scene('Scene').display).toBe(12)
+  expect(loaded.scene('Scene').layers[0]).toMatchObject({
+    value: 'b',
+    locked: true,
+    visible: false,
+    effects: { rotation: 15 }
+  })
+  expect(loaded.scene('Scene copy').layers[0]?.value).toBe('a')
+  expect(loaded.scene('Scene copy').display).toBeNull()
+  expect(profile.collection.scenes[0]?.layers[0]?.value).toBe('')
+  expect(() => pairDevices(profile.collection, choices, { ...devices, cameras: [] })).toThrow(
+    'Camera unavailable'
+  )
+  expect(() => pairDevices(profile.collection, choices, { ...devices, displays: [] })).toThrow(
+    'Display unavailable'
+  )
+  expect(new SceneCollection(target).snapshot()).toEqual(paired)
 })
