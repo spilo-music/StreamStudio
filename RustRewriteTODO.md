@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 0 · [Migráció](#p0) | 🟡 Folyamatban | A v1 profil eszközazonosítók nélkül vihető át. A leltár ellenőrzése, a második Macen végzett próba és a Windows-migráció nyitott. |
 | 1 · [Mac prototípus](#p1) | 🟡 Folyamatban | Valódi előnézet és lejátszható, szinkronos felvétel készült |
-| 2 · [Motor](#p2) | 🟡 Folyamatban | A beágyazott élő források képi próbája sikerült. A több fizikai eszközös terhelésmérés nyitott. |
+| 2 · [Motor](#p2) | 🟡 Folyamatban | A beágyazott élő források képi próbája sikerült. A négy generált bemenet kettős kimenetén 10,15%, majd külön mintageneráló szállal 1,26% volt az ismétlés és kitartás aránya. A fizikai mérés nyitott. |
 | 3 · [Stúdiófelület](#p3) | 🟡 Folyamatban | A meglévő Vue munkafolyamatok Tauri alatt működnek |
 | 4 · [Adás és felvétel](#p4) | 🟡 Folyamatban | A 4 GiB feletti MP4 másolata bájtra egyezik az indexelt résszel. A helyi kettős kimenet mikrofonhiba után is folytatódott. A fizikai USB-próba nyitott. Elkészült a kimenetváltás, az időzített képernyőpuffer és az azonos profilok közös kódolása. Az élő képernyő 0,1% alatti célja és a négykódolós terhelés még nyitott. |
 | 5 · [Haladó funkciók](#p5) | 🟡 Folyamatban | A funkcióleltár minden tételéhez van teszt vagy indokolt eltérés |
@@ -101,6 +101,7 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [x] [Kamerák és kijelzők párosítása importáláskor](README.md#transfer-a-studio-profile), jelenetenként. A régi v1 fájlok eszközazonosítóit is töröljük az importált példányból. [Ellenőrzések](#profile-pairing).
 - [ ] Átvitel második Macre a natív fájlválasztóval. Kamera és kijelző hozzárendelése, majd előnézet ellenőrzése újraindítás után.
 - [x] [Külön kamerák és kijelzők beágyazott jelenetekben](#nested-devices). Az ismételt eszközök közös képet adnak, rétegenként külön transzformációval.
+- [x] [Négy generált élő forrás terhelésmérése](#live-input-load) előnézettel, külön MP4 és RTMP kimenettel, majd együtt. A mérés elkészült, a 0,1% alatti cél nem teljesült.
 - [ ] Két fizikai kamera és két kijelző egyidejű próbája előnézetben, felvétel és helyi adás közben. Ellenőrizni kell a képfolytonosságot, az egyszeres rendszerhangot és az ismételt leállítást.
 - [ ] Serde, SQLite, migrációk, strukturált hibák, naplózás és diagnosztika.
 
@@ -311,6 +312,35 @@ A `bun run check:outputs` külön ideiglenes mappát használ. A fájlválasztó
 | Adás, majd felvétel | 198 | 203 | −21 / −21,1 dB |
 
 A négy 1920 × 1080-as H.264-videó és 48 kHz-es AAC-hangsáv dekódolható. A kimenetek eltérő időpontokban indultak és álltak le, a képszámokból nem számolható képkiesés. A teszt nem mér akusztikus késést.
+
+<a id="live-input-load"></a>
+## Két kamera és két kijelző terhelésmérése · 2026-12-25
+
+A [beágyazott eszközök támogatása](https://github.com/spilo-music/StreamStudio/commit/e22dd0f) felkerült a GitHubra. Helyben a [hardveres próba](README.md#two-cameras-and-two-displays) a leltárnál megállt. A motor egy kamerát és egy kijelzőt jelzett. A rendszerben egy 3440 × 1440-es kijelző és két virtuális kamera látszott, utóbbiak közül csak a Camo szerepel az alkalmazásban.
+
+A [mérőprogram](Scripts/CheckLiveInputs.ts) alapmódjában két 1920 × 1080/60 és két 1280 × 720/30 mozgó [tesztminta](Platforms/MacOS/LiveInputLoad.rs) került négy külön negyedbe. A Metal-kompozitor és a hardveres H.264 kódolók 1080p60 profillal futottak, a mikrofon és a rendszerhang kikapcsolva maradt. Az első helyi futásban a tesztképek előállítása és az előnézet olvasása egy szálon történt. Az előnézeti puffer sikeres olvasásait két másodperc bemelegítés után 30 másodpercig számoltuk. A megjelenítés és a fizikai eszközök terhelése kimaradt. A kimeneti számlálók a teljes munkamenetre vonatkoznak.
+
+| Üzemmód | Előnézet FPS | Legnagyobb olvasási szünet | Ismétlés + kitartás / képidő | FFmpeg által dekódolt képek |
+| --- | ---: | ---: | ---: | ---: |
+| Csak előnézet | 48,90 | 144,8 ms | – | – |
+| MP4 12 Mb/s | 33,47 | 163,5 ms | (40 + 15) / 1907 = 2,88% | 1892 |
+| Helyi RTMP 4 Mb/s | 31,87 | 247,3 ms | (59 + 1) / 1909 = 3,14% | 1908 |
+| MP4 és helyi RTMP | 28,80 | 267,4 ms | (107 + 87) / 1911 = 10,15% | 1824 mindkét fájlban |
+
+A [képkockavesztés ellenőrzése](Scripts/CheckFrameLoss.ts) mindhárom kódolt esetben teljes számlálókat talált, de a 0,1% alatti feltétel egyikben sem teljesült. A hálózati sor nem hagyott ki képet. A kettős kimenetnél a rögzítő sorában átlagosan 19,36 ms, legfeljebb 387,94 ms volt a várakozás. A közös mérőszál kijelzőnként 1706, kameránként 888 mintát adott át. A mintagenerálás is lemaradt, ezért a kódolók önálló hatása ebből nem állapítható meg.
+
+A második futásban a tesztképek előállítása külön szálra került. A mérőprogram ezt a változatot használja.
+
+| Üzemmód | Előnézet FPS | Legnagyobb olvasási szünet | Ismétlés + kitartás / képidő | FFmpeg által dekódolt képek |
+| --- | ---: | ---: | ---: | ---: |
+| Csak előnézet | 42,63 | 151,1 ms | – | – |
+| MP4 12 Mb/s | 30,03 | 163,4 ms | (76 + 24) / 1910 = 5,24% | 1886 |
+| Helyi RTMP 4 Mb/s | 30,87 | 179,4 ms | (69 + 15) / 1908 = 4,40% | 1893 |
+| MP4 és helyi RTMP | 28,83 | 91,4 ms | (21 + 3) / 1909 = 1,26% | 1906 mindkét fájlban |
+
+A kettős kimeneten a rögzítő sorában átlagosan 3,25 ms, legfeljebb 104,61 ms volt a várakozás. Kijelzőnként 1906, kameránként 960 tesztkép készült. A két külön kimeneti próba rosszabb eredményt adott, így a különbségből nem következik tartós javulás. A hálózati kihagyások száma ismét nulla volt. A képidőre vonatkozó cél mindhárom esetben nyitott maradt.
+
+Következő méréshez két kiterjesztett kijelző és két fizikai kamera szükséges. A `bun run check:live-inputs --hardware` újra ellenőrzi a darabszámokat. Az egyszeres rendszerhangot külön, ellenőrzött tesztjellel kell mérni. A helyi gyors ellenőrzés 45 frontend- és 31 motortesztet futtatott sikeresen. A teljes Rust-munkaterületen 66 teszt sikerült, 13 külön indítható próba kimaradt. A Clippy, rustfmt és a módosított szkript Prettier-ellenőrzése sikerült.
 
 <a id="nested-devices"></a>
 ## Beágyazott kamerák és kijelzők · 2026-12-25
@@ -524,6 +554,7 @@ A korábbi, kizárólag saját tesztablakot rögzítő `--live-sync-test` külö
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-25 | Négy generált élő bemenet mérése, MP4 és helyi RTMP dekódolása. | Fizikai próba két kamerával és két kijelzővel, a sorban állás vizsgálata. |
 | 2026-12-25 | Kapcsolt jelenetek kamerái és kijelzői, közös eszközök és élő átrendezés. | Két kamera és két kijelző együttes mérése. |
 | 2026-12-25 | Jelenetenkénti kijelző- és kamerapárosítás a profilimportban. | Valódi átvitel két Mac között, eltérő eszközökkel. |
 | 2026-12-24 | 4 GiB feletti MP4 helyreállítása és a teljes indexelt tartalom összehasonlítása. | Valós idejű ellenőrzés és a fizikai USB-próba. |

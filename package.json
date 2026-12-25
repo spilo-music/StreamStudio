@@ -13,6 +13,7 @@
     "check:uhd60": "bun run check:outputs --uhd60",
     "check:outage": "bun run check:outputs --outage",
     "check:rtmps": "bun run check:outputs --tls",
+    "check:live-inputs": "bun Scripts/CheckLiveInputs.ts",
     "check:outputs": "bun run ui && cargo build --locked --bin StreamStudio && bun Scripts/CheckOutputs.ts",
     "test": "bun run ui && cargo test --workspace --locked && cd Frontend && bun test",
     "lint": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cd Frontend && bun run typecheck && bun run lint",

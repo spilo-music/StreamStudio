@@ -631,3 +631,7 @@ mod tests {
         assert!(pack(&[], 0, 0, 0).is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "LiveInputLoad.rs"]
+mod live_input_load;

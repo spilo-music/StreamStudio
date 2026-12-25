@@ -132,6 +132,14 @@ STREAMSTUDIO_RTMP_TEST_PORT=19364 STREAMSTUDIO_TEST_SECONDS=12 cargo run --locke
 
 The fixture uses generated video and audio. Restart the listener with another filename during the run to test reconnection. Verify both segments with `ffmpeg -v error -xerror -i Fixture.flv -f null -`. FFmpeg is only a test receiver.
 
+### Two cameras and two displays
+
+Run `bun run check:live-inputs` with FFmpeg on PATH or set `FFMPEG` to an executable with RTMP support. The default probe generates two moving 1080p60 display patterns and two 720p30 camera patterns. It exercises the live compositor, preview buffer and output encoders without opening capture devices. It excludes device acquisition, the WebView and presentation to a physical display.
+
+For a device run, connect exactly two extended displays and two eligible cameras. Disable virtual cameras first if measuring physical hardware. Use test content on both screens. **`bun run check:live-inputs --hardware` captures both screens and both cameras** after checking the device counts. Allow camera and screen recording access for the test process. Microphone and system audio remain off in both modes.
+
+The four quadrants feed a 1080p60 scene. Each session measures preview buffer reads at up to 60 Hz for 30 seconds after two seconds of warm-up. The four sessions exercise preview alone, 12 Mb/s MP4, 4 Mb/s loopback RTMP, and both outputs together. The encoder counters include startup and shutdown. Preview throttling can reduce reads while encoding continues. The runner decodes each temporary MP4 and received FLV with FFmpeg, removes the media and prints the log directory. Use the loss checks below on `record.log`, `stream.log` and `dual.log` for the separate 0.1% target.
+
 ### Live screen load check
 
 Run the local listener above, then use the following debug probe. It captures the app's own animated 640 × 360 point window through a ScreenCaptureKit display filter and scales it to 1080p. The studio compositor adds the movie inset and generated audio. The microphone, cursor and system audio stay off. A missing window or a crop spanning displays stops the test.

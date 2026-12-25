@@ -42,6 +42,12 @@ impl Screens {
     pub fn insert(&mut self, key: String, history: History) {
         self.0.insert(key, (history, Slot::default()));
     }
+    #[cfg(test)]
+    pub(crate) fn camera_slot(&mut self, key: String) -> Slot {
+        let slot = Slot::default();
+        self.0.insert(key, (History::default(), slot.clone()));
+        slot
+    }
     fn deliver(&self, deadline: Instant) -> bool {
         let mut changed = false;
         for (history, slot) in self.0.values() {
@@ -290,6 +296,9 @@ impl Node {
                 image = old.and_then(|n| n.image.clone());
                 Source::Screen
             }
+            // The test producer publishes directly into a latest-frame slot.
+            #[cfg(test)]
+            Kind::Camera if spec.value.starts_with("fixture-camera-") => Source::Screen,
             Kind::Camera => {
                 if let Some(Node {
                     source: Source::Camera(camera),
@@ -836,7 +845,7 @@ impl Renderer {
                     && !graph
                         .nodes
                         .iter()
-                        .any(|n| matches!(n.source, Source::Camera(_)));
+                        .any(|n| matches!(n.spec.kind, Kind::Camera));
                 if screen_clock {
                     for (history, _) in screen.0.values() {
                         if let Ok(mut q) = history.0.lock() {
@@ -1035,6 +1044,19 @@ fn test_input(kind: Kind, id: &str, x: f64) -> Layer {
         },
         effects: Effects::default(),
     }
+}
+
+#[cfg(test)]
+pub(crate) fn load_layers(ids: &[String; 4]) -> Vec<Layer> {
+    ids.iter()
+        .enumerate()
+        .map(|(i, id)| {
+            let kind = if i < 2 { Kind::Screen } else { Kind::Camera };
+            let mut layer = test_input(kind, id, (i % 2) as f64 * 960.);
+            layer.rect.y = (i / 2) as f64 * 540.;
+            layer
+        })
+        .collect()
 }
 
 #[test]
