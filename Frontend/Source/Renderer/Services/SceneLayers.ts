@@ -1,6 +1,7 @@
 import {
   defaultEffects,
   CameraKind,
+  DisplayKind,
   MovieKind,
   ImageKind,
   TextKind,
@@ -43,6 +44,8 @@ export function sceneLayers(scene: { layers: Layer[]; title: string }) {
           : [ImageKind, ColorKind, TextKind].includes(l.kind)
             ? 'Bitmap'
             : 'Screen'
+    if (l.kind === DisplayKind && !l.value)
+      throw new Error('Select a display in the source scene for ' + l.name)
     if (!l.value && [CameraKind, MovieKind, ImageKind].includes(l.kind))
       throw new Error('Open Properties and choose a source for ' + l.name)
     return {

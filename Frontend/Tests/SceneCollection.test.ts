@@ -117,42 +117,45 @@ test('layer transforms persist with cameras, movies and locked sources', () => {
 
 test('renderer uses the visible stack and never selects a camera implicitly', () => {
   const scene = new SceneCollection()
+  scene.display.value = 42
   scene.add(CameraKind, 'Camera')
-  expect(() => sceneLayers(scene.current.value)).toThrow('Camera')
+  expect(() => sceneLayers(scene.composite())).toThrow('Camera')
   scene.update('Camera', { value: 'chosen-id' })
   scene.add(MovieKind, 'Clip')
-  expect(() => sceneLayers(scene.current.value)).toThrow('Clip')
+  expect(() => sceneLayers(scene.composite())).toThrow('Clip')
   scene.update('Clip', { value: '/Movies/Clip.mov' })
   scene.orderLayers(['Camera', 'Clip', 'Display Capture'])
-  expect(sceneLayers(scene.current.value).map((l) => l.kind)).toEqual(['Camera', 'Movie', 'Screen'])
+  expect(sceneLayers(scene.composite()).map((l) => l.kind)).toEqual(['Camera', 'Movie', 'Screen'])
   scene.update('Camera', { visible: false })
   scene.update('Display Capture', { visible: false })
-  expect(sceneLayers(scene.current.value).map((l) => l.value)).toEqual(['/Movies/Clip.mov'])
+  expect(sceneLayers(scene.composite()).map((l) => l.value)).toEqual(['/Movies/Clip.mov'])
 })
 
 test('movie gain and crop survive edits, restart and mute', () => {
   const storage = memory()
   const scene = new SceneCollection(storage)
+  scene.display.value = 42
   scene.add(MovieKind, 'Video')
   scene.setProperties('Video', { value: '/Movies/Clip.mov' })
   scene.setProperties('Video', { volume: 35 })
   const effects = { rotation: -90, left: 25, right: 5, bottom: 3, top: 2, opacity: 60 }
   scene.transform('Video', effects)
   const saved = new SceneCollection(storage)
-  expect(sceneLayers(saved.current.value)[0]).toMatchObject({
+  expect(sceneLayers(saved.composite())[0]).toMatchObject({
     value: '/Movies/Clip.mov',
     gain: 0.35,
     effects
   })
   saved.setProperties('Video', { volume: 0 })
-  expect(sceneLayers(saved.current.value)[0]?.gain).toBe(0)
+  expect(sceneLayers(saved.composite())[0]?.gain).toBe(0)
   expect(() => saved.setProperties('Video', { volume: 201 })).toThrow()
   saved.update('Video', { visible: false })
-  expect(sceneLayers(saved.current.value).some((l) => l.kind === 'Movie')).toBe(false)
+  expect(sceneLayers(saved.composite()).some((l) => l.kind === 'Movie')).toBe(false)
 })
 
 test('invalid and locked transforms preserve the saved scene', () => {
   const scene = new SceneCollection()
+  scene.display.value = 42
   const fx = { rotation: 0, opacity: 100, left: 0, right: 0, top: 0, bottom: 0 }
   for (const patch of [
     { rotation: 181 },
@@ -168,17 +171,18 @@ test('invalid and locked transforms preserve the saved scene', () => {
   expect(() => {
     scene.transform('Display Capture', fx)
   }).toThrow('Unlock')
-  expect(sceneLayers(scene.current.value)[0]?.effects).toMatchObject(fx)
+  expect(sceneLayers(scene.composite())[0]?.effects).toMatchObject(fx)
 })
 
 test('transition and chroma controls survive restart with bounded values', () => {
   const storage = memory()
   const scenes = new SceneCollection(storage)
+  scenes.display.value = 42
   scenes.setTransition('fade', 550)
   scenes.transform('Display Capture', { key: 2, strength: 70, saturation: 120 })
   const restored = new SceneCollection(storage)
   expect(restored.transition()).toEqual({ kind: 'fade', durationMs: 550 })
-  expect(sceneLayers(restored.current.value)[0]?.effects).toMatchObject({
+  expect(sceneLayers(restored.composite())[0]?.effects).toMatchObject({
     key: 2,
     strength: 70,
     opacity: 100,
@@ -227,4 +231,61 @@ test('every legacy source kind has an explicit macOS support expectation', async
     'text_gdiplus',
     'window_capture'
   ])
+})
+
+test('nested devices follow their own scenes across reload without changing stored layers', () => {
+  const storage = memory()
+  const scenes = new SceneCollection(storage)
+  scenes.display.value = 11
+  scenes.add(CameraKind, 'Front')
+  scenes.update('Front', { value: 'camera-a' })
+  scenes.create('Side')
+  scenes.activate('Side')
+  scenes.add(DisplayKind, 'Slides')
+  scenes.add(CameraKind, 'Desk')
+  scenes.update('Desk', { value: 'camera-b' })
+  scenes.activate('Scene')
+  scenes.toggleOverlay('Side')
+  expect(() => sceneLayers(scenes.composite())).toThrow('Side / Slides')
+  scenes.activate('Side')
+  scenes.display.value = 22
+  scenes.create('Program')
+  scenes.activate('Program')
+  scenes.toggleOverlay('Scene')
+  scenes.toggleOverlay('Side')
+  const saved = new SceneCollection(storage)
+  const before = saved.snapshot()
+  const output = saved.composite()
+  expect(output.layers.every((layer) => layer.locked)).toBeTrue()
+  expect(new Set(output.layers.map((l) => l.name)).size).toBe(6)
+  expect(sceneLayers(output).map((l) => l.value)).toEqual([
+    'camera-b',
+    '22',
+    'camera-b',
+    '22',
+    'camera-a',
+    '11'
+  ])
+  expect(saved.snapshot()).toEqual(before)
+})
+
+test('linked scenes skip hidden devices and cannot enable a session-only window', () => {
+  const scenes = new SceneCollection()
+  scenes.add(WindowKind, 'Window')
+  scenes.add(CameraKind, 'Hidden')
+  scenes.update('Hidden', { visible: false })
+  scenes.create('Program')
+  scenes.activate('Program')
+  expect(() => {
+    scenes.toggleOverlay('Scene')
+  }).toThrow('window')
+  scenes.activate('Scene')
+  scenes.update('Window', { visible: false })
+  scenes.activate('Program')
+  scenes.toggleOverlay('Scene')
+  expect(sceneLayers(scenes.composite())).toEqual([])
+  scenes.activate('Scene')
+  expect(() => {
+    scenes.update('Window', { visible: true })
+  }).toThrow('window')
 })

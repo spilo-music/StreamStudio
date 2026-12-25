@@ -75,7 +75,7 @@ test('grouped graphics follow renames and references cannot cycle or dangle', ()
   }).toThrow('itself')
   expect(() => {
     restored.toggleOverlay('Scene')
-  }).toThrow('graphics')
+  }).toThrow('itself')
   restored.add(MovieKind, 'Clip')
   expect(restored.composite(restored.scene('Scene')).layers[0]?.name).toBe('More / Clip')
 })

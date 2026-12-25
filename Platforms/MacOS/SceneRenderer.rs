@@ -19,6 +19,7 @@ use objc2_core_image::{CIContext, CIImage, CIVector};
 use objc2_foundation::NSDictionary;
 use objc2_foundation::{NSData, NSString};
 use std::{
+    rc::Rc,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -35,6 +36,20 @@ type Slot = Arc<studio_engine::LatestFrame<CVPixelBuffer>>;
 type Arrivals<T> = std::collections::VecDeque<(Instant, T)>;
 #[derive(Clone, Default)]
 pub struct History(Arc<std::sync::Mutex<ScreenQueue>>);
+#[derive(Default)]
+pub struct Screens(std::collections::HashMap<String, (History, Slot)>);
+impl Screens {
+    pub fn insert(&mut self, key: String, history: History) {
+        self.0.insert(key, (history, Slot::default()));
+    }
+    fn deliver(&self, deadline: Instant) -> bool {
+        let mut changed = false;
+        for (history, slot) in self.0.values() {
+            changed |= history.deliver(slot, deadline);
+        }
+        changed
+    }
+}
 const RECOVERY: u64 = 3;
 #[derive(Default)]
 struct ScreenQueue {
@@ -211,7 +226,7 @@ impl Effects {
         }
     }
 }
-#[derive(serde::Deserialize, Debug)]
+#[derive(serde::Deserialize, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     Screen,
     Bitmap,
@@ -239,31 +254,56 @@ struct Node {
 enum Source {
     Screen,
     Static,
-    Camera(Camera),
+    Camera(Rc<Camera>),
     Movie(Movie),
-    SharedMovie(usize),
+    Shared(usize),
 }
 fn image(buffer: &CVPixelBuffer) -> Retained<CIImage> {
     // SAFETY: both bindings represent the same CVPixelBufferRef. CIImage retains its input.
     unsafe { CIImage::imageWithCVPixelBuffer(&*buffer.as_ptr().cast()) }
 }
+fn live_inputs<'a>(
+    layers: impl Iterator<Item = &'a Layer>,
+) -> std::collections::HashSet<(&'a Kind, &'a str)> {
+    layers
+        .filter(|l| matches!(l.kind, Kind::Screen | Kind::Camera))
+        .map(|l| (&l.kind, l.value.as_str()))
+        .collect()
+}
+
 impl Node {
-    fn new(spec: Layer, earlier: &[Node], preload: bool) -> Result<Self> {
+    fn new(spec: Layer, earlier: &[Node], preload: bool, previous: &[Node]) -> Result<Self> {
         if !spec.rect.valid() || !spec.effects.valid() {
             return Err("Invalid layer rectangle".into());
         }
+        let same_input = |n: &Node| n.spec.kind == spec.kind && n.spec.value == spec.value;
+        let old = previous.iter().find(|n| same_input(n));
         let mut image = None;
         let source = match spec.kind {
-            Kind::Screen => Source::Screen,
-            Kind::Camera => Source::Camera(Camera::open(&spec.value)?),
-            // Every movie starts at scene time zero. Layers of the same file
-            // can share one decoded image while retaining distinct transforms.
-            Kind::Movie => match earlier.iter().position(|node| {
-                matches!(node.source, Source::Movie(_)) && node.spec.value == spec.value
-            }) {
-                Some(index) => Source::SharedMovie(index),
-                None => Source::Movie(Movie::open(&spec.value, preload)?),
-            },
+            // Share only the raw frame. Each occurrence keeps its own transform and effects.
+            Kind::Screen | Kind::Camera | Kind::Movie
+                if let Some(i) = earlier.iter().position(same_input) =>
+            {
+                Source::Shared(i)
+            }
+            Kind::Screen => {
+                image = old.and_then(|n| n.image.clone());
+                Source::Screen
+            }
+            Kind::Camera => {
+                if let Some(Node {
+                    source: Source::Camera(camera),
+                    image: last,
+                    ..
+                }) = old
+                {
+                    image = last.clone();
+                    Source::Camera(camera.clone())
+                } else {
+                    Source::Camera(Rc::new(Camera::open(&spec.value)?))
+                }
+            }
+            Kind::Movie => Source::Movie(Movie::open(&spec.value, preload)?),
             Kind::Bitmap => {
                 let encoded = spec
                     .value
@@ -291,12 +331,16 @@ impl Node {
             image,
         })
     }
-    fn update(&mut self, screen: &Slot, elapsed: f64, live: bool) -> Result<()> {
+    fn update(&mut self, screen: &Screens, elapsed: f64, live: bool) -> Result<()> {
         match &mut self.source {
-            Source::SharedMovie(_) => return Ok(()),
+            Source::Shared(_) => return Ok(()),
             Source::Static => {}
             Source::Screen => {
-                if let Some(b) = screen.take() {
+                let (_, slot) = screen
+                    .0
+                    .get(&self.spec.value)
+                    .ok_or("Missing screen input")?;
+                if let Some(b) = slot.take() {
                     self.dirty = true;
                     self.image = Some(image(&b))
                 } else if self.image.is_some() {
@@ -447,52 +491,12 @@ impl Graph {
                 if layers.is_empty() || layers.len() > 16 || duration > 5000 {
                     return Err("Invalid scene or transition length".into());
                 }
-                let old_camera = self
-                    .nodes
-                    .iter()
-                    .position(|n| matches!(n.source, Source::Camera(_)));
-                let old_screen = self
-                    .nodes
-                    .iter()
-                    .position(|n| matches!(n.source, Source::Screen));
-                let mut camera = None;
-                let mut screen = None;
-                let mut next = Vec::new();
-                for mut layer in layers {
-                    match layer.kind {
-                        Kind::Camera => {
-                            if camera.is_some()
-                                || old_camera
-                                    .is_none_or(|i| self.nodes[i].spec.value != layer.value)
-                            {
-                                return Err("Stop capture to change camera".into());
-                            }
-                            camera = Some(next.len());
-                            // Temporary placeholder until the entire destination scene has validated.
-                            layer.kind = Kind::Screen;
-                        }
-                        Kind::Screen => {
-                            if screen.is_some() || old_screen.is_none() {
-                                return Err("Stop capture to change screen input".into());
-                            }
-                            screen = Some(next.len());
-                        }
-                        _ => {}
-                    }
-                    next.push(Node::new(layer, &next, false)?);
-                }
-                if old_camera.is_some() != camera.is_some()
-                    || old_screen.is_some() != screen.is_some()
-                {
+                if live_inputs(self.nodes.iter().map(|n| &n.spec)) != live_inputs(layers.iter()) {
                     return Err("Keep the same live inputs when switching scenes".into());
                 }
-                if let (Some(i), Some(j)) = (old_camera, camera) {
-                    std::mem::swap(&mut self.nodes[i].source, &mut next[j].source);
-                    next[j].spec.kind = Kind::Camera;
-                    next[j].image = self.nodes[i].image.take();
-                }
-                if let (Some(i), Some(j)) = (old_screen, screen) {
-                    next[j].image = self.nodes[i].image.take();
+                let mut next = Vec::new();
+                for layer in layers {
+                    next.push(Node::new(layer, &next, false, &self.nodes)?);
                 }
                 self.blend = if matches!(transition, Transition::Cut) || duration == 0 {
                     None
@@ -600,7 +604,7 @@ impl Graph {
             let preload = !nodes
                 .iter()
                 .any(|node: &Node| matches!(node.source, Source::Movie(_)));
-            nodes.push(Node::new(layer, &nodes, preload)?);
+            nodes.push(Node::new(layer, &nodes, preload, &[])?);
         }
         println!(
             "Movie video decoders: {}",
@@ -626,7 +630,7 @@ impl Graph {
             .iter()
             .any(|node| matches!(node.source, Source::Camera(_) | Source::Screen))
     }
-    fn draw(&mut self, screen: &Slot, elapsed: f64) -> Result<CVPixelBuffer> {
+    fn draw(&mut self, screen: &Screens, elapsed: f64) -> Result<CVPixelBuffer> {
         let source_start = Instant::now();
         let mut changed = self.blend.is_some();
         if self
@@ -675,7 +679,7 @@ impl Graph {
                     continue;
                 }
                 let source = match node.source {
-                    Source::SharedMovie(index) => &self.nodes[index],
+                    Source::Shared(index) => &self.nodes[index],
                     _ => node,
                 };
                 let Some(img) = source.image.as_ref() else {
@@ -751,7 +755,7 @@ pub struct Renderer {
 impl Renderer {
     pub fn spawn(
         layers: Vec<Layer>,
-        history: History,
+        screen: Screens,
         preview: Slot,
         video: Option<VideoHandler>,
         errors: mpsc::Sender<String>,
@@ -767,7 +771,6 @@ impl Renderer {
             .name("StudioScene".into())
             .spawn(move || {
                 crate::live_recorder::media_priority();
-                let screen = Slot::default();
                 let mut graph = match autoreleasepool(|_| Graph::with_profile(layers, profile)) {
                     Ok(graph) => graph,
                     Err(e) => {
@@ -790,7 +793,7 @@ impl Renderer {
                     if !active.load(Ordering::Acquire) {
                         return;
                     }
-                    history.deliver(&screen, Instant::now());
+                    screen.deliver(Instant::now());
                     let result = autoreleasepool(|_| {
                         graph
                             .nodes
@@ -816,7 +819,7 @@ impl Renderer {
                         if !active.load(Ordering::Acquire) {
                             return;
                         }
-                        history.deliver(&screen, Instant::now());
+                        screen.deliver(Instant::now());
                         match autoreleasepool(|_| graph.draw(&screen, 0.)) {
                             Ok(frame) => preview.publish(frame),
                             Err(e) => {
@@ -834,8 +837,12 @@ impl Renderer {
                         .nodes
                         .iter()
                         .any(|n| matches!(n.source, Source::Camera(_)));
-                if screen_clock && let Ok(mut q) = history.0.lock() {
-                    q.epoch = Some((start, profile.fps));
+                if screen_clock {
+                    for (history, _) in screen.0.values() {
+                        if let Ok(mut q) = history.0.lock() {
+                            q.epoch = Some((start, profile.fps));
+                        }
+                    }
                 }
                 let epoch = clock.time().convert_scale(48000);
                 let mut n = 0u64;
@@ -856,14 +863,13 @@ impl Renderer {
                         // their deadlines. Missing slots remain visible in PTS.
                         let wall = (start.elapsed().as_secs_f64() * fps) as u64;
                         n = n.max(wall.saturating_sub(RECOVERY));
-                        while !history
-                            .deliver(&screen, start + Duration::from_secs_f64(n as f64 / fps))
+                        while !screen.deliver(start + Duration::from_secs_f64(n as f64 / fps))
                             && n < wall
                         {
                             n += 1;
                         }
                     } else if live {
-                        history.deliver(&screen, Instant::now());
+                        screen.deliver(Instant::now());
                     }
                     let (pts, elapsed) = if live && !screen_clock {
                         (clock.time(), start.elapsed().as_secs_f64())
@@ -1014,6 +1020,43 @@ fn layered_movie() -> std::result::Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+#[cfg(test)]
+fn test_input(kind: Kind, id: &str, x: f64) -> Layer {
+    Layer {
+        name: format!("{id}-{x}"),
+        kind,
+        value: id.into(),
+        gain: None,
+        rect: Rect {
+            x,
+            y: 0.,
+            width: 960.,
+            height: 540.,
+        },
+        effects: Effects::default(),
+    }
+}
+
+#[test]
+fn live_switch_compares_distinct_devices_by_kind_and_id() {
+    let a = [
+        test_input(Kind::Camera, "1", 0.),
+        test_input(Kind::Screen, "1", 0.),
+        test_input(Kind::Camera, "2", 0.),
+    ];
+    let b = [&a[2], &a[1], &a[0], &a[2]];
+    assert_eq!(live_inputs(a.iter()), live_inputs(b.into_iter()));
+    assert_ne!(
+        live_inputs(a.iter()),
+        live_inputs([&a[1], &a[2]].into_iter())
+    );
+    let c = test_input(Kind::Camera, "3", 0.);
+    assert_ne!(
+        live_inputs(a.iter()),
+        live_inputs([&a[0], &a[1], &c].into_iter())
+    );
+}
+
 #[test]
 fn rejects_empty_crop_and_out_of_range_effects() {
     let mut fx = Effects::default();
@@ -1054,7 +1097,7 @@ fn transformed_pixels() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 ..Default::default()
             },
         }])?;
-        let slot = Slot::default();
+        let slot = Screens::default();
         let read = |b: &CVPixelBuffer, x: usize, y: usize| -> [u8; 3] {
             let bytes = b.lock(CVPixelBufferLockFlags::READ_ONLY).unwrap();
             // SAFETY: tested points are within the read-locked 1920x1080 BGRA surface.
@@ -1102,6 +1145,37 @@ fn transformed_pixels() -> std::result::Result<(), Box<dyn std::error::Error>> {
         let mono = read(&graph.draw(&slot, 0.)?, 960, 465);
         println!("Blue removed, desaturated red {mono:?}");
         assert!(mono[0].abs_diff(mono[2]) < 5 && mono[0] > 25);
+        // Route two distinct synthetic screen frames through the live compositor.
+        let mut screens = Screens::default();
+        for (key, frame) in [("1", first), ("2", keyed)] {
+            let history = History::default();
+            history.push(frame);
+            screens.insert(key.into(), history);
+        }
+        assert!(screens.deliver(Instant::now()));
+        let left = || test_input(Kind::Screen, "1", 0.);
+        let right = || test_input(Kind::Screen, "2", 960.);
+        let mut duplicate = left();
+        duplicate.rect.y = 540.;
+        duplicate.name = "Repeat".into();
+        let mut live = Graph::new(vec![left(), right(), duplicate])?;
+        assert!(matches!(live.nodes[2].source, Source::Shared(0)));
+        let frame = live.draw(&screens, 0.)?;
+        assert!(read(&frame, 480, 307)[0] > 130);
+        assert!(read(&frame, 1440, 307)[0] < 20);
+        assert!(read(&frame, 480, 847)[0] > 130);
+        let switch = |layers| Action::Switch {
+            layers,
+            transition: Transition::Cut,
+            duration: 0,
+        };
+        assert!(live.change(switch(vec![left()]), 1.).is_err());
+        assert_eq!(live.nodes.len(), 3);
+        live.change(switch(vec![right(), left()]), 2.)?;
+        let frame = live.draw(&screens, 2.)?;
+        assert!(read(&frame, 480, 307)[0] > 130);
+        assert!(read(&frame, 1440, 307)[0] < 20);
+        assert_eq!(read(&frame, 480, 847), [0, 0, 0]);
         Ok(())
     })?;
     std::fs::remove_file(path)?;

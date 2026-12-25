@@ -87,8 +87,8 @@ Review the scene count, resolution and frame rate before **Import and reload**. 
 Right-click a scene while stopped to duplicate it, undo or redo edits. History retains up to 30 collection snapshots during this app session.
 
 - **Group top layers into a scene** moves the graphics and media above the first camera or screen into a linked scene. Edit its layers by selecting the new scene.
-- **Overlay on active scene** links another graphics or media scene above the current one. The layers icon marks linked scenes. Use **Detach overlay** before deleting a referenced scene.
-- A composite supports up to 16 visible layers and eight scene levels. Cycles are rejected. Keep screen, window and camera inputs in the root scene.
+- **Overlay on active scene** links another scene above the current one. Select the linked scene to choose its display and camera or adjust their positions. A full-size display can cover the entire scene below it. The layers icon marks linked scenes. Use **Detach overlay** before deleting a referenced scene.
+- A composite supports up to 16 visible layers and eight scene levels. Cycles are rejected. Each linked scene can use its own camera and display. Repeated devices share a single capture with independent layer transforms and effects. System audio is captured once. Hide any Window Capture layer before linking its scene.
 
 Use the original Scenes and Sources panels to add, rename, reorder and remove items while stopped. StreamStudio saves the active scene, source settings, visibility, lock state, list order and selected display in `streamstudio.scenes.v1` in local storage. On load the app tries the primary document, then the validated `.previous` copy, then defaults. Invalid scene data is retained under `.invalid.latest` when space permits. A failed write blocks live switching, and a rejected switch restores the previous selection. Clearing the app's WebView data removes the scenes.
 
@@ -108,7 +108,7 @@ During preview or recording, choose **Edit layout**. Drag an unlocked source or 
 
 - **Pause**, **Resume** and **Restart** affect all movie layers together. Pausing holds the picture and silences movie tracks. Live sources and recording continue.
 - In **Edit layout**, set **Key** to Green or Blue and adjust strength. Brightness, contrast and saturation apply after keying. **Reset effects** also clears the key and color controls.
-- Choose Cut, Fade, Slide or Swipe in Scenes. Timed transitions use 50–5000 ms and blend from the last outgoing frame. Incoming movies restart and their audio cuts over at the start. Keep the same display and camera for live changes. Stop capture to change devices or switch window scenes.
+- Choose Cut, Fade, Slide or Swipe in Scenes. Timed transitions use 50–5000 ms and blend from the last outgoing frame. Incoming movies restart and their audio cuts over at the start. Keep the same set of visible displays and cameras for live changes. Their order and number of appearances can change. Stop capture to change devices or switch window scenes.
 - During recording or streaming, **Monitor** plays the stereo mix at quarter gain on the default output. Use headphones to prevent feedback. Monitoring starts off and stops when the last output closes. The monitoring path includes the 250 ms mix buffer plus Web Audio scheduling latency.
 
 ## RTMP and RTMPS

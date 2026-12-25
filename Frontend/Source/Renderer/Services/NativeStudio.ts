@@ -289,12 +289,8 @@ const commands: Commands = {
     const screen = scene.layers.find(
       (l) => l.visible && [DisplayKind, WindowKind].includes(l.kind)
     )?.kind
-    if (
-      screen !== collection.video.value ||
-      screen === WindowKind ||
-      (screen === DisplayKind && scene.display !== collection.current.value.display)
-    )
-      throw new Error('Stop capture to change screen or window')
+    if (screen === WindowKind || collection.video.value === WindowKind)
+      throw new Error('Stop capture to change window')
     const transition = collection.transition()
     capture.busy.value = true
     try {

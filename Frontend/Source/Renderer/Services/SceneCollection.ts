@@ -190,8 +190,8 @@ export function validate(data: Collection) {
       const child = byName.get(name)
       check(child, 'Detach this overlay before deleting its scene')
       check(
-        !child.layers.some((l) => isVideo(l) || l.kind === CameraKind),
-        'Overlay scenes can contain graphics and media only'
+        !child.layers.some((l) => l.visible && l.kind === WindowKind),
+        'Hide window capture before linking an overlay scene'
       )
       const size = measure(child, path)
       count += Math.max(1, size.count)
@@ -311,7 +311,13 @@ export class SceneCollection {
       const local = child.layers.slice()
       if (child.title && !local.some((l) => l.kind === TextKind))
         local.unshift({ ...makeLayer(TextKind, ''), value: child.title, locked: true })
-      for (const layer of local) {
+      for (const item of local) {
+        const layer =
+          item.kind === DisplayKind
+            ? { ...item, value: String(child.display ?? '') }
+            : item.kind === WindowKind
+              ? { ...item, value: '' }
+              : item
         if (!nested) {
           layers.push(layer)
           continue

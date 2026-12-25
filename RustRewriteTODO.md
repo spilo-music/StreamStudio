@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 0 · [Migráció](#p0) | 🟡 Folyamatban | A v1 profil eszközazonosítók nélkül vihető át. A leltár ellenőrzése, a második Macen végzett próba és a Windows-migráció nyitott. |
 | 1 · [Mac prototípus](#p1) | 🟡 Folyamatban | Valódi előnézet és lejátszható, szinkronos felvétel készült |
-| 2 · [Motor](#p2) | 🟡 Folyamatban | A közös motor determinisztikus teszteken átmegy |
+| 2 · [Motor](#p2) | 🟡 Folyamatban | A beágyazott élő források képi próbája sikerült. A több fizikai eszközös terhelésmérés nyitott. |
 | 3 · [Stúdiófelület](#p3) | 🟡 Folyamatban | A meglévő Vue munkafolyamatok Tauri alatt működnek |
 | 4 · [Adás és felvétel](#p4) | 🟡 Folyamatban | A 4 GiB feletti MP4 másolata bájtra egyezik az indexelt résszel. A helyi kettős kimenet mikrofonhiba után is folytatódott. A fizikai USB-próba nyitott. Elkészült a kimenetváltás, az időzített képernyőpuffer és az azonos profilok közös kódolása. Az élő képernyő 0,1% alatti célja és a négykódolós terhelés még nyitott. |
 | 5 · [Haladó funkciók](#p5) | 🟡 Folyamatban | A funkcióleltár minden tételéhez van teszt vagy indokolt eltérés |
@@ -100,7 +100,8 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [x] Grafikai és média-jelenetek egymásba ágyazása, ciklusvédelem, hivatkozások követése átnevezéskor. Legfeljebb 8 szint és 16 látható réteg.
 - [x] [Kamerák és kijelzők párosítása importáláskor](README.md#transfer-a-studio-profile), jelenetenként. A régi v1 fájlok eszközazonosítóit is töröljük az importált példányból. [Ellenőrzések](#profile-pairing).
 - [ ] Átvitel második Macre a natív fájlválasztóval. Kamera és kijelző hozzárendelése, majd előnézet ellenőrzése újraindítás után.
-- [ ] Külön kamerák és képernyők támogatása beágyazott jelenetekben.
+- [x] [Külön kamerák és kijelzők beágyazott jelenetekben](#nested-devices). Az ismételt eszközök közös képet adnak, rétegenként külön transzformációval.
+- [ ] Két fizikai kamera és két kijelző egyidejű próbája előnézetben, felvétel és helyi adás közben. Ellenőrizni kell a képfolytonosságot, az egyszeres rendszerhangot és az ismételt leállítást.
 - [ ] Serde, SQLite, migrációk, strukturált hibák, naplózás és diagnosztika.
 
 <a id="p3"></a>
@@ -311,6 +312,15 @@ A `bun run check:outputs` külön ideiglenes mappát használ. A fájlválasztó
 
 A négy 1920 × 1080-as H.264-videó és 48 kHz-es AAC-hangsáv dekódolható. A kimenetek eltérő időpontokban indultak és álltak le, a képszámokból nem számolható képkiesés. A teszt nem mér akusztikus késést.
 
+<a id="nested-devices"></a>
+## Beágyazott kamerák és kijelzők · 2026-12-25
+
+A [jelenettár](Frontend/Source/Renderer/Services/SceneCollection.ts) a forrás saját jelenetéből veszi a kijelzőt. A hiányzó párosítást a réteg nevével jelzi. A látható ablak továbbra is csak a főjelenetben használható. A [rögzítő](Platforms/MacOS/ScreenCapture.rs) kijelzőnként egy adatfolyamot nyit, rendszerhangot csak az elsőn kér. A [kompozitor](Platforms/MacOS/SceneRenderer.rs) azonos eszközkészlettel élőben is át tud rendezni és ismételni rétegeket.
+
+- Helyi tesztekben 253 frontend- és 66 Rust-próba sikerült, 4 frontend- és 12 Rust-próba alapból kimaradt. Lefedett esetek a többszintű hivatkozás újratöltése, a rejtett és párosítatlan eszköz, az ismétlődő kijelző, a hibás azonosító és a kameracsere elutasítása.
+- Külön Metal-próbán a `transformed_pixels` két mesterséges bemenetből három képréteget rajzolt. A pixelek egyeztek ismétléskor és átrendezés után is. Eltérő eszközkészletnél megmaradt az eredeti jelenet. A fizikai többkamerás és többkijelzős mérés még nyitott.
+- A külön `layered_movie` felvételi próba egy videófájlból két réteget rajzolt egy dekóderrel. A hardveres H.264 kimeneten 301 bemeneti képből 301 készült el, 0 ismétléssel, 0 kép- és hangeldobással. A WebView-próba 25,7 másodperc alatt sikerült. A rustfmt, Clippy és típusellenőrzés átment. Két tesztfüggvény javítása után az újrafuttatott frontend-tesztek, az ESLint és a Prettier is sikerült.
+
 <a id="profile-pairing"></a>
 ## Profilátvitel és eszközpárosítás · 2026-12-25
 
@@ -514,6 +524,7 @@ A korábbi, kizárólag saját tesztablakot rögzítő `--live-sync-test` külö
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-25 | Kapcsolt jelenetek kamerái és kijelzői, közös eszközök és élő átrendezés. | Két kamera és két kijelző együttes mérése. |
 | 2026-12-25 | Jelenetenkénti kijelző- és kamerapárosítás a profilimportban. | Valódi átvitel két Mac között, eltérő eszközökkel. |
 | 2026-12-24 | 4 GiB feletti MP4 helyreállítása és a teljes indexelt tartalom összehasonlítása. | Valós idejű ellenőrzés és a fizikai USB-próba. |
 | 2026-12-23 | A fejlesztői zajszűrő optimalizálása után két sikeres mikrofonpróba. | Fizikai USB-kihúzás és rendszerhang ellenőrzése. |

@@ -1,5 +1,5 @@
 use crate::live_recorder::{Inputs, Recording, VideoHandler};
-use crate::scene_renderer::{Kind, Layer, Renderer};
+use crate::scene_renderer::{Kind, Layer, Renderer, Screens};
 use screencapturekit::cg::CGRect;
 use screencapturekit::{cm::CMSampleBufferExt, cv::CVPixelBufferLockFlags, prelude::*};
 use std::{
@@ -158,9 +158,43 @@ fn pack(bytes: &[u8], w: usize, h: usize, stride: usize) -> Option<Vec<u8>> {
     Some(out)
 }
 
+// An empty key belongs exclusively to a root window or the calibration probe.
+fn screen_plan<'a>(
+    target: Target,
+    keys: impl Iterator<Item = &'a str>,
+    system: bool,
+) -> Result<Vec<(Option<String>, Target)>> {
+    let mut plan = Vec::new();
+    let mut remaining = keys.collect::<std::collections::BTreeSet<_>>();
+    let root = match target {
+        Target::Studio => None,
+        Target::Display { id } if id != 0 => Some(id.to_string()),
+        Target::Display { .. } => return Err("Invalid display".into()),
+        Target::Window { .. } | Target::TestDisplay(_) => Some(String::new()),
+    };
+    if let Some(key) = root {
+        if !remaining.remove(key.as_str()) {
+            return Err("Missing root screen layer".into());
+        }
+        plan.push((Some(key), target));
+    }
+    for key in remaining {
+        let id = key
+            .parse::<u32>()
+            .ok()
+            .filter(|id| *id != 0 && id.to_string() == key)
+            .ok_or("Select a display in the source scene")?;
+        plan.push((Some(key.to_owned()), Target::Display { id }));
+    }
+    if plan.is_empty() && system {
+        plan.push((None, Target::Studio));
+    }
+    Ok(plan)
+}
+
 pub struct Session {
     title: Option<Arc<[u8]>>,
-    stream: Option<SCStream>,
+    streams: Vec<SCStream>,
     pub renderer: Option<Renderer>,
     latest: Latest,
     pub recording: Option<Recording>,
@@ -191,15 +225,6 @@ impl Session {
             .filter(|l| matches!(l.kind, Kind::Movie))
             .map(|l| (l.value.clone(), l.gain.unwrap_or(1.0)))
             .collect();
-        let screen_needed = !matches!(target, Target::Studio);
-        if layers
-            .iter()
-            .filter(|l| matches!(l.kind, Kind::Screen))
-            .count()
-            != usize::from(screen_needed)
-        {
-            return Err("Invalid screen target".into());
-        }
         let encoding = path.is_some() || inputs.broadcast.is_some();
         let profile = inputs.profile;
         let inputs = if encoding {
@@ -212,32 +237,67 @@ impl Session {
         };
         let (tx, errors) = mpsc::channel();
         let latest = Latest::default();
-        let screen = SceneCapture::default();
-        let mut stream = if screen_needed || inputs.system.is_some() {
-            let (filter, w, h, source) = Self::filter(target, profile.size().0.max(1920))?;
-            let config = Self::configuration(w, h, source, &inputs, encoding)?;
-            let mut stream = SCStream::new_with_delegate(&filter, &config, Delegate(tx.clone()))?;
-            if screen_needed {
-                stream.add_output_handler(screen.clone(), SCStreamOutputType::Screen)?;
-            }
-            Some(stream)
-        } else {
-            None
+        let plan = screen_plan(
+            target,
+            layers
+                .iter()
+                .filter(|l| matches!(l.kind, Kind::Screen))
+                .map(|l| l.value.as_str()),
+            inputs.system.is_some(),
+        )?;
+        let mut screens = Screens::default();
+        let mut streams = Vec::new();
+        // Capture system audio once, even when several displays are visible.
+        let video_only = Inputs {
+            profile,
+            studio: true,
+            ..Default::default()
         };
+        for (key, target) in plan {
+            let (filter, w, h, source) = Self::filter(target, profile.size().0.max(1920))?;
+            let config = Self::configuration(
+                w,
+                h,
+                source,
+                if streams.is_empty() {
+                    &inputs
+                } else {
+                    &video_only
+                },
+                encoding,
+            )?;
+            let mut stream = SCStream::new_with_delegate(&filter, &config, Delegate(tx.clone()))?;
+            if let Some(key) = key {
+                let capture = SceneCapture::default();
+                screens.insert(key, capture.0.clone());
+                stream.add_output_handler(capture, SCStreamOutputType::Screen)?;
+            }
+            streams.push(stream);
+        }
         let (recording, video) = if encoding {
-            let (recorder, handler) =
-                Recording::create(stream.as_mut(), path, profile.size(), inputs, tx.clone())?;
+            let (recorder, handler) = Recording::create(
+                streams.first_mut(),
+                path,
+                profile.size(),
+                inputs,
+                tx.clone(),
+            )?;
             (Some(recorder), Some(handler))
         } else {
             (None, None)
         };
-        let renderer = Renderer::spawn(layers, screen.0, latest.clone(), video, tx, profile)?;
-        if let Some(stream) = &stream {
-            stream.start_capture()?;
+        let renderer = Renderer::spawn(layers, screens, latest.clone(), video, tx, profile)?;
+        for (index, stream) in streams.iter().enumerate() {
+            if let Err(error) = stream.start_capture() {
+                for started in &streams[..index] {
+                    let _ = started.stop_capture();
+                }
+                return Err(error.into());
+            }
         }
         Ok(Self {
             title: None,
-            stream,
+            streams,
             latest,
             recording,
             errors,
@@ -442,7 +502,7 @@ impl Session {
         stream.start_capture()?;
         Ok(Self {
             title,
-            stream: Some(stream),
+            streams: vec![stream],
             renderer: None,
             latest,
             recording,
@@ -494,8 +554,10 @@ impl Session {
             recorder.mark_end();
         }
         drop(self.renderer);
-        let stopped = self.stream.as_ref().map(SCStream::stop_capture).transpose();
-        drop(self.stream);
+        let mut stopped = Ok(());
+        for stream in self.streams {
+            stopped = stopped.and(stream.stop_capture());
+        }
         let path = self.recording.map(Recording::finish).transpose()?.flatten();
         stopped?;
         Ok(path)
@@ -505,6 +567,40 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn screen_routes_deduplicate_and_preserve_the_audio_owner() {
+        let plan = screen_plan(
+            Target::Display { id: 22 },
+            ["11", "22", "11"].into_iter(),
+            true,
+        )
+        .unwrap();
+        assert_eq!(plan.len(), 2);
+        assert!(matches!(plan[0].1, Target::Display { id: 22 }));
+        assert!(matches!(plan[1].1, Target::Display { id: 11 }));
+        let nested = screen_plan(Target::Studio, ["11", "11"].into_iter(), true).unwrap();
+        assert_eq!(nested.len(), 1);
+        assert_eq!(nested[0].0.as_deref(), Some("11"));
+        let audio = screen_plan(Target::Studio, std::iter::empty(), true).unwrap();
+        assert!(matches!(audio.as_slice(), [(None, Target::Studio)]));
+        let window = screen_plan(
+            Target::Window { id: 7, pid: 42 },
+            ["11", ""].into_iter(),
+            false,
+        )
+        .unwrap();
+        assert!(matches!(window[0].1, Target::Window { .. }));
+        assert_eq!(window.len(), 2);
+    }
+
+    #[test]
+    fn screen_routes_reject_missing_or_ambiguous_devices() {
+        for key in ["", "0", "012", "4294967296", "missing"] {
+            assert!(screen_plan(Target::Studio, [key].into_iter(), false).is_err());
+        }
+        assert!(screen_plan(Target::Display { id: 22 }, ["11"].into_iter(), false).is_err());
+    }
+
     #[test]
     fn converts_secondary_display_coordinates_and_rejects_spanning_windows() {
         let screen = CGRect::new(-1440., 200., 1440., 900.);
