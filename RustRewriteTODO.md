@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 0 · [Migráció](#p0) | 🟡 Folyamatban | A v1 profil eszközazonosítók nélkül vihető át. A leltár ellenőrzése, a második Macen végzett próba és a Windows-migráció nyitott. |
 | 1 · [Mac prototípus](#p1) | 🟡 Folyamatban | Valódi előnézet és lejátszható, szinkronos felvétel készült |
-| 2 · [Motor](#p2) | 🟡 Folyamatban | A beágyazott élő források képi próbája sikerült. A négy generált bemenet kettős kimenetén 10,15%, majd külön mintageneráló szállal 1,26% volt az ismétlés és kitartás aránya. A fizikai mérés nyitott. |
+| 2 · [Motor](#p2) | 🟡 Folyamatban | A beágyazott élő források képi próbája sikerült. Az élő jelenetek Metal-feladatait külön szál fejezi be. A [mérések](#render-waits) még nem igazolnak tartósan 0,1% alatti képkockavesztést. A fizikai mérés nyitott. |
 | 3 · [Stúdiófelület](#p3) | 🟡 Folyamatban | A meglévő Vue munkafolyamatok Tauri alatt működnek |
 | 4 · [Adás és felvétel](#p4) | 🟡 Folyamatban | A 4 GiB feletti MP4 másolata bájtra egyezik az indexelt résszel. A helyi kettős kimenet mikrofonhiba után is folytatódott. A fizikai USB-próba nyitott. Elkészült a kimenetváltás, az időzített képernyőpuffer és az azonos profilok közös kódolása. Az élő képernyő 0,1% alatti célja és a négykódolós terhelés még nyitott. |
 | 5 · [Haladó funkciók](#p5) | 🟡 Folyamatban | A funkcióleltár minden tételéhez van teszt vagy indokolt eltérés |
@@ -180,6 +180,7 @@ A [DesktopBridge](Frontend/Source/Common/BridgeContract.ts) 39 metódusa lefedi 
 - [x] Teljes leállításkor a rögzítő megvárja a hálózati képkódolót, majd lezárja a csomagok sorát. A hálózati küldőre legfeljebb 300 ms-ig vár. Adás közbeni kimenetváltáskor a fájlíró tovább fut.
 - [x] [A GPU-idők elkülönítése](README.md#isolate-gpu-and-encoder-costs). Külön mérhető a jelenet Core Image-kernelje, az előnézet Metal-parancspuffere és a teljes renderhívás. A [gépszintű GPU-mérés](Scripts/SampleGpu.ts) más alkalmazások terhelését is tartalmazza.
 - [x] A VideoToolbox megkapja az NV12-bemenet leírását. Ellenőrzött méret, 420v formátum és IOSurface esetén a kezdeti kódoló pufferkészlete használható. Eltérő profilnál a hálózati sor hossza is szabályozza az előnézetet.
+- [x] [A Metal-beküldés, az átadás és a befejezés mérése](#render-waits). Változatlan rétegek újrafelhasználása, egy előkészíthető kép és sorhelyes leállítás. Az NV12 kódoló nulla képkockás késleltetést kér.
 - [ ] Élő képernyőn a 0,1% alatti cél ismételhető elérése. Külön mérendő a képernyőréteg frissessége, az induláskori renderelés és az időnkénti hosszú kódolás.
 - [ ] Kétórás RTMPS-próba részletes időzítéssel. A korábbi 112–114. perc kiváltó oka a régi naplóból nem állapítható meg. A négykódolós próba a torlódás mechanizmusát igazolta.
 - [ ] SRT, mért hálózati sebesség és nyolcórás terhelés.
@@ -312,6 +313,37 @@ A `bun run check:outputs` külön ideiglenes mappát használ. A fájlválasztó
 | Adás, majd felvétel | 198 | 203 | −21 / −21,1 dB |
 
 A négy 1920 × 1080-as H.264-videó és 48 kHz-es AAC-hangsáv dekódolható. A kimenetek eltérő időpontokban indultak és álltak le, a képszámokból nem számolható képkiesés. A teszt nem mér akusztikus késést.
+
+<a id="render-waits"></a>
+## Renderelési és kódolási várakozások · 2026-12-26
+
+A [négyforrásos mérőprogram](https://github.com/spilo-music/StreamStudio/commit/1d92e2e) az előző közzétett állapot. Azonos 1080p60 profillal, külön mintageneráló szállal, négy generált bemenettel, 12 Mb/s MP4 és 4 Mb/s helyi RTMP kimenettel készült az új összehasonlítás. A gépen továbbra is egy kijelző és két virtuális kamera látszott. A fizikai rögzítés, a hangforrások és a képernyőre rajzolás terhelése kimaradt.
+
+A [kompozitor](Platforms/MacOS/SceneRenderer.rs) változatlan képnél megőrzi a réteg transzformációját és effektjeit. Új bemeneti képnél az összes rá hivatkozó réteg frissül. Az élő Metal-feladatokat külön szál várja meg, a kész képeket sorrendben adja át, leállításkor az utolsó feladatot is bevárja. A [kódoló](Platforms/MacOS/LiveRecorder.rs) az NV12 útvonalon `MaxFrameDelayCount=0` értéket kér. Ezt a helyi VideoToolbox elfogadta. A beállítás a kódolón belül visszatartható képeket korlátozza, a kódolás időigénye megmarad.
+
+Az alábbi arány a teljes kimeneti idővonal ismételt és kitartott képidőit mutatja a [naplóellenőrző](Scripts/CheckFrameLoss.ts) alapján. Az előnézeti FPS a 30 másodperces mintavétel alatt kiolvasott képek átlaga.
+
+| Helyi változat | Csak előnézet FPS | MP4 | RTMP | MP4 és RTMP |
+| --- | ---: | ---: | ---: | ---: |
+| Kiindulás | 54,33 | 110/1907 (5,77%) | 135/1905 (7,09%) | 105/1909 (5,50%) |
+| Rétegek újrafelhasználása és kódolóbeállítás | 45,73 | 107/1909 (5,61%) | 172/1909 (9,01%) | 101/1903 (5,31%) |
+| Külön befejező szál | 51,63 | 46/1903 (2,42%) | 111/1906 (5,82%) | 109/1906 (5,72%) |
+| Ismétlés az átadás mérésével | 50,10 | 46/1909 (2,41%) | 77/1907 (4,04%) | 80/1907 (4,20%) |
+
+Átlagidők ms-ban, kiindulás → utolsó futás. A [mérési szakaszok](README.md#isolate-gpu-and-encoder-costs) átfednek. Az utolsó két oszlop csak az új útvonalon mérhető.
+
+| Üzemmód | Teljes render | Rögzítési sor | MP4 kódolás | RTMP sor | RTMP kódolás | Beküldés | Átadás |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Csak előnézet | 6,15 → 7,75 | – | – | – | – | 1,99 | 0,50 |
+| MP4 | 6,65 → 6,55 | 4,86 → 3,37 | 9,57 → 8,51 | – | – | 1,58 | 0,38 |
+| RTMP | 8,24 → 7,17 | 1,86 → 1,98 | – | 5,21 → 4,43 | 9,34 → 9,12 | 1,79 | 0,48 |
+| MP4 és RTMP | 7,16 → 7,80 | 9,43 → 10,09 | 11,30 → 11,27 | 2,29 → 2,04 | 12,94 → 12,68 | 1,88 | 0,56 |
+
+Az utolsó körben a külön felvételből 1901, a helyi adásból 1905, a kettős kimenet mindkét fájljából 1873 képet dekódolt az FFmpeg. A hálózati kihagyás nulla. A felvétel önmagában mindkét új próbán javult. A kettős kimenet rögzítési sora viszont mindkét próbán lassabb volt, az önálló előnézet FPS-e csökkent. A terhelés ingadozott, az egyes módosítások önálló hatása nem bizonyított. A 0,1% alatti cél egyik esetben sem teljesült.
+
+- [ ] Kettős kimenetnél az átalakítás előtti várakozás, az átadás és a két kódoló kiugrásainak időbeli összevetése. Az utolsó körben az átadás maximuma 93,24 ms, a két kódolóé 193,85 és 205,75 ms volt.
+
+A gyors helyi ellenőrzésben 45 frontend- és 31 motorteszt sikerült. A teljes Rust-munkaterületen 66 teszt átment, 13 külön indítható próba kimaradt. A külön `transformed_pixels` Metal-próba ellenőrizte az ismételt rétegek frissítését, a változatlan réteg megtartását és az újrafelhasznált kép átadását másik szálra. Clippy, rustfmt és a módosított szkript Prettier-ellenőrzése sikerült.
 
 <a id="live-input-load"></a>
 ## Két kamera és két kijelző terhelésmérése · 2026-12-25
@@ -554,6 +586,7 @@ A korábbi, kizárólag saját tesztablakot rögzítő `--live-sync-test` külö
 
 | Dátum | Eredmény | Következő lépés |
 | --- | --- | --- |
+| 2026-12-26 | Az élő Metal-feladatok sorhelyes befejezése külön szálon, a kódoló késleltetési beállítása és ismételt terheléspróbák. | Külön mérni a kódolói torlódást állandó terhelésen, majd két fizikai kamerával és két kijelzővel. |
 | 2026-12-25 | Négy generált élő bemenet mérése, MP4 és helyi RTMP dekódolása. | Fizikai próba két kamerával és két kijelzővel, a sorban állás vizsgálata. |
 | 2026-12-25 | Kapcsolt jelenetek kamerái és kijelzői, közös eszközök és élő átrendezés. | Két kamera és két kijelző együttes mérése. |
 | 2026-12-25 | Jelenetenkénti kijelző- és kamerapárosítás a profilimportban. | Valódi átvitel két Mac között, eltérő eszközökkel. |

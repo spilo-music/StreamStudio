@@ -183,6 +183,7 @@ impl PreviewBudget {
 
 type QueuedVideo = (CVPixelBuffer, CMTime, Instant, bool);
 const CONVERTED: usize = 2;
+#[derive(Clone)]
 pub struct VideoHandler {
     video_started: Arc<AtomicBool>,
     budget: Arc<PreviewBudget>,
@@ -882,6 +883,17 @@ fn encoder(
         Ok(enc) => (enc, "hardware"),
         Err(_) => (build(HardwareAcceleration::Preferred, false)?, "automatic"),
     };
+    // With no B frames we can request immediate output instead of having
+    // the async adapter flush each outstanding PTS on its first poll.
+    if source.is_some() {
+        use apple_cf::cf::{CFDictionary, CFNumber, CFString};
+        let props = CFDictionary::from_pairs(&[(
+            &CFString::new("MaxFrameDelayCount"),
+            &CFNumber::from_i64(0),
+        )]);
+        let immediate = session.set_properties(&props).is_ok();
+        println!("VideoToolbox immediate output={immediate}");
+    }
     println!("VideoToolbox {mode} {w}x{h} target={kbps} kbps key={key}s");
     Ok(session)
 }

@@ -15,9 +15,10 @@ use objc2::{
     rc::{Retained, autoreleasepool},
 };
 use objc2_core_foundation::{CGAffineTransform, CGPoint, CGRect, CGSize};
-use objc2_core_image::{CIContext, CIImage, CIVector};
+use objc2_core_image::{CIContext, CIImage, CIRenderDestination, CIRenderTask, CIVector};
 use objc2_foundation::NSDictionary;
 use objc2_foundation::{NSData, NSString};
+use objc2_metal::MTLDevice;
 use std::{
     rc::Rc,
     sync::{
@@ -251,7 +252,7 @@ pub struct Layer {
 }
 struct Node {
     filters: std::cell::RefCell<crate::color_effects::Filters>,
-    static_layer: Option<Retained<CIImage>>,
+    cached_layer: Option<Retained<CIImage>>,
     dirty: bool,
     spec: Layer,
     source: Source,
@@ -333,7 +334,7 @@ impl Node {
         };
         Ok(Self {
             filters: Default::default(),
-            static_layer: None,
+            cached_layer: None,
             dirty: true,
             spec,
             source,
@@ -534,6 +535,61 @@ impl Graph {
     }
 }
 
+// One worker finishes live draws in submission order, including cached frames.
+// The rendezvous bounds the pipeline to one active draw and one being prepared.
+struct RenderJob {
+    task: Retained<CIRenderTask>,
+    _destination: Retained<CIRenderDestination>,
+    _canvas: Retained<CIImage>,
+    start: Instant,
+}
+// SAFETY: the task and destination are exclusively transferred after submission.
+// The receiver only waits once, then releases them. The graph is immutable
+// CIImage data, and the pixel buffer cannot be published before the wait.
+unsafe impl Send for RenderJob {}
+
+struct Frame {
+    target: CVPixelBuffer,
+    job: Option<RenderJob>,
+}
+impl Frame {
+    fn finish(self) -> Result<CVPixelBuffer> {
+        if let Some(job) = self.job {
+            // SAFETY: all inputs and the target remain retained until the task finishes.
+            unsafe {
+                let info = job
+                    .task
+                    .waitUntilCompletedAndReturnError()
+                    .map_err(|e| e.to_string())?;
+                Stage::SceneGpu.seconds(info.kernelExecutionTime());
+            }
+            Stage::Render.from(job.start);
+        }
+        Ok(self.target)
+    }
+    fn publish(
+        self,
+        pts: apple_cf::cm::CMTime,
+        preview: &Slot,
+        video: Option<&VideoHandler>,
+        live: bool,
+    ) -> Result<()> {
+        let start = self.job.as_ref().map(|job| job.start);
+        let frame = self.finish()?;
+        if let Some(v) = video {
+            if live && start.is_some_and(|t| t.elapsed() >= Duration::from_millis(12)) {
+                v.limit_preview();
+            }
+            // SAFETY: the completed surface is immutable and retained for both consumers.
+            let copy = unsafe { CVPixelBuffer::from_raw_borrowed(frame.as_ptr()) }
+                .ok_or("Cannot retain encoder frame")?;
+            v.send_rendered(copy, pts, !live);
+        }
+        preview.publish(frame);
+        Ok(())
+    }
+}
+
 struct Graph {
     profile: VideoProfile,
     timeline: Timeline,
@@ -597,7 +653,10 @@ impl Graph {
                 &[objc2_core_image::kCIContextCacheIntermediates],
                 &[&*cache as &objc2::runtime::AnyObject],
             );
-            CIContext::contextWithMTLDevice_options(&device, Some(&options))
+            let queue = device
+                .newCommandQueue()
+                .ok_or("Cannot create scene command queue")?;
+            CIContext::contextWithMTLCommandQueue_options(&queue, Some(&options))
         };
         let pool = CVPixelBufferPool::create(
             profile.size().0 as _,
@@ -640,6 +699,9 @@ impl Graph {
             .any(|node| matches!(node.source, Source::Camera(_) | Source::Screen))
     }
     fn draw(&mut self, screen: &Screens, elapsed: f64) -> Result<CVPixelBuffer> {
+        self.submit(screen, elapsed)?.finish()
+    }
+    fn submit(&mut self, screen: &Screens, elapsed: f64) -> Result<Frame> {
         let source_start = Instant::now();
         let mut changed = self.blend.is_some();
         if self
@@ -660,17 +722,25 @@ impl Graph {
                 },
                 live,
             )?;
-            if std::mem::take(&mut node.dirty) {
-                node.static_layer = None;
+        }
+        // Shared inputs always point to an earlier owner. Walk backwards so
+        // every occurrence sees the owner's dirty flag before it is cleared.
+        for i in (0..self.nodes.len()).rev() {
+            let refresh =
+                matches!(self.nodes[i].source, Source::Shared(owner) if self.nodes[owner].dirty);
+            let node = &mut self.nodes[i];
+            if std::mem::take(&mut node.dirty) || refresh {
+                node.cached_layer = None;
                 changed = true;
             }
         }
         Stage::Sources.from(source_start);
         if !changed && let Some(last) = &self.cached {
             self.reuses += 1;
-            // SAFETY: retain the immutable completed surface for the next presentation.
-            return unsafe { CVPixelBuffer::from_raw_borrowed(last.as_ptr()) }
-                .ok_or("Cannot retain cached frame".into());
+            // SAFETY: the original render always precedes reuse in the same FIFO.
+            let target = unsafe { CVPixelBuffer::from_raw_borrowed(last.as_ptr()) }
+                .ok_or("Cannot retain cached frame")?;
+            return Ok(Frame { target, job: None });
         }
         let render_start = Instant::now();
         let target = self
@@ -678,12 +748,12 @@ impl Graph {
             .create_pixel_buffer()
             .map_err(|_| "Scene pixel pool exhausted")?;
         // SAFETY: the graph owns the input images and an exclusive 1080p output until render completes.
-        unsafe {
+        let job = unsafe {
             let bounds = CGRect::new(CGPoint::new(0., 0.), CGSize::new(1920., 1080.));
             let mut canvas = CIImage::blackImage().imageByCroppingToRect(bounds);
             for i in (0..self.nodes.len()).rev() {
                 let node = &self.nodes[i];
-                if let Some(layer) = &node.static_layer {
+                if let Some(layer) = &node.cached_layer {
                     canvas = layer.imageByCompositingOverImage(&canvas);
                     continue;
                 }
@@ -705,9 +775,14 @@ impl Graph {
                 }
                 let fit =
                     r.width == 1920. && r.height == 1080. && !matches!(node.source, Source::Static);
-                let mut layer = img
-                    .imageByCroppingToRect(extent)
-                    .imageByApplyingTransform(fx.transform(r, extent, fit));
+                let transform = fx.transform(r, extent, fit);
+                let mut layer =
+                    if fx.left == 0. && fx.top == 0. && fx.right == 0. && fx.bottom == 0. {
+                        img.imageByApplyingTransform(transform)
+                    } else {
+                        img.imageByCroppingToRect(extent)
+                            .imageByApplyingTransform(transform)
+                    };
                 layer = node.filters.borrow_mut().apply(fx.color, layer);
                 if fx.opacity < 100. {
                     let alpha = CIVector::vectorWithX_Y_Z_W(0., 0., 0., fx.opacity / 100.);
@@ -721,38 +796,36 @@ impl Graph {
                     );
                 }
                 canvas = layer.imageByCompositingOverImage(&canvas);
-                // Only immutable inputs can reuse a layer across movie and camera updates.
-                if matches!(node.source, Source::Static) {
-                    self.nodes[i].static_layer = Some(layer);
-                }
+                // CIImage is immutable. Keep one transformed image per layer
+                // while the same input frame remains current (e.g. 30 Hz camera).
+                self.nodes[i].cached_layer = Some(layer);
             }
             if let Some(blend) = &self.blend {
                 canvas = blend.apply(canvas, elapsed)
             }
             let canvas = self.resize(canvas.imageByCroppingToRect(bounds), false);
             let pixel = &*target.as_ptr().cast();
-            if crate::timings::enabled() {
-                use objc2_core_image::CIRenderDestination;
-                // The destination and image stay alive through completion.
-                let dest =
-                    CIRenderDestination::initWithPixelBuffer(CIRenderDestination::alloc(), pixel);
-                let task = self
-                    .context
-                    .startTaskToRender_toDestination_error(&canvas, &dest)
-                    .map_err(|e| e.to_string())?;
-                let info = task
-                    .waitUntilCompletedAndReturnError()
-                    .map_err(|e| e.to_string())?;
-                Stage::SceneGpu.seconds(info.kernelExecutionTime());
-            } else {
-                self.context.render_toCVPixelBuffer(&canvas, pixel);
+            let dest =
+                CIRenderDestination::initWithPixelBuffer(CIRenderDestination::alloc(), pixel);
+            let task = self
+                .context
+                .startTaskToRender_toDestination_error(&canvas, &dest)
+                .map_err(|e| e.to_string())?;
+            RenderJob {
+                task,
+                _canvas: canvas,
+                _destination: dest,
+                start: render_start,
             }
-        }
-        Stage::Render.from(render_start);
+        };
+        Stage::RenderSubmit.from(render_start);
         self.renders += 1;
-        // SAFETY: retain the rendered surface, never mutate while it is in use.
+        // SAFETY: reuse on the same ordered Metal queue. No CPU access before completion.
         self.cached = unsafe { CVPixelBuffer::from_raw_borrowed(target.as_ptr()) };
-        Ok(target)
+        Ok(Frame {
+            target,
+            job: Some(job),
+        })
     }
 }
 pub struct Renderer {
@@ -839,6 +912,33 @@ impl Renderer {
                         thread::sleep(Duration::from_secs_f64(1. / 60.));
                     }
                 }
+                let (send, receive) = mpsc::sync_channel::<(Frame, apple_cf::cm::CMTime)>(0);
+                let worker = if live {
+                    let output = video.clone();
+                    let latest = preview.clone();
+                    let failures = errors.clone();
+                    match thread::Builder::new()
+                        .name("StudioRenderFinish".into())
+                        .spawn(move || {
+                            crate::live_recorder::media_priority();
+                            for (frame, pts) in receive {
+                                if let Err(e) = autoreleasepool(|_| {
+                                    frame.publish(pts, &latest, output.as_ref(), true)
+                                }) {
+                                    let _ = failures.send(e);
+                                    break;
+                                }
+                            }
+                        }) {
+                        Ok(worker) => Some(worker),
+                        Err(e) => {
+                            let _ = errors.send(e.to_string());
+                            return;
+                        }
+                    }
+                } else {
+                    None
+                };
                 let start = Instant::now();
                 let clock = CMClock::host_time_clock();
                 let screen_clock = live
@@ -894,31 +994,30 @@ impl Renderer {
                             });
                         let _ = reply.send(result);
                     }
-                    let render_start = Instant::now();
-                    let frame = autoreleasepool(|_| graph.draw(&screen, elapsed));
-                    if let Some(v) = &video
-                        && live
-                        && (n < fps.ceil() as u64
-                            || render_start.elapsed() >= Duration::from_millis(12))
-                    {
-                        v.limit_preview();
-                    }
-                    match frame {
-                        Err(e) => {
-                            let _ = errors.send(e);
-                            break;
-                        }
-                        Ok(frame) => {
-                            if let Some(v) = &video {
-                                // SAFETY: retain the same pool allocation for the asynchronous encoder.
-                                if let Some(copy) =
-                                    unsafe { CVPixelBuffer::from_raw_borrowed(frame.as_ptr()) }
-                                {
-                                    v.send_rendered(copy, pts, !live)
-                                }
+                    let result = autoreleasepool(|_| -> Result<()> {
+                        let frame = graph.submit(&screen, elapsed)?;
+                        if live {
+                            if n < fps.ceil() as u64
+                                && let Some(v) = &video
+                            {
+                                v.limit_preview();
                             }
-                            preview.publish(frame);
+                            if let Err(mpsc::SendError((orphan, _))) =
+                                Stage::RenderHandoff.measure(|| send.send((frame, pts)))
+                            {
+                                // A failed consumer cannot wait for this last task.
+                                // Drain it before tearing down the pool and context.
+                                orphan.finish()?;
+                                return Err("Render worker stopped".into());
+                            }
+                            Ok(())
+                        } else {
+                            frame.publish(pts, &preview, video.as_ref(), false)
                         }
+                    });
+                    if let Err(e) = result {
+                        let _ = errors.send(e);
+                        break;
                     }
                     let wall = (start.elapsed().as_secs_f64() * fps) as u64;
                     n = (n + 1).max(if screen_clock {
@@ -931,6 +1030,12 @@ impl Renderer {
                     let due = start + Duration::from_secs_f64(n as f64 / fps);
                     crate::timings::wait_until(due);
                     Stage::LateWake.from(due);
+                }
+                drop(send);
+                if let Some(worker) = worker
+                    && worker.join().is_err()
+                {
+                    let _ = errors.send("Render worker failed".into());
                 }
                 println!(
                     "Scene GPU renders={} cached={}",
@@ -1141,7 +1246,7 @@ fn transformed_pixels() -> std::result::Result<(), Box<dyn std::error::Error>> {
         graph.nodes[0].source = Source::Static;
         graph.nodes[0].dirty = true;
         let frozen = read(&graph.draw(&slot, 0.)?, 960, 465);
-        assert!(graph.nodes[0].static_layer.is_some());
+        assert!(graph.nodes[0].cached_layer.is_some());
         graph.cached = None;
         assert_eq!(read(&graph.draw(&slot, 0.)?, 960, 465), frozen);
         graph.nodes[0].spec.effects.opacity = 50.;
@@ -1186,6 +1291,31 @@ fn transformed_pixels() -> std::result::Result<(), Box<dyn std::error::Error>> {
         assert!(read(&frame, 480, 307)[0] > 130);
         assert!(read(&frame, 1440, 307)[0] < 20);
         assert!(read(&frame, 480, 847)[0] > 130);
+        let unchanged = live.nodes[1].cached_layer.clone().unwrap();
+        let original = live.nodes[0].image.clone();
+        live.nodes[0].image = live.nodes[1].image.clone();
+        live.nodes[0].dirty = true;
+        let pending = live.submit(&screens, 0.5)?;
+        let repeated = live.submit(&screens, 0.6)?;
+        assert!(pending.job.is_some() && repeated.job.is_none());
+        let updated = thread::spawn(move || {
+            autoreleasepool(|_| -> Result<CVPixelBuffer> {
+                let updated = pending.finish()?;
+                assert_eq!(updated.as_ptr(), repeated.finish()?.as_ptr());
+                Ok(updated)
+            })
+        })
+        .join()
+        .unwrap()?;
+        assert!(read(&updated, 480, 307)[0] < 20);
+        assert!(read(&updated, 480, 847)[0] < 20);
+        assert!(std::ptr::eq(
+            &*unchanged,
+            live.nodes[1].cached_layer.as_deref().unwrap()
+        ));
+        live.nodes[0].image = original;
+        live.nodes[0].dirty = true;
+        drop(live.draw(&screens, 0.75)?);
         let switch = |layers| Action::Switch {
             layers,
             transition: Transition::Cut,

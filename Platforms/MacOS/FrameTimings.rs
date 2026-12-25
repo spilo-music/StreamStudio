@@ -13,6 +13,8 @@ pub enum Stage {
     ScreenReuse,
     Sources,
     Render,
+    RenderSubmit,
+    RenderHandoff,
     SceneGpu,
     PreviewGpu,
     Queue,
@@ -28,11 +30,13 @@ pub enum Stage {
     LateWake,
 }
 use Stage::*;
-const STAGES: [Stage; 17] = [
+const STAGES: [Stage; 19] = [
     Screen,
     ScreenReuse,
     Sources,
     Render,
+    RenderSubmit,
+    RenderHandoff,
     SceneGpu,
     PreviewGpu,
     Queue,

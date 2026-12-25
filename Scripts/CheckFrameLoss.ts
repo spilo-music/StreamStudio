@@ -55,6 +55,8 @@ for (const path of logs) {
     "LateWake",
     "Sources",
     "Render",
+    "RenderSubmit",
+    "RenderHandoff",
     "SceneGpu",
     "PreviewGpu",
     "ColorQueue",
